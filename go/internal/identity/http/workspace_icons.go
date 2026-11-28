@@ -10,7 +10,6 @@ import (
 	"strconv"
 
 	"github.com/quests-inc/quests/go/internal/identity"
-	"github.com/quests-inc/quests/go/internal/kernel"
 	"github.com/quests-inc/quests/go/internal/platform/httpx"
 )
 
@@ -68,7 +67,7 @@ func (h *Handler) getWorkspaceIcon(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if row.CustomIcon == nil || !kernel.SafeIconName(*row.CustomIcon) {
+	if row.CustomIcon == nil || !httpx.SafeIconName(*row.CustomIcon) {
 		httpx.WriteErr(w, http.StatusNotFound, "Icon not found")
 		return
 	}
@@ -123,7 +122,7 @@ func (h *Handler) postWorkspaceIcon(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if replaced != "" && kernel.SafeIconName(replaced) {
+	if replaced != "" && httpx.SafeIconName(replaced) {
 		_ = os.Remove(filepath.Join(dir, replaced))
 	}
 	row, err := h.Auth.GetWorkspace(r.Context(), id)
