@@ -293,16 +293,10 @@
         if (msg?.type === 'quests_changed' && String(msg.kind ?? '').startsWith('graph_layout_')) {
           window.dispatchEvent(new CustomEvent('quests:layout', { detail: msg })); return
         }
-        if (msg?.type === 'quests_changed' && msg.kind === 'values_changed') {
-          // A runner, a script or another tab wrote a value: the open tables and texts read again; nothing else moved.
-          touchValues(ANY_HOST)
-          return
-        }
-        if (msg?.type === 'quests_changed' && msg.kind === 'workspace_updated') {
-          // A workspace (its name, colour or icon) changed through another tab, the API or MCP: the switcher reads the list again.
-          void loadWorkspaceList()
-          return
-        }
+        // A runner, a script or another tab wrote a value: the open tables and texts read again; nothing else moved.
+        if (msg?.type === 'quests_changed' && msg.kind === 'values_changed') return void touchValues(ANY_HOST)
+        // Another tab, the API or MCP changed a workspace (name, colour, icon): the switcher rereads the list.
+        if (msg?.type === 'quests_changed' && msg.kind === 'workspace_updated') return void loadWorkspaceList()
         if (msg?.type === 'quests_changed') {
           if (msg.kind === 'event_updated' || msg.kind === 'event_deleted') {
             window.dispatchEvent(new CustomEvent('quests:events-changed'))
