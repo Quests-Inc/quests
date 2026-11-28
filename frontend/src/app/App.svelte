@@ -40,6 +40,7 @@
     setUnauthorizedHandler,
   } from '@/shared/api/client.ts'
   import { subscribeQuestEvents } from '@/shared/lib/live.ts'
+  import { loadWorkspaceList } from '@/features/settings/model/workspaceState.svelte.ts'
   import { ANY_HOST, touchValues } from '@/shared/lib/valueLive.svelte.ts'
   import { attachmentCatalog, clearAttachmentIndex, flattenAttachmentIndex, invalidateAttachmentLiveFlags, seedAttachmentIndex, setAttachmentIndex } from '@/entities/attachment'
   import { clearNotes, noteCatalog, setNotes } from '@/entities/note'
@@ -296,6 +297,11 @@
         if (msg?.type === 'quests_changed' && msg.kind === 'values_changed') {
           // A runner, a script or another tab wrote a value: the open tables and texts read again; nothing else moved.
           touchValues(ANY_HOST)
+          return
+        }
+        if (msg?.type === 'quests_changed' && msg.kind === 'workspace_updated') {
+          // A workspace (its name, colour or icon) changed through another tab, the API or MCP: the switcher reads the list again.
+          void loadWorkspaceList()
           return
         }
         if (msg?.type === 'quests_changed') {

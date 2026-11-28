@@ -130,6 +130,7 @@ func (h *Handler) postWorkspaceIcon(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishSilent(r.Context(), id, row.Name)
 	httpx.WriteJSON(w, http.StatusOK, row)
 }
 
@@ -147,6 +148,7 @@ func (h *Handler) deleteWorkspaceIcon(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.publishSilent(r.Context(), id, row.Name)
 	httpx.WriteJSON(w, http.StatusOK, row)
 }
 

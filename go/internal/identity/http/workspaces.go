@@ -1,6 +1,7 @@
 package identityhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -333,6 +334,14 @@ func (h *Handler) switchWorkspace(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"current": id})
 }
 
+// publishSilent announces a workspace change to live clients (no toast, no sound),
+// so tabs and API clients pick it up without a reload.
+func (h *Handler) publishSilent(ctx context.Context, id int64, name string) {
+	if h.Hub != nil {
+		h.Hub.PublishSilent(wsctx.From(ctx), "workspace_updated", name, map[string]any{"workspace_id": id})
+	}
+}
+
 func (h *Handler) renameWorkspace(w http.ResponseWriter, r *http.Request) {
 	id, role, _, ok := h.MemberOf(w, r)
 	if !ok {
@@ -367,9 +376,15 @@ func (h *Handler) renameWorkspace(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 	default:
 		out := map[string]any{"id": id, "ok": true}
+		name := ""
 		if body.Name != nil {
 			out["name"] = strings.TrimSpace(*body.Name)
+			name = *body.Name
 		}
+		if name == "" {
+			name, _ = h.Auth.WorkspaceName(r.Context(), id)
+		}
+		h.publishSilent(r.Context(), id, name)
 		httpx.WriteJSON(w, http.StatusOK, out)
 	}
 }
