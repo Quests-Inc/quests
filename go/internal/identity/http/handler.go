@@ -27,6 +27,8 @@ type Handler struct {
 	Provision func(ctx context.Context, userID int64, name string, copyFrom int64) (identity.Workspace, error)
 	// Usage reports the attachment bytes the current workspace keeps and its quota (ok=false: unknown).
 	Usage func(ctx context.Context) (used, quota int64, ok bool)
+	// DataDir is where workspace icon files are kept (DataDir/workspace-icons).
+	DataDir string
 
 	mfa mfaTickets
 }

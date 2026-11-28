@@ -2,7 +2,7 @@
  import {RepositoriesBlock} from '@/entities/repository'
   import { tick, untrack } from 'svelte'
   import Icon from '@/shared/ui/Icon.svelte'
-  import { QuestlineIcon } from '@/entities/questline'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import MarkdownBody from '@/shared/ui/MarkdownBody.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
   import { AttachmentsBlock } from '@/entities/attachment'
@@ -656,7 +656,7 @@
           class:detail__line-icon--custom={Boolean(lineMeta.iconUrl)}
           aria-hidden="true"
         >
-          <QuestlineIcon
+          <EntityIcon
             icon={lineMeta.icon}
             iconUrl={lineMeta.iconUrl}
             size="lg"

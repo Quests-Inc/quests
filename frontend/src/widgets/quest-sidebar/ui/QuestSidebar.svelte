@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
-  import { QuestlineIcon } from '@/entities/questline'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import ScopePicker from '@/shared/ui/ScopePicker.svelte'
   import FlagHints from '@/shared/ui/FlagHints.svelte'
   import { helpLine } from '@/shared/lib/searchFlags.ts'
@@ -344,7 +344,7 @@
                 oncontextmenu={(e) => onLineContextMenu(e, line)}
               >
                 <span class="quest-line__icon" aria-hidden="true">
-                  <QuestlineIcon
+                  <EntityIcon
                     icon={line.icon || 'document'}
                     iconUrl={line.icon_url || null}
                     size="sm"

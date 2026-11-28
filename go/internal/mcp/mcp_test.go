@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -424,6 +425,50 @@ func TestUploadAndAttachmentOwner(t *testing.T) {
 	for i, want := range []string{"422: provide exactly one of", "422: provide exactly one of", "422: cannot read", "400: bad arguments"} {
 		if text, isErr := result(t, resps[i]); !isErr || !strings.HasPrefix(text, want) {
 			t.Errorf("call %d: %q want prefix %q", i+1, text, want)
+		}
+	}
+}
+
+func TestIconWorkspaceAndName(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/icon.svg"
+	if err := os.WriteFile(p, []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeAPI{routes: map[string]string{
+		"PATCH /api/workspaces/5":       `{"id":5}`,
+		"POST /api/workspaces/5/icon":   `{"id":5}`,
+		"DELETE /api/workspaces/5/icon": `{}`,
+	}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s,
+		call(1, "icon", `{"action":"name","workspace":5,"icon":"flag"}`),
+		call(2, "icon", `{"action":"set","workspace":5,"file_path":"`+p+`"}`),
+		call(3, "icon", `{"action":"clear","workspace":5}`),
+		call(4, "icon", `{"action":"name","workspace":5}`),
+		call(5, "icon", `{"action":"apply","workspace":5,"notes":[1]}`),
+	)
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, `"action":"name"`) {
+		t.Errorf("name: %q err=%v", text, isErr)
+	}
+	if text, isErr := result(t, resps[1]); isErr {
+		t.Errorf("set: %q", text)
+	}
+	if text, isErr := result(t, resps[2]); isErr || !strings.Contains(text, `"action":"clear"`) {
+		t.Errorf("clear: %q", text)
+	}
+	if text, isErr := result(t, resps[3]); !isErr || !strings.Contains(text, "name needs") {
+		t.Errorf("name without icon: %q", text)
+	}
+	if text, isErr := result(t, resps[4]); !isErr || !strings.Contains(text, "apply takes notes") {
+		t.Errorf("apply+workspace: %q", text)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	seen := strings.Join(f.seen, "\n")
+	for _, want := range []string{"PATCH /api/workspaces/5?", "POST /api/workspaces/5/icon", "DELETE /api/workspaces/5/icon?"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("missing %s in:\n%s", want, seen)
 		}
 	}
 }

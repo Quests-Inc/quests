@@ -60,6 +60,19 @@ func PurgeDueWorkspaces(ctx context.Context, st *store.Store, wd *webdav.Client,
 			lock := repository.WorkspaceLock(dataDir, id)
 			lock.Lock()
 			err := os.RemoveAll(filepath.Join(dataDir, "repositories", strconv.FormatInt(id, 10)))
+			if err == nil {
+				// The icon files carry a random suffix, so remove by exact prefixes
+				// ("<id>.*" and "<id>-*"): "<id>" alone would catch id 51 when purging 5.
+				prefix := strconv.FormatInt(id, 10)
+				matches, _ := filepath.Glob(filepath.Join(dataDir, "workspace-icons", prefix+".*"))
+				more, _ := filepath.Glob(filepath.Join(dataDir, "workspace-icons", prefix+"-*"))
+				for _, p := range append(matches, more...) {
+					err = os.Remove(p)
+					if err != nil {
+						break
+					}
+				}
+			}
 			lock.Unlock()
 			if err != nil {
 				log.Printf("purge: workspace %d repositories: %v", id, err)

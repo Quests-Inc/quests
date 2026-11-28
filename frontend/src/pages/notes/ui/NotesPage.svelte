@@ -1,6 +1,6 @@
 <script lang="ts">
  import { pdfPreferences } from '@/shared/lib/pdfSettings.svelte.ts'
-  import { QuestlineIcon } from '@/entities/questline'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import { uiPreferences } from '@/shared/model/uiPreferences.svelte.ts'
   import { createEntitySearch, searchFilters } from '@/shared/lib/entitySearch.svelte.ts'
   import { parentKeyOf } from '../model/parentKey.ts'
@@ -645,7 +645,7 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
       <nav class="notes__visits" aria-label="История открытых заметок">
         {#each historyIds as id, i}
           {#if i > 0}<span class="notes__visit-separator" aria-hidden="true">/</span>{/if}
-          <button type="button" class="notes__visit" title={notes.find(n => n.id === id)?.title ?? `Заметка ${id}`} aria-current={id === selectedId ? 'page' : undefined} onclick={() => onSelect(id)}>{#if !uiPreferences.hideNoteHistoryIcons}<span class="notes__visit-icon" style:--line-color={notes.find(n => n.id === id)?.color || undefined}><QuestlineIcon icon={notes.find(n => n.id === id)?.icon || 'document'} iconUrl={notes.find(n => n.id === id)?.icon_url} size="sm" /></span>{/if}<span class="notes__visit-title">{notes.find(n => n.id === id)?.title ?? `Заметка ${id}`}</span></button>
+          <button type="button" class="notes__visit" title={notes.find(n => n.id === id)?.title ?? `Заметка ${id}`} aria-current={id === selectedId ? 'page' : undefined} onclick={() => onSelect(id)}>{#if !uiPreferences.hideNoteHistoryIcons}<span class="notes__visit-icon" style:--line-color={notes.find(n => n.id === id)?.color || undefined}><EntityIcon icon={notes.find(n => n.id === id)?.icon || 'document'} iconUrl={notes.find(n => n.id === id)?.icon_url} size="sm" /></span>{/if}<span class="notes__visit-title">{notes.find(n => n.id === id)?.title ?? `Заметка ${id}`}</span></button>
         {/each}
         <button type="button" class="notes__history-back" disabled={historyIndex <= 0} onclick={() => onHistory(historyIndex - 1)} aria-label="Предыдущая заметка">←</button>
         <button type="button" disabled={historyIndex >= historyCount - 1} onclick={() => onHistory(historyIndex + 1)} aria-label="Следующая заметка">→</button>

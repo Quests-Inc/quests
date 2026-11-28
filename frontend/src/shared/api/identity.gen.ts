@@ -26,6 +26,8 @@ export interface Workspace {
   name: string;
   color: string;
   icon: string;
+  custom_icon?: string;
+  icon_url?: string;
   created_at: string;
   role?: string;
 }

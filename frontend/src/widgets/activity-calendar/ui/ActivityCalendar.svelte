@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { slideTab } from '@/shared/lib/slideTab.ts'
   import { statusColor } from '@/entities/quest'
-  import { QuestlineIcon } from '@/entities/questline'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import OptionPills from '@/shared/ui/OptionPills.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
@@ -199,7 +199,7 @@
   >
     <span class="cal-event__title">{event.title}</span>
     <span class="cal-event__icon">
-      <QuestlineIcon icon={event.icon || 'calendar'} iconUrl={event.icon_url || null} size="sm" />
+      <EntityIcon icon={event.icon || 'calendar'} iconUrl={event.icon_url || null} size="sm" />
     </span>
   </button>
 {/snippet}
@@ -450,7 +450,7 @@
                     onclick={() => onEditEvent?.(row.event)}
                   >
                     <span class="day-board__icon" style:color={row.color} aria-hidden="true">
-                      <QuestlineIcon icon={row.icon} iconUrl={row.iconUrl} size="sm" />
+                      <EntityIcon icon={row.icon} iconUrl={row.iconUrl} size="sm" />
                     </span>
                     <span class="day-board__title">{row.title}</span>
                   </button>

@@ -1,6 +1,10 @@
 <script lang="ts">
   import Icon from '@/shared/ui/Icon.svelte'
 
+  /**
+   * An entity's icon: a built-in name or a custom uploaded image (masked with
+   * the entity colour). Shared by questlines, notes, events and workspaces.
+   */
   let {
     icon = 'document',
     iconUrl = null,

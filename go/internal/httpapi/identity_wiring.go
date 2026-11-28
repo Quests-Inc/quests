@@ -21,6 +21,7 @@ func (s *Server) identityHTTP() *identityhttp.Handler {
 			AuthRequired:  s.AuthRequired,
 			SecureCookies: s.SecureCookies,
 			Limiter:       s.limiter(),
+			DataDir:       s.DataDir,
 			Principal:     s.principal,
 			OriginAllowed: s.originAllowed,
 			Provision: func(ctx context.Context, userID int64, name string, copyFrom int64) (identity.Workspace, error) {

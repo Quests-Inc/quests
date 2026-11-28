@@ -42,6 +42,7 @@ func (h *Handler) RegisterWorkspaces(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workspaces/{id}/invites", h.createInvite)
 	mux.HandleFunc("GET /api/invites/{token}", h.getInvite)
 	mux.HandleFunc("POST /api/invites/{token}/accept", h.acceptInvite)
+	h.RegisterWorkspaceIcons(mux)
 }
 
 // MemberOf checks that the caller belongs to workspace {id} and returns the id

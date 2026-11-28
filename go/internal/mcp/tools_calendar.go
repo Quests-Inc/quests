@@ -17,7 +17,6 @@ type calendarFields struct {
 	EndsAt      *string `json:"ends_at,omitempty" desc:"RFC3339, not before starts_at"`
 	AllDay      *bool   `json:"all_day,omitempty"`
 	Color       *string `json:"color,omitempty" desc:"hex colour"`
-	Icon        *string `json:"icon,omitempty" desc:"built-in icon name; custom images use icon(event=N)"`
 }
 
 func calendarTools(c *Client) []Tool {
@@ -31,7 +30,7 @@ func calendarTools(c *Client) []Tool {
 		MaxChars int    `json:"max_chars,omitempty" desc:"get: description cut, default 4000"`
 		Offset   int    `json:"offset,omitempty" desc:"get: rune offset to continue description"`
 	}
-	event := Typed("event", "Calendar events (start/end/all-day), distinct from automation hook signals. Actions: list (compact pages; q uses shared search), get, create (title, starts_at, ends_at), update (only supplied fields), delete (permanently removes the event; linked quests keep their resolved date as a fixed deadline, urgency window and expiry policy). Quest bindings are live: moving an event recomputes their due dates atomically. Use create_quest/update_quest event_id, event_edge, event_dir and event_offset_seconds; duration_seconds and expire_on_deadline work with either deadline source. Custom images: icon(event=N).", func(ctx context.Context, a args) (any, error) {
+	event := Typed("event", "Calendar events (start/end/all-day), distinct from automation hook signals. Actions: list (compact pages; q uses shared search), get, create (title, starts_at, ends_at), update (only supplied fields), delete (permanently removes the event; linked quests keep their resolved date as a fixed deadline, urgency window and expiry policy). Quest bindings are live: moving an event recomputes their due dates atomically. Use create_quest/update_quest event_id, event_edge, event_dir and event_offset_seconds; duration_seconds and expire_on_deadline work with either deadline source. Colour goes here; icons (built-in name or image) go through the icon tool.", func(ctx context.Context, a args) (any, error) {
 		if a.Action != "list" && a.Action != "create" && a.ID <= 0 {
 			return nil, &Err{422, "provide a positive event id"}
 		}

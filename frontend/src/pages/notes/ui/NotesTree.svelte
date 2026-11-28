@@ -2,7 +2,7 @@
   import type { ComponentProps } from 'svelte'
   import type { NoteListItem } from '@/shared/api/knowledge_http.gen'
   import { NOTE_SPEC } from '@/entities/note'
-  import { QuestlineIcon } from '@/entities/questline'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import { helpLine } from '@/shared/lib/searchFlags.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
   import SidebarTools from '@/shared/ui/SidebarTools.svelte'
@@ -196,7 +196,7 @@
               ondrop={(e) => onRowDrop(e, n.id)}
             >
               <span class="notes__row-icon" style="--line-color: {n.color || '#9a9a9a'}">
-                <QuestlineIcon
+                <EntityIcon
                   icon={n.icon || 'document'}
                   iconUrl={n.icon_url}
                   size="sm"

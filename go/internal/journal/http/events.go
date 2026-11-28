@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -213,32 +212,9 @@ func (h *Handler) postEventIcon(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "событие не найдено")
 		return
 	}
-	if err := r.ParseMultipartForm(600 << 10); err != nil {
-		writeErr(w, 400, "invalid multipart")
+	raw, ext, ok := httpx.IconUpload(w, r)
+	if !ok {
 		return
-	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, 400, "file required")
-		return
-	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, 512*1024+1))
-	if err != nil || len(raw) == 0 || len(raw) > 512*1024 {
-		writeErr(w, 400, "icon too large or empty")
-		return
-	}
-	ct := hdr.Header.Get("Content-Type")
-	ext := ".png"
-	switch {
-	case strings.Contains(ct, "jpeg"), strings.HasSuffix(strings.ToLower(hdr.Filename), ".jpg"), strings.HasSuffix(strings.ToLower(hdr.Filename), ".jpeg"):
-		ext = ".jpg"
-	case strings.Contains(ct, "webp"), strings.HasSuffix(strings.ToLower(hdr.Filename), ".webp"):
-		ext = ".webp"
-	case strings.Contains(ct, "gif"), strings.HasSuffix(strings.ToLower(hdr.Filename), ".gif"):
-		ext = ".gif"
-	case strings.Contains(ct, "svg"), strings.HasSuffix(strings.ToLower(hdr.Filename), ".svg"):
-		ext = ".svg"
 	}
 	dir := filepath.Join(h.DataDir, "event-icons")
 	_ = os.MkdirAll(dir, 0o755)
