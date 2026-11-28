@@ -40,7 +40,6 @@
     setUnauthorizedHandler,
   } from '@/shared/api/client.ts'
   import { subscribeQuestEvents } from '@/shared/lib/live.ts'
-  import { loadWorkspaceList } from '@/features/settings/model/workspaceState.svelte.ts'
   import { ANY_HOST, touchValues } from '@/shared/lib/valueLive.svelte.ts'
   import { attachmentCatalog, clearAttachmentIndex, flattenAttachmentIndex, invalidateAttachmentLiveFlags, seedAttachmentIndex, setAttachmentIndex } from '@/entities/attachment'
   import { clearNotes, noteCatalog, setNotes } from '@/entities/note'
@@ -53,7 +52,7 @@
   import { SecretsModal } from '@/features/secrets'
   import { refreshTemplates, templateStore } from '@/entities/template'
   import { TagsModal } from '@/features/tags'
-  import { SettingsModal, TrashSection } from '@/features/settings'
+  import { loadWorkspaceList, SettingsModal, TrashSection } from '@/features/settings'
   import ToastHost from '@/shared/ui/ToastHost.svelte'
   import { JournalHeader } from '@/widgets/journal-header'
   import { sidebars, SIDEBAR_ONE_PANE } from '@/shared/lib/sidebar.svelte.ts'
