@@ -9,15 +9,18 @@
   import { NoteCheck, NoteFind } from '@/entities/note'
   import { MentionTextarea } from '@/entities/template'
   import type { NoteEditor } from '../model/noteEditor.svelte.ts'
+  import { createVoiceRecorder } from '../model/voiceRecorder.svelte.ts'
   import Icon from '@/shared/ui/Icon.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
   import MarkdownBody from '@/shared/ui/MarkdownBody.svelte'
   import { applyTaskMarks } from '@/shared/lib/markdown.ts'
   import { getNote } from '@/shared/api/notes.ts'
-  import { uploadAttachment, attachmentDownloadUrl } from '@/shared/api/attachments.ts'
-  import { transcribeAttachment, clearTranscript, forgetAudioKind } from '@/shared/api/stt.ts'
+  import { attachmentDownloadUrl } from '@/shared/api/attachments.ts'
+  import { transcribeAttachment, clearTranscript } from '@/shared/api/stt.ts'
   import { sttSettings } from '@/shared/model/sttSettings.svelte.ts'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
+  import ModalHead from '@/shared/ui/ModalHead.svelte'
+  import ModalShell from '@/shared/ui/ModalShell.svelte'
   import NoteHead from './NoteHead.svelte'
   import NoteLinks from './NoteLinks.svelte'
 
@@ -131,28 +134,6 @@
     return items
   })
   let savedCaret: { a: number; b: number } | null = null
-  let recording = $state(false)
-  let recBusy = $state(false)
-  let recSeconds = $state(0)
-  let recorder: MediaRecorder | null = null
-  let recChunks: Blob[] = []
-  let recTick = 0
-  /** Recording stopped but not yet kept: the next action decides whether it saves. */
-  let recCancel = false
-
-  function stopClock() {
-    window.clearInterval(recTick)
-    recTick = 0
-  }
-
-  function startClock() {
-    stopClock()
-    const started = performance.now()
-    recSeconds = 0
-    recTick = window.setInterval(() => {
-      recSeconds = Math.floor((performance.now() - started) / 1000)
-    }, 200)
-  }
 
   function recClock(seconds: number) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -172,13 +153,20 @@
     })
   }
 
+  const rec = createVoiceRecorder({
+    selectedId: () => selectedId,
+    blocked: sampleBlocked,
+    insert: insertAtCaret,
+    onChanged,
+  })
+
   function onInsert(id: string) {
     insertMenu = null
     const table = /^table-(top|left|both|none)-(\d+)x(\d+)$/.exec(id)
     if (table) tableScaffold(table[1] as 'top' | 'left' | 'both' | 'none', Number(table[2]), Number(table[3]))
     else if (id === 'math') insertAtCaret('\n$$\n\n$$\n')
     else if (id === 'link') insertAtCaret('quest=')
-    else if (id === 'rec') void toggleRecord()
+    else if (id === 'rec') rec.recording ? rec.finish() : void rec.start()
   }
 
   function tableScaffold(side: 'top' | 'left' | 'both' | 'none', cols: number, rows: number) {
@@ -198,70 +186,6 @@
       if ((ed.title || '').trim() === 'Новая заметка' && note.title) ed.title = note.title
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), { kind: 'error' })
-    }
-  }
-
-  async function toggleRecord() {
-    if (!selectedId || sampleBlocked()) return
-    if (recording && recorder) {
-      recorder.stop()
-      return
-    }
-    let stream: MediaStream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Нет доступа к микрофону', { kind: 'error' })
-      return
-    }
-    recChunks = []
-    recCancel = false
-    recorder = new MediaRecorder(stream)
-    recorder.ondataavailable = (event) => {
-      if (event.data.size) recChunks.push(event.data)
-    }
-    recorder.onstop = () => {
-      stopClock()
-      stream.getTracks().forEach((track) => track.stop())
-      recording = false
-      const blob = new Blob(recChunks, { type: recorder?.mimeType || 'audio/webm' })
-      recChunks = []
-      if (recCancel) return
-      if (!blob.size) {
-        toast('Пустая запись', { kind: 'error' })
-        return
-      }
-      void finishRecording(blob, recSeconds)
-    }
-    recorder.start()
-    startClock()
-    recording = true
-  }
-
-  /** Stopping without keeping: the take is dropped before anything is uploaded. */
-  function cancelRecording() {
-    if (!recording || !recorder || recBusy) return
-    recCancel = true
-    recorder.stop()
-  }
-
-  /** The take goes straight into the note as an audio block — no review modal:
-   * undo is the textarea, deletion is the attachment block. */
-  async function finishRecording(blob: Blob, seconds: number) {
-    if (!selectedId) return
-    recBusy = true
-    try {
-      const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type || 'audio/webm' })
-      const saved = await uploadAttachment('note', selectedId, file)
-      const id = Number(saved?.id)
-      if (!Number.isFinite(id)) throw new Error('Вложение без id')
-      forgetAudioKind(id)
-      insertAtCaret(`\n![запись ${recClock(seconds)}](attachment=${id} "audio")\n`)
-      onChanged()
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), { kind: 'error' })
-    } finally {
-      recBusy = false
     }
   }
 
@@ -402,12 +326,12 @@
         <button
           type="button"
           class="btn btn--icon"
-          class:notes__status-btn--on={recording}
-          disabled={recBusy || !!ed.detail?.is_sample && !recording}
-          onclick={() => void toggleRecord()}
-          title={recording ? 'Остановить запись' : 'Записать голосом'}
-          aria-label={recording ? 'Остановить запись' : 'Записать голосом'}
-          aria-pressed={recording}
+          class:notes__status-btn--on={rec.recording}
+          disabled={rec.recBusy || !!ed.detail?.is_sample && !rec.recording}
+          onclick={() => (rec.recording ? rec.finish() : void rec.start())}
+          title={rec.recording ? 'Завершить запись' : 'Записать голосом'}
+          aria-label={rec.recording ? 'Завершить запись' : 'Записать голосом'}
+          aria-pressed={rec.recording}
         >
           <Icon name="mic" />
         </button>
@@ -430,15 +354,32 @@
       </button>
     </div>
   {:else}
-    {#if recording || recBusy}
-      <div class="notes__rec" role="status">
+    {#if rec.recording || rec.recBusy}
+      <div class="notes__rec" role="status" class:notes__rec--paused={rec.recPaused}>
         <span class="notes__rec-dot" aria-hidden="true"></span>
-        <span class="notes__rec-time">{recording ? recClock(recSeconds) : 'Сохраняю'}</span>
-        {#if recording}
-          <button type="button" onclick={toggleRecord}>Остановить</button>
-          <button type="button" onclick={cancelRecording}>Отменить</button>
+        <span class="notes__rec-time">{rec.recBusy ? 'Сохраняю' : rec.recPaused ? `пауза · ${recClock(rec.recSeconds)}` : recClock(rec.recSeconds)}</span>
+        {#if rec.recording}
+          {#if rec.recPaused}
+            <button type="button" onclick={rec.resume}>Продолжить</button>
+          {:else}
+            <button type="button" onclick={rec.pause}>Пауза</button>
+          {/if}
+          <button type="button" onclick={rec.finish}>Готово</button>
+          <button type="button" onclick={rec.cancel}>Отменить</button>
         {/if}
       </div>
+    {/if}
+    {#if rec.reviewRec}
+      <ModalShell open onClose={rec.discard} labelledby="voice-review-title" closeDisabled={rec.recBusy} maxWidth="26rem">
+        <ModalHead id="voice-review-title" title="Запись" icon="play" onClose={rec.discard} closeDisabled={rec.recBusy} />
+        <div class="modal__body notes__rec-review">
+          <audio src={rec.reviewRec.url} controls></audio>
+          <div class="notes__rec-review-actions">
+            <button type="button" class="btn btn--ghost" disabled={rec.recBusy} onclick={rec.discard}>Отменить</button>
+            <button type="button" class="btn" disabled={rec.recBusy} onclick={() => void rec.keep()}>{rec.recBusy ? 'Сохраняю' : 'Сохранить'}</button>
+          </div>
+        </div>
+      </ModalShell>
     {/if}
     {#if !(ed.description || '').trim() && samples.length && !ed.detail?.is_sample}
       <div class="notes__sample">
@@ -534,7 +475,7 @@
     ] },
     { id: 'math', label: 'Формула' },
     { id: 'link', label: 'Ссылка' },
-    { id: 'rec', label: recording ? 'Остановить запись' : 'Запись', disabled: recBusy || !selectedId },
+    { id: 'rec', label: rec.recording ? 'Завершить запись' : 'Запись', disabled: rec.recBusy || !selectedId },
   ]}
   onSelect={onInsert}
   onClose={() => (insertMenu = null)}
@@ -675,11 +616,29 @@
   .notes__rec button:first-of-type {
     margin-left: auto;
   }
+  .notes__rec--paused .notes__rec-dot {
+    animation: none;
+    background: #9a9a9a;
+  }
   @keyframes notes-rec {
     70% { box-shadow: 0 0 0 0.35rem transparent; }
   }
   @media (prefers-reduced-motion: reduce) {
     .notes__rec-dot { animation: none; }
+  }
+  .notes__rec-review {
+    display: grid;
+    gap: 0.85rem;
+  }
+  .notes__rec-review audio {
+    display: block;
+    width: 100%;
+    height: 2.5rem;
+  }
+  .notes__rec-review-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
   }
   .notes__sample {
     display: flex;

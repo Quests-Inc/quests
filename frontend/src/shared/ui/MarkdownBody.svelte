@@ -262,6 +262,7 @@
   })
 
   $effect(() => {
+    void html // a re-render builds fresh buttons: paint them too, or they stay empty ovals
     void player.playing
     void player.current
     void player.track?.id
