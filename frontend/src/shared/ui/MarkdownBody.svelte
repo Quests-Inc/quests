@@ -21,6 +21,7 @@
   import { playAttachment, player } from '@/shared/lib/player.svelte.ts'
   import pauseSvg from '@/assets/icons/pause.svg?raw'
   import playSvg from '@/assets/icons/play.svg?raw'
+  import chevronSvg from '@/assets/icons/chevron-down.svg?raw'
   import { mapJumps, type MapJump } from '@/shared/lib/mapJumps.ts'
   import copySvg from '@/assets/icons/copy.svg?raw'
   import checkSvg from '@/assets/icons/checkmark.svg?raw'
@@ -335,44 +336,55 @@
       const id = Number(btn.dataset.audioId)
       const on = track?.id === id && player.playing
       const name = btn.dataset.audioName || `attachment=${id}`
-      const time = track?.id === id && player.duration > 0 ? clock(player.current) : ''
+      // While playing: «запись 0:10 (0:06/0:10)» — the name alone need not carry the length.
+      const label = on && player.duration > 0 ? `${name} (${clock(player.current)}/${clock(player.duration)})` : name
       const icon = btn.querySelector('.md-audio__icon')
-      const label = btn.querySelector('.md-audio__name')
-      const clockEl = btn.querySelector('.md-audio__time')
+      const nameEl = btn.querySelector('.md-audio__name')
       if (icon) icon.innerHTML = on ? pauseSvg : playSvg
-      if (label) label.textContent = name
-      if (clockEl) clockEl.textContent = time
+      if (nameEl) nameEl.textContent = label
       btn.setAttribute('aria-label', `${on ? 'Пауза' : 'Играть'}: ${name}`)
       paintTranscript(btn.parentElement, id)
     }
   }
 
-  /** The draft under the player: recognition spinner, or the words kept on the card.
-   * Runs on every player tick too, so a repaint only rebuilds on a real change and
-   * the section keeps whatever open state the reader left it in. */
+  /** The collapsible body of the audio card: recognition spinner, or the draft text
+   * with a left rule. The header chevron owns the open state; a repaint only rebuilds
+   * on a real change so the animation and the reader's choice survive player ticks. */
   function paintTranscript(wrap: Element | null, id: number) {
     if (!wrap) return
     const busy = transcribing.includes(id)
     const text = transcripts[id] || ''
+    const toggle = wrap.querySelector<HTMLButtonElement>('.md-audio-toggle')
     let section = wrap.querySelector<HTMLElement>('.md-audio__tr')
     if (!busy && !text) {
       section?.remove()
+      if (toggle) toggle.hidden = true
       return
     }
-    const state = busy ? 'busy' : text
+    if (toggle) toggle.hidden = false
+    const created = !section
     if (!section) {
       section = document.createElement('span')
       section.className = 'md-audio__tr'
+      section.dataset.trOpen = '1' // a fresh draft shows itself
       wrap.appendChild(section)
     }
-    if (section.dataset.trState === state) return
+    if (busy) section.dataset.trOpen = '1'
+    toggle?.setAttribute('aria-expanded', section.dataset.trOpen === '1' ? 'true' : 'false')
+    const state = busy ? 'busy' : text
+    if (!created && section.dataset.trState === state) return
     section.dataset.trState = state
+    const inner = document.createElement('span')
+    inner.className = 'md-audio__tr-inner'
     if (busy) {
-      section.innerHTML = '<span class="md-audio__tr-busy">Распознаю…</span>'
-      return
+      inner.innerHTML = '<span class="md-audio__tr-busy">Распознаю…</span>'
+    } else {
+      const line = document.createElement('span')
+      line.className = 'md-audio__tr-text'
+      line.textContent = text
+      inner.appendChild(line)
     }
-    section.innerHTML = '<details open><summary>Черновик транскрипта</summary><div class="md-audio__tr-text"></div></details>'
-    section.querySelector('.md-audio__tr-text')!.textContent = text
+    section.replaceChildren(inner)
   }
 
   function clock(seconds: number) {
@@ -383,12 +395,14 @@
   function audioBlock(id: string, alt: string) {
     const wrap = document.createElement('span')
     wrap.className = 'md-audio-wrap'
+    const head = document.createElement('span')
+    head.className = 'md-audio-head'
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'md-audio'
     btn.dataset.audioId = id
     btn.dataset.audioName = alt || `attachment=${id}`
-    btn.innerHTML = '<span class="md-audio__icon" aria-hidden="true"></span><span class="md-audio__name"></span><span class="md-audio__time"></span>'
+    btn.innerHTML = '<span class="md-audio__icon" aria-hidden="true"></span><span class="md-audio__name"></span>'
     btn.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
@@ -399,7 +413,23 @@
       event.stopPropagation()
       onAudioMenu?.(Number(id), { x: event.clientX, y: event.clientY })
     })
-    wrap.appendChild(btn)
+    head.appendChild(btn)
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.className = 'md-audio-toggle'
+    toggle.hidden = true
+    toggle.setAttribute('aria-label', 'Показать или спрятать транскрипт')
+    toggle.innerHTML = chevronSvg
+    toggle.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const tr = wrap.querySelector<HTMLElement>('.md-audio__tr')
+      if (!tr) return
+      tr.dataset.trOpen = tr.dataset.trOpen === '1' ? '0' : '1'
+      toggle.setAttribute('aria-expanded', tr.dataset.trOpen === '1' ? 'true' : 'false')
+    })
+    head.appendChild(toggle)
+    wrap.appendChild(head)
     paintTranscript(wrap, Number(id))
     return wrap
   }

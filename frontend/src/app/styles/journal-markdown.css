@@ -717,61 +717,96 @@ a:has(> .md-ref__ico) {
   width: 100%;
   height: 100%;
 }
-.md button.md-audio .md-audio__time:empty {
-  display: none;
-}
 .md button.md-audio:hover {
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
 /* One card holds the player and its draft transcript, so their connection is visual:
-   the button is the card's top row, the draft sits under a divider inside the frame. */
+   the header row is the player plus a chevron, the transcript slides out beneath. */
 .md .md-audio-wrap {
   display: block;
   max-width: 36em;
   margin: 0.45em 0;
-  padding: 0.1em 0.6em;
   border: 1px solid var(--color-border, #3a3a3a);
   border-radius: 10px;
   background: color-mix(in srgb, var(--color-bg, #1a1a1a) 94%, transparent);
 }
-.md .md-audio-wrap > button.md-audio {
+.md .md-audio-head {
   display: flex;
-  width: 100%;
-  max-width: 100%;
+  align-items: center;
+  gap: 0.15em;
+  padding: 0.05em 0.5em 0.05em 0.7em;
+}
+.md .md-audio-wrap > .md-audio-head > button.md-audio {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding: 0.32em 0.1em;
   border: none;
   background: transparent;
 }
-.md .md-audio__tr {
-  display: block;
-  margin: 0 -0.6em;
-  padding: 0.2em 0.7em 0.3em;
-  border-top: 1px solid var(--color-border, #3a3a3a);
-  font-size: 0.92em;
+.md .md-audio-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--color-fg-muted);
-}
-.md .md-audio__tr summary {
   cursor: pointer;
-  user-select: none;
-  color: var(--color-fg-muted);
 }
-.md .md-audio__tr summary:hover {
+.md .md-audio-toggle:hover {
   color: var(--color-fg);
 }
+.md .md-audio-toggle svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  transition: transform 0.25s ease;
+}
+.md .md-audio-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+/* The transcript body: only the text with a left rule, sliding via grid rows. */
+.md .md-audio__tr {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.25s ease;
+}
+.md .md-audio__tr[data-open='1'] {
+  grid-template-rows: 1fr;
+}
+.md .md-audio__tr-inner {
+  overflow: hidden;
+  min-height: 0;
+  border-top: 1px solid var(--color-border, #3a3a3a);
+  margin: 0 0.6em;
+  font-size: 0.92em;
+}
 .md .md-audio__tr-text {
+  display: block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 0.3em 0 0.15em;
+  margin: 0.4em 0.3em 0.5em;
   padding-left: 0.7em;
   border-left: 2px solid var(--color-border, #3a3a3a);
   color: var(--color-fg);
 }
 .md .md-audio__tr-busy {
   display: block;
-  padding: 0.2em 0 0.25em;
+  padding: 0.3em 0.3em 0.4em;
   opacity: 0.75;
+}
+@media (prefers-reduced-motion: reduce) {
+  .md .md-audio__tr,
+  .md .md-audio-toggle svg {
+    transition: none;
+  }
 }
 .md input.md-task {
   cursor: pointer;
