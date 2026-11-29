@@ -29,6 +29,7 @@
   import layers from '@/assets/icons/layers.svg?raw'
   import list from '@/assets/icons/list.svg?raw'
   import map from '@/assets/icons/map.svg?raw'
+  import mic from '@/assets/icons/mic.svg?raw'
   import more from '@/assets/icons/more.svg?raw'
   import pan from '@/assets/icons/pan.svg?raw'
   import pause from '@/assets/icons/pause.svg?raw'
@@ -95,6 +96,7 @@
     layers,
     list,
     map,
+    mic,
     more,
     pan,
     pause,

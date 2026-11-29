@@ -35,6 +35,17 @@ test('markdown: {{имя}} подставляется, внутри кода и 
   expect(evil).toContain('class="md-value"')
 })
 
+test('markdown: title="audio" помечает запись для плеера, а посторонний title — нет', () => {
+  const marked = renderMarkdown('![запись 0:42](attachment=5 "audio")', {})
+  expect(marked).toContain('data-md-audio="1"')
+  expect(marked).not.toContain('title=')
+  const plain = renderMarkdown('![картинка](attachment=5)', {})
+  expect(plain).toContain('md-attachment-img')
+  expect(plain).not.toContain('data-md-audio')
+  const notAudio = renderMarkdown('![запись](attachment=5 "с похода")', {})
+  expect(notAudio).not.toContain('data-md-audio')
+})
+
 test('markdown: чужое {{note=N.имя}} подставляется и не становится ссылкой', () => {
   const html = renderMarkdown('мод {{note=4.str}} и пусто {{note=9.miss}} и `{{note=4.str}}`', {
     values: { 'note=4.str': '3' },

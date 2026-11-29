@@ -1,6 +1,13 @@
 import { getStt, saveStt } from '@/shared/api/stt.ts'
 
-type SttSettings = { baseUrl: string; model: string; apiKey: string; hasKey: boolean; enabled: boolean }
+type SttSettings = {
+  baseUrl: string
+  model: string
+  language: string
+  apiKey: string
+  hasKey: boolean
+  enabled: boolean
+}
 
 const legacyKey = 'quests.stt'
 
@@ -17,15 +24,23 @@ function readLegacy(): { baseUrl: string; model: string; apiKey: string } {
   }
 }
 
-let current = $state<SttSettings>({ baseUrl: '', model: 'whisper-1', apiKey: '', hasKey: false, enabled: false })
+let current = $state<SttSettings>({
+  baseUrl: '',
+  model: 'whisper-1',
+  language: 'auto',
+  apiKey: '',
+  hasKey: false,
+  enabled: false,
+})
 let ready = false
 let keyDirty = false
 let saveTimer = 0
 
 async function push() {
-  const body: { base_url: string; model: string; api_key?: string } = {
+  const body: { base_url: string; model: string; language: string; api_key?: string } = {
     base_url: current.baseUrl,
     model: current.model || 'whisper-1',
+    language: current.language === 'auto' ? '' : current.language,
   }
   if (keyDirty) body.api_key = current.apiKey
   const data = await saveStt(body)
@@ -58,6 +73,7 @@ async function pull() {
     if (data) {
       current.baseUrl = data.base_url || ''
       current.model = data.model || 'whisper-1'
+      current.language = data.language || 'auto'
       current.hasKey = !!data.has_key
       current.enabled = !!data.enabled
     }
@@ -100,6 +116,13 @@ export const sttSettings = {
   },
   set model(value: string) {
     current.model = value
+    schedule()
+  },
+  get language() {
+    return current.language
+  },
+  set language(value: string) {
+    current.language = value
     schedule()
   },
   get apiKey() {

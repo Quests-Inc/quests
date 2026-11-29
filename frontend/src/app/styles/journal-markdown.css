@@ -724,6 +724,35 @@ a:has(> .md-ref__ico) {
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
+/* The player is a block of its own: the draft transcript belongs to it, not to the flow. */
+.md .md-audio-wrap {
+  display: block;
+}
+.md .md-audio__tr {
+  display: block;
+  margin: 0.25em 0 0.6em;
+  font-size: 0.92em;
+  color: var(--color-fg-muted);
+}
+.md .md-audio__tr summary {
+  cursor: pointer;
+  user-select: none;
+  color: var(--color-fg-muted);
+}
+.md .md-audio__tr summary:hover {
+  color: var(--color-fg);
+}
+.md .md-audio__tr-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.25em 0 0;
+  padding: 0.4em 0.6em;
+  border-left: 2px solid var(--color-border, #3a3a3a);
+  color: var(--color-fg);
+}
+.md .md-audio__tr-busy {
+  opacity: 0.75;
+}
 .md input.md-task {
   cursor: pointer;
   /* Anchor to the text line instead of floating with varying inline content. */

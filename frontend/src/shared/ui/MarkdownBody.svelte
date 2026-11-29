@@ -40,6 +40,8 @@
     onTaskState,
     onSaveMarks,
     onAudioMenu,
+    transcripts = {},
+    transcribing = [],
   }: {
     source?: string,
     class?: string,
@@ -61,6 +63,10 @@
     onSaveMarks?: (marks: boolean[]) => void,
     /** Right click on an inline player. The host opens its menu. */
     onAudioMenu?: (id: number, point: { x: number; y: number }) => void,
+    /** Attachment id → draft transcript ("черновой транскрипт" from the DB, never the note text). */
+    transcripts?: Record<number, string>,
+    /** Attachments whose recognition is running right now. */
+    transcribing?: number[],
   } = $props()
 
   let foreign = $state({} as Record<string, string>)
@@ -249,6 +255,7 @@
     const _ = html
     if (!el) return
     untrack(() => {
+      swapMarkedAudio(el)
       enhanceCodeBlocks(el)
       void renderMermaidDiagrams(el)
     })
@@ -258,6 +265,8 @@
     void player.playing
     void player.current
     void player.track?.id
+    void transcripts
+    void transcribing
     const el = root
     if (!el) return
     paintAudioButtons(el)
@@ -333,7 +342,36 @@
       if (label) label.textContent = name
       if (clockEl) clockEl.textContent = time
       btn.setAttribute('aria-label', `${on ? 'Пауза' : 'Играть'}: ${name}`)
+      paintTranscript(btn.parentElement, id)
     }
+  }
+
+  /** The draft under the player: recognition spinner, or the words kept on the card.
+   * Runs on every player tick too, so a repaint only rebuilds on a real change and
+   * the section keeps whatever open state the reader left it in. */
+  function paintTranscript(wrap: Element | null, id: number) {
+    if (!wrap) return
+    const busy = transcribing.includes(id)
+    const text = transcripts[id] || ''
+    let section = wrap.querySelector<HTMLElement>('.md-audio__tr')
+    if (!busy && !text) {
+      section?.remove()
+      return
+    }
+    const state = busy ? 'busy' : text
+    if (!section) {
+      section = document.createElement('span')
+      section.className = 'md-audio__tr'
+      wrap.appendChild(section)
+    }
+    if (section.dataset.trState === state) return
+    section.dataset.trState = state
+    if (busy) {
+      section.innerHTML = '<span class="md-audio__tr-busy">Распознаю…</span>'
+      return
+    }
+    section.innerHTML = '<details open><summary>Черновик транскрипта</summary><div class="md-audio__tr-text"></div></details>'
+    section.querySelector('.md-audio__tr-text')!.textContent = text
   }
 
   function clock(seconds: number) {
@@ -341,7 +379,9 @@
     return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
   }
 
-  function audioButton(id: string, alt: string) {
+  function audioBlock(id: string, alt: string) {
+    const wrap = document.createElement('span')
+    wrap.className = 'md-audio-wrap'
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'md-audio'
@@ -358,7 +398,19 @@
       event.stopPropagation()
       onAudioMenu?.(Number(id), { x: event.clientX, y: event.clientY })
     })
-    return btn
+    wrap.appendChild(btn)
+    paintTranscript(wrap, Number(id))
+    return wrap
+  }
+
+  /** `![запись 0:42](attachment=N "audio")` is a recording by declaration: swap it
+   * straight in without the probe request old image-syntax notes still need. */
+  function swapMarkedAudio(el: HTMLElement) {
+    for (const img of el.querySelectorAll<HTMLImageElement>('img.md-attachment-img[data-md-audio]')) {
+      const m = /\/api\/attachments\/(\d+)\/image/.exec(img.getAttribute('src') || '')
+      if (!m) continue
+      img.replaceWith(audioBlock(m[1], img.getAttribute('alt') || ''))
+    }
   }
 
   async function onImgError(event: Event) {
@@ -369,8 +421,7 @@
     if (m) {
       try {
         if (await attachmentIsAudio(m[1])) {
-          const btn = audioButton(m[1], alt)
-          img.replaceWith(btn)
+          img.replaceWith(audioBlock(m[1], alt))
           if (root) paintAudioButtons(root)
           return
         }

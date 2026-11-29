@@ -97,6 +97,7 @@ const PURIFY_OPTS = {
     'data-lang',
     'data-math',
     'data-display',
+    'data-md-audio',
     'type',
     'checked',
     'disabled',
@@ -170,8 +171,9 @@ export function shapeTables(dirty: string): string {
 /** The only `<img src>` the sanitizer lets through: an attachment's inline view. */
 export const ATTACHMENT_IMAGE_SRC_RE = /^\/api\/attachments\/(\d+)\/image$/
 
-/** `![alt](attachment=N)` — images come only from attachments (ClamAV-scanned at upload). */
-const ATTACHMENT_IMG_RE = /!\[([^\]\n]*)\]\(\s*attachment=(\d+)\s*\)/g
+/** `![alt](attachment=N)` and `![alt](attachment=N "audio")` — images come only from
+ * attachments (ClamAV-scanned at upload); the title marks a voice recording. */
+const ATTACHMENT_IMG_RE = /!\[([^\]\n]*)\]\(\s*attachment=(\d+)\s*(?:"([^"]*)")?\s*\)/g
 
 export function attachmentImageSrc(id: number | string) {
   return `/api/attachments/${id}/image`
@@ -182,6 +184,15 @@ let hooked = false
 function ensureLinkHook() {
   if (hooked || typeof window === 'undefined') return
   hooked = true
+  // The audio marker must be read before attribute filtering, because a title
+  // that is not on the allow-list is stripped before the after-hook can look at it.
+  DOMPurify.addHook('beforeSanitizeAttributes', (node) => {
+    if (node.tagName !== 'IMG') return
+    if ((node.getAttribute('title') || '').trim().toLowerCase() === 'audio') {
+      node.setAttribute('data-md-audio', '1')
+    }
+    node.removeAttribute('title')
+  })
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node.tagName === 'INPUT') {
       if (node.getAttribute('type') !== 'checkbox') {
@@ -316,7 +327,11 @@ function linkifyRefs(
         return token
       })
       chunk = chunk
-        .replace(ATTACHMENT_IMG_RE, (_, alt, id) => `![${alt}](${attachmentImageSrc(id)})`)
+        .replace(ATTACHMENT_IMG_RE, (_, alt, id, title) =>
+          (title || '').trim().toLowerCase() === 'audio'
+            ? `![${alt}](${attachmentImageSrc(id)} "audio")`
+            : `![${alt}](${attachmentImageSrc(id)})`
+        )
         .replace(REF_LINK_RE, (full, noteKind, noteId, fragment, otherKind, otherId) => {
           const kind = noteKind || otherKind
           const id = noteId || otherId

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { toast, toastDone, toastProgress } from '@/shared/lib/toasts.svelte.ts'
+  import { copyText } from '@/shared/lib/clipboard.ts'
   import { syncNoteColumns } from '@/shared/lib/syncNoteColumns.ts'
  import {RepositoriesBlock} from '@/entities/repository'
   import { AttachmentsBlock } from '@/entities/attachment'
@@ -13,12 +14,10 @@
   import MarkdownBody from '@/shared/ui/MarkdownBody.svelte'
   import { applyTaskMarks } from '@/shared/lib/markdown.ts'
   import { getNote } from '@/shared/api/notes.ts'
-  import { uploadAttachment } from '@/shared/api/attachments.ts'
-  import { fetchAttachmentAudio, transcribeFile } from '@/shared/api/stt.ts'
+  import { uploadAttachment, attachmentDownloadUrl } from '@/shared/api/attachments.ts'
+  import { transcribeAttachment, clearTranscript, forgetAudioKind } from '@/shared/api/stt.ts'
   import { sttSettings } from '@/shared/model/sttSettings.svelte.ts'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
-  import ModalHead from '@/shared/ui/ModalHead.svelte'
-  import ModalShell from '@/shared/ui/ModalShell.svelte'
   import NoteHead from './NoteHead.svelte'
   import NoteLinks from './NoteLinks.svelte'
 
@@ -94,7 +93,7 @@
     quests?: { id: number; title?: string }[]
     questlines?: { id: number; title?: string }[]
     notes?: { id: number; title?: string; is_sample?: boolean }[]
-    attachments?: { id: number; title?: string }[]
+    attachments?: { id: number; title?: string; transcript?: string | null }[]
     onOpenNoteMenu: (e: MouseEvent, note: { id: number }) => void
     onTitleDblClick: () => void
     onTitleBlur: () => void
@@ -120,14 +119,26 @@
   let samplePick = $state(false)
   let insertMenu = $state<{ x: number; y: number } | null>(null)
   let audioMenu = $state<{ x: number; y: number; id: number } | null>(null)
+  const audioMenuItems = $derived.by(() => {
+    const id = audioMenu?.id
+    if (!id) return []
+    const draft = transcripts[id] || ''
+    const items: { id: string; label: string; disabled?: boolean }[] = [
+      { id: 'recognize', label: draft ? 'Перераспознать' : 'Распознать', disabled: !sttSettings.enabled || transcribing.includes(id) },
+    ]
+    if (draft) items.push({ id: 'copy-tr', label: 'Копировать транскрипт' }, { id: 'to-text', label: 'Перенести в текст' })
+    items.push({ id: 'download', label: 'Скачать' })
+    return items
+  })
   let savedCaret: { a: number; b: number } | null = null
   let recording = $state(false)
   let recBusy = $state(false)
   let recSeconds = $state(0)
   let recorder: MediaRecorder | null = null
-  let pendingRec = $state<{ url: string; blob: Blob; seconds: number } | null>(null)
   let recChunks: Blob[] = []
   let recTick = 0
+  /** Recording stopped but not yet kept: the next action decides whether it saves. */
+  let recCancel = false
 
   function stopClock() {
     window.clearInterval(recTick)
@@ -204,6 +215,7 @@
       return
     }
     recChunks = []
+    recCancel = false
     recorder = new MediaRecorder(stream)
     recorder.ondataavailable = (event) => {
       if (event.data.size) recChunks.push(event.data)
@@ -213,42 +225,38 @@
       stream.getTracks().forEach((track) => track.stop())
       recording = false
       const blob = new Blob(recChunks, { type: recorder?.mimeType || 'audio/webm' })
+      recChunks = []
+      if (recCancel) return
       if (!blob.size) {
         toast('Пустая запись', { kind: 'error' })
         return
       }
-      if (pendingRec) URL.revokeObjectURL(pendingRec.url)
-      pendingRec = { url: URL.createObjectURL(blob), blob, seconds: recSeconds }
+      void finishRecording(blob, recSeconds)
     }
     recorder.start()
     startClock()
     recording = true
   }
 
-  function discardRecording() {
-    if (recBusy) return
-    if (pendingRec) URL.revokeObjectURL(pendingRec.url)
-    pendingRec = null
+  /** Stopping without keeping: the take is dropped before anything is uploaded. */
+  function cancelRecording() {
+    if (!recording || !recorder || recBusy) return
+    recCancel = true
+    recorder.stop()
   }
 
-  async function keepRecording() {
-    const pending = pendingRec
-    if (!pending || recBusy) return
-    await finishRecording(pending.blob)
-    URL.revokeObjectURL(pending.url)
-    pendingRec = null
-  }
-
-  async function finishRecording(blob: Blob) {
-    if (!selectedId || !blob.size) return
+  /** The take goes straight into the note as an audio block — no review modal:
+   * undo is the textarea, deletion is the attachment block. */
+  async function finishRecording(blob: Blob, seconds: number) {
+    if (!selectedId) return
     recBusy = true
     try {
       const file = new File([blob], `voice-${Date.now()}.webm`, { type: blob.type || 'audio/webm' })
       const saved = await uploadAttachment('note', selectedId, file)
       const id = Number(saved?.id)
       if (!Number.isFinite(id)) throw new Error('Вложение без id')
-      const label = `запись ${recClock(pendingRec?.seconds ?? recSeconds)}`
-      insertAtCaret(`\n![${label}](attachment=${id})\n`)
+      forgetAudioKind(id)
+      insertAtCaret(`\n![запись ${recClock(seconds)}](attachment=${id} "audio")\n`)
       onChanged()
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), { kind: 'error' })
@@ -257,45 +265,54 @@
     }
   }
 
-  const recognizing = new Set<number>()
-
-  function placeTranscript(id: number, text: string) {
-    const block = `распознано из attachment=${id}:\n${text}`
-    const cur = ed.description || ''
-    const marker = `распознано из attachment=${id}:`
-    const at = cur.indexOf(marker)
-    if (at >= 0) {
-      const rest = cur.slice(at + marker.length)
-      const end = rest.search(/\n\n/)
-      ed.description = cur.slice(0, at) + block + (end >= 0 ? rest.slice(end) : '\n')
-    } else {
-      const img = new RegExp(`(!\\[[^\\]\\n]*\\]\\(attachment=${id}\\))`)
-      ed.description = img.test(cur) ? cur.replace(img, `$1\n\n${block}\n`) : `${cur.replace(/\s*$/, '')}\n\n${block}\n`
+  /** Recognition results seen this session, by attachment id: the DB copy is the
+   * durable truth, this only bridges the moment before the catalog catches up. */
+  let transcriptOverrides = $state<Record<number, string>>({})
+  let transcribing = $state<number[]>([])
+  const transcripts = $derived.by(() => {
+    const fromCatalog: Record<number, string> = {}
+    for (const a of attachments) {
+      if (a.transcript) fromCatalog[a.id] = a.transcript
     }
+    return { ...fromCatalog, ...transcriptOverrides }
+  })
+
+  /** The words stop being a draft: they replace the audio ref and the DB copy is dropped. */
+  function moveTranscriptToText(id: number) {
+    const text = transcripts[id]
+    if (!text || !selectedId || sampleBlocked()) return
+    const ref = new RegExp(`!\\[[^\\]\\n]*\\]\\(\\s*attachment=${id}\\s*(?:"audio")?\\s*\\)`)
+    if (!ref.test(ed.description || '')) {
+      toast('Аудио-блок не найден в тексте', { kind: 'error' })
+      return
+    }
+    ed.description = (ed.description || '').replace(ref, text)
+    const overrides = { ...transcriptOverrides }
+    delete overrides[id]
+    transcriptOverrides = overrides
     onChanged()
+    void clearTranscript(id).catch(() => {
+      /* The text already carries the words; the next sync of the catalog fixes the card. */
+    })
   }
 
-  function recognizeAttachment(id: number) {
+  async function recognizeAttachment(id: number) {
     if (!sttSettings.enabled) {
       toast('Распознавание не настроено', { kind: 'error' })
       return
     }
-    if (recognizing.has(id)) return
-    recognizing.add(id)
+    if (transcribing.includes(id)) return
+    transcribing = [...transcribing, id]
     const tid = toastProgress(`stt-${id}`, `Распознаю attachment=${id}`)
-    void (async () => {
-      try {
-        const blob = await fetchAttachmentAudio(id)
-        const text = await transcribeFile(new File([blob], `attachment-${id}.webm`, { type: blob.type || 'audio/webm' }))
-        if (!text) throw new Error('Пустая расшифровка')
-        placeTranscript(id, text)
-        toastDone(tid, `Распознано attachment=${id}`)
-      } catch (e) {
-        toastDone(tid, e instanceof Error ? e.message : 'Распознавание не удалось', 'error')
-      } finally {
-        recognizing.delete(id)
-      }
-    })()
+    try {
+      const text = await transcribeAttachment(id)
+      transcriptOverrides = { ...transcriptOverrides, [id]: text }
+      toastDone(tid, 'Распознано')
+    } catch (e) {
+      toastDone(tid, e instanceof Error ? e.message : 'Распознавание не удалось', 'error')
+    } finally {
+      transcribing = transcribing.filter((n) => n !== id)
+    }
   }
 
   function sampleBlocked() {
@@ -381,6 +398,20 @@
     {onViewMode}
   >
     {#snippet tools()}
+      {#if selectedId}
+        <button
+          type="button"
+          class="btn btn--icon"
+          class:notes__status-btn--on={recording}
+          disabled={recBusy || !!ed.detail?.is_sample && !recording}
+          onclick={() => void toggleRecord()}
+          title={recording ? 'Остановить запись' : 'Записать голосом'}
+          aria-label={recording ? 'Остановить запись' : 'Записать голосом'}
+          aria-pressed={recording}
+        >
+          <Icon name="mic" />
+        </button>
+      {/if}
       {#if selectedId && !(ed.isPrivate && !ed.privateRevealed)}
         <ValueTable noteIsSample={!!ed.detail?.is_sample} readonly={!!ed.detail?.is_sample} variant="icon" owner={{ kind: 'note', id: selectedId }} onEffective={(text, load) => {
           noteValues = text
@@ -405,21 +436,10 @@
         <span class="notes__rec-time">{recording ? recClock(recSeconds) : 'Сохраняю'}</span>
         {#if recording}
           <button type="button" onclick={toggleRecord}>Остановить</button>
+          <button type="button" onclick={cancelRecording}>Отменить</button>
         {/if}
       </div>
     {/if}
-    <ModalShell open={!!pendingRec} onClose={discardRecording} labelledby="voice-keep-title" closeDisabled={recBusy} maxWidth="26rem">
-      <ModalHead id="voice-keep-title" title="Запись" icon="play" onClose={discardRecording} closeDisabled={recBusy} />
-      <div class="modal__body notes__rec-review">
-        {#if pendingRec}
-          <audio src={pendingRec.url} controls></audio>
-        {/if}
-        <div class="notes__rec-review-actions">
-          <button type="button" class="btn btn--ghost" disabled={recBusy} onclick={discardRecording}>Отклонить</button>
-          <button type="button" class="btn" disabled={recBusy} onclick={() => void keepRecording()}>{recBusy ? 'Сохраняю' : 'Вставить'}</button>
-        </div>
-      </div>
-    </ModalShell>
     {#if !(ed.description || '').trim() && samples.length && !ed.detail?.is_sample}
       <div class="notes__sample">
         {#if !samplePick}
@@ -475,7 +495,7 @@
           bind:this={previewEl}
           ondblclick={(e) => { if (!sampleBlocked()) onStartBodyEdit(e) }}
         >
-          <MarkdownBody source={ed.description} {labels} {onRef} values={valuesNoteId === selectedId ? noteValues : {}} valuesLoading={valuesNoteId !== selectedId || valuesLoading} host={selectedId ? { kind: 'note', id: selectedId } : undefined} onSaveMarks={saveMarksToText} onAudioMenu={(id, point) => (audioMenu = { id, ...point })} />
+          <MarkdownBody source={ed.description} {labels} {onRef} values={valuesNoteId === selectedId ? noteValues : {}} valuesLoading={valuesNoteId !== selectedId || valuesLoading} host={selectedId ? { kind: 'note', id: selectedId } : undefined} onSaveMarks={saveMarksToText} onAudioMenu={(id, point) => (audioMenu = { id, ...point })} {transcripts} {transcribing} />
         </div>
       {/if}
     </div>
@@ -514,7 +534,7 @@
     ] },
     { id: 'math', label: 'Формула' },
     { id: 'link', label: 'Ссылка' },
-    { id: 'rec', label: recording ? 'Остановить запись' : 'Запись', disabled: recBusy || !selectedId || !!pendingRec },
+    { id: 'rec', label: recording ? 'Остановить запись' : 'Запись', disabled: recBusy || !selectedId },
   ]}
   onSelect={onInsert}
   onClose={() => (insertMenu = null)}
@@ -523,11 +543,23 @@
   open={audioMenu != null}
   x={audioMenu?.x ?? 0}
   y={audioMenu?.y ?? 0}
-  items={[{ id: 'recognize', label: 'Распознать' }]}
+  items={audioMenuItems}
   onSelect={(id) => {
     const attachment = audioMenu?.id
     audioMenu = null
-    if (id === 'recognize' && attachment) recognizeAttachment(attachment)
+    if (!attachment) return
+    if (id === 'recognize') void recognizeAttachment(attachment)
+    else if (id === 'copy-tr') void copyText(transcripts[attachment] || '').catch(() => toast('Не скопировано', { kind: 'error' }))
+    else if (id === 'to-text') moveTranscriptToText(attachment)
+    else if (id === 'download') {
+      const link = document.createElement('a')
+      link.href = attachmentDownloadUrl('note', selectedId ?? 0, attachment)
+      link.download = ''
+      link.rel = 'noopener'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    }
   }}
   onClose={() => (audioMenu = null)}
 />
@@ -631,7 +663,6 @@
     animation: notes-rec 1.2s ease-out infinite;
   }
   .notes__rec button {
-    margin-left: auto;
     border: 1px solid #d24a4a;
     border-radius: 999px;
     background: transparent;
@@ -641,25 +672,14 @@
     padding: 0.1rem 0.55rem;
     cursor: pointer;
   }
+  .notes__rec button:first-of-type {
+    margin-left: auto;
+  }
   @keyframes notes-rec {
     70% { box-shadow: 0 0 0 0.35rem transparent; }
   }
   @media (prefers-reduced-motion: reduce) {
     .notes__rec-dot { animation: none; }
-  }
-  .notes__rec-review {
-    display: grid;
-    gap: 0.85rem;
-  }
-  .notes__rec-review audio {
-    display: block;
-    width: 100%;
-    height: 2.5rem;
-  }
-  .notes__rec-review-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
   }
   .notes__sample {
     display: flex;
