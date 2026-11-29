@@ -784,9 +784,12 @@ a:has(> .md-ref__ico) {
 .md .md-audio__tr-inner {
   overflow: hidden;
   min-height: 0;
-  border-top: 1px solid var(--color-border, #3a3a3a);
   margin: 0 0.6em;
   font-size: 0.92em;
+}
+/* The divider belongs to the open state: collapsed, the card is just its header. */
+.md .md-audio__tr[data-open='1'] .md-audio__tr-inner {
+  border-top: 1px solid var(--color-border, #3a3a3a);
 }
 .md .md-audio__tr-text {
   display: block;

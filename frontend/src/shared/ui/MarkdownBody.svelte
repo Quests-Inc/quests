@@ -343,7 +343,7 @@
       if (icon) icon.innerHTML = on ? pauseSvg : playSvg
       if (nameEl) nameEl.textContent = label
       btn.setAttribute('aria-label', `${on ? 'Пауза' : 'Играть'}: ${name}`)
-      paintTranscript(btn.parentElement, id)
+      paintTranscript(btn.closest('.md-audio-wrap'), id)
     }
   }
 
