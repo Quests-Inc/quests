@@ -28,6 +28,7 @@ export interface Attachment {
   ScannedAt?: string;
   CurrentRevision: number /* int */;
   Hidden: boolean;
+  Transcript: string; // voice-note draft; "" = not recognized. Belongs to the card, cleared when a new revision lands.
   RevisionCount: number /* int */; // filled by list/get helpers; not a DB column
 }
 /**
@@ -65,6 +66,7 @@ export interface AttachmentRead {
   revision: number /* int */;
   revision_count: number /* int */;
   hidden: boolean;
+  transcript?: string;
 }
 /**
  * RevisionRead is one version of an attachment as the API sends it.

@@ -30,7 +30,8 @@ type Attachment struct {
 	ScannedAt           *time.Time
 	CurrentRevision     int
 	Hidden              bool
-	RevisionCount       int // filled by list/get helpers; not a DB column
+	Transcript          string // voice-note draft; "" = not recognized. Belongs to the card, cleared when a new revision lands.
+	RevisionCount       int    // filled by list/get helpers; not a DB column
 }
 
 // AttachmentRevision is one immutable version of the file on WebDAV.
@@ -65,6 +66,7 @@ type AttachmentRead struct {
 	Revision            int     `json:"revision"`
 	RevisionCount       int     `json:"revision_count"`
 	Hidden              bool    `json:"hidden"`
+	Transcript          *string `json:"transcript,omitempty"`
 }
 
 // RevisionRead is one version of an attachment as the API sends it.
@@ -83,7 +85,7 @@ type RevisionRead struct {
 
 const attachmentCols = `id, owner_type, owner_id, filename, webdav_path, size_bytes,
 	content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at,
-	current_revision, hidden`
+	current_revision, hidden, transcript`
 
 const revisionCols = `id, attachment_id, revision, filename, webdav_path, size_bytes,
 	content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at`
@@ -92,12 +94,14 @@ func scanAttachment(row rowScanner) (Attachment, error) {
 	var a Attachment
 	var uploaded string
 	var scanned sql.NullString
+	var transcript sql.NullString
 	err := row.Scan(&a.ID, &a.OwnerType, &a.OwnerID, &a.Filename, &a.WebDAVPath, &a.SizeBytes,
 		&a.ContentTypeDeclared, &a.ContentTypeDetected, &a.Comment, &uploaded, &a.ScanStatus, &scanned,
-		&a.CurrentRevision, &a.Hidden)
+		&a.CurrentRevision, &a.Hidden, &transcript)
 	if err != nil {
 		return a, err
 	}
+	a.Transcript = transcript.String
 	if a.CurrentRevision < 1 {
 		a.CurrentRevision = 1
 	}
@@ -142,12 +146,16 @@ func AttachmentToRead(a Attachment) AttachmentRead {
 	if count < 1 {
 		count = 1
 	}
-	return AttachmentRead{
+	read := AttachmentRead{
 		ID: a.ID, OwnerType: a.OwnerType, OwnerID: a.OwnerID, Filename: a.Filename, SizeBytes: a.SizeBytes,
 		ContentTypeDeclared: a.ContentTypeDeclared, ContentTypeDetected: a.ContentTypeDetected,
 		Comment: a.Comment, UploadedAt: timeutil.ToUTCISO(&a.UploadedAt), ScanStatus: a.ScanStatus,
 		ScannedAt: timeutil.ToUTCISO(a.ScannedAt), Revision: rev, RevisionCount: count, Hidden: a.Hidden,
 	}
+	if a.Transcript != "" {
+		read.Transcript = &a.Transcript
+	}
+	return read
 }
 
 func RevisionToRead(r AttachmentRevision, current int) RevisionRead {
@@ -377,7 +385,7 @@ func (s *Store) AddAttachmentRevision(ctx context.Context, attachmentID int64, r
 	_, err = tx.ExecContext(ctx, `
 		UPDATE attachment SET filename=?, webdav_path=?, size_bytes=?,
 			content_type_declared=?, content_type_detected=?, comment=?,
-			uploaded_at=?, scan_status=?, scanned_at=?, current_revision=?
+			uploaded_at=?, scan_status=?, scanned_at=?, current_revision=?, transcript=NULL
 		WHERE id=?`,
 		rev.Filename, rev.WebDAVPath, rev.SizeBytes,
 		rev.ContentTypeDeclared, rev.ContentTypeDetected, rev.Comment,
@@ -455,6 +463,19 @@ func (s *Store) SetAttachmentHidden(ctx context.Context, id int64, hidden bool) 
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Attachment{}, ErrNotFound
+	}
+	return s.GetAttachment(ctx, id)
+}
+
+// SetAttachmentTranscript stores (or, with an empty text, clears) the voice-note
+// draft on the card. The text stays out of the note body so search indexes each
+// word once; "перенести в текст" empties it after copying the words over.
+func (s *Store) SetAttachmentTranscript(ctx context.Context, id int64, text string) (Attachment, error) {
+	if _, err := s.GetAttachment(ctx, id); err != nil {
+		return Attachment{}, err
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE attachment SET transcript = NULLIF(?, '') WHERE id = ?`, text, id); err != nil {
+		return Attachment{}, err
 	}
 	return s.GetAttachment(ctx, id)
 }

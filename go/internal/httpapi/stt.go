@@ -4,14 +4,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quests-inc/quests/go/internal/knowledge"
+	knowledgehttp "github.com/quests-inc/quests/go/internal/knowledge/http"
 )
 
 // Speech recognition is configured once on this server and called from here.
@@ -19,9 +26,10 @@ import (
 // reach a LAN address, and the key stays on the host.
 
 type sttFile struct {
-	BaseURL string `json:"base_url"`
-	Model   string `json:"model"`
-	APIKey  string `json:"api_key"`
+	BaseURL  string `json:"base_url"`
+	Model    string `json:"model"`
+	APIKey   string `json:"api_key"`
+	Language string `json:"language"`
 }
 
 func (s *Server) sttPath() string {
@@ -45,6 +53,9 @@ func (s *Server) readSTT() sttFile {
 	}
 	if cfg.APIKey == "" {
 		cfg.APIKey = strings.TrimSpace(os.Getenv("QUESTS_STT_KEY"))
+	}
+	if cfg.Language == "" {
+		cfg.Language = strings.TrimSpace(os.Getenv("QUESTS_STT_LANG"))
 	}
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	return cfg
@@ -88,14 +99,16 @@ func (s *Server) getSTT(w http.ResponseWriter, r *http.Request) {
 		"model":    cfg.Model,
 		"has_key":  cfg.APIKey != "",
 		"enabled":  cfg.BaseURL != "",
+		"language": cfg.Language,
 	})
 }
 
 func (s *Server) putSTT(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		BaseURL string  `json:"base_url"`
-		Model   string  `json:"model"`
-		APIKey  *string `json:"api_key"`
+		BaseURL  string  `json:"base_url"`
+		Model    string  `json:"model"`
+		APIKey   *string `json:"api_key"`
+		Language string  `json:"language"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
@@ -114,9 +127,15 @@ func (s *Server) putSTT(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, "модель: не длиннее 100 символов")
 		return
 	}
+	lang, err := checkSTTLanguage(in.Language)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	cfg := s.readSTT()
 	cfg.BaseURL = base
 	cfg.Model = model
+	cfg.Language = lang
 	if in.APIKey != nil {
 		cfg.APIKey = strings.TrimSpace(*in.APIKey)
 	}
@@ -127,52 +146,51 @@ func (s *Server) putSTT(w http.ResponseWriter, r *http.Request) {
 	s.getSTT(w, r)
 }
 
-func (s *Server) postSTT(w http.ResponseWriter, r *http.Request) {
-	cfg := s.readSTT()
-	if cfg.BaseURL == "" {
-		writeErr(w, http.StatusConflict, "распознавание не настроено")
-		return
+// checkSTTLanguage keeps an empty value ("auto-detect") or a short spoken-language
+// tag ("ru", "en"); anything else is a typo waiting to confuse the recognizer.
+func checkSTTLanguage(raw string) (string, error) {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	if raw == "" || raw == "auto" {
+		return "", nil
 	}
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeErr(w, http.StatusBadRequest, "нужен файл записи")
-		return
+	if len(raw) > 20 || !langRe.MatchString(raw) {
+		return "", errSTTLang
 	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "нужен файл записи")
-		return
-	}
-	defer file.Close()
-	audio, err := io.ReadAll(io.LimitReader(file, 32<<20))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	return raw, nil
+}
+
+var langRe = regexp.MustCompile(`^[a-z]{2,8}(-[a-z0-9]{2,8})*$`)
+
+var errSTTLang = errString("язык: пусто (авто) или короткий тег вроде ru/en")
+
+// maxTranscribeBytes caps one recognition job; a voice note beyond this is a
+// recording problem, not a size the recognizer should chew on.
+const maxTranscribeBytes = 32 << 20
+
+// transcribeText forwards one audio file to the configured recognizer and
+// returns just its text. The key stays here: the browser never talks to the
+// recognizer, a page on another origin cannot reach a LAN address.
+func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, filename, lang string) (string, error) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	part, err := mw.CreateFormFile("file", hdr.Filename)
+	part, err := mw.CreateFormFile("file", filename)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return "", err
 	}
 	if _, err := part.Write(audio); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return "", err
 	}
 	_ = mw.WriteField("model", cfg.Model)
-	lang := strings.TrimSpace(r.FormValue("language"))
-	if lang == "" {
-		lang = "ru"
+	if lang != "" {
+		_ = mw.WriteField("language", lang)
 	}
-	_ = mw.WriteField("language", lang)
 	_ = mw.Close()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/v1/audio/transcriptions", &body)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return "", err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if cfg.APIKey != "" {
@@ -180,16 +198,125 @@ func (s *Server) postSTT(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "распознавание недоступно: "+err.Error())
-		return
+		return "", fmt.Errorf("распознавание недоступно: %w", err)
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		writeErr(w, http.StatusBadGateway, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("распознаватель ответил %d: %s", resp.StatusCode, strings.TrimSpace(string(out)))
+	}
+	var parsed struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return "", fmt.Errorf("не понял ответ распознавателя: %w", err)
+	}
+	return strings.TrimSpace(parsed.Text), nil
+}
+
+// postAttachmentTranscribe recognizes an already stored audio attachment: the
+// bytes go straight from WebDAV to the recognizer and the draft is kept on the
+// attachment card, so the note body and the transcript never drift apart.
+func (s *Server) postAttachmentTranscribe(w http.ResponseWriter, r *http.Request) {
+	cfg := s.readSTT()
+	if cfg.BaseURL == "" {
+		writeErr(w, http.StatusConflict, "распознавание не настроено")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(out)
+	aid, _ := strconv.ParseInt(r.PathValue("aid"), 10, 64)
+	store := s.knowledgeHTTP().Store
+	a, err := store.GetAttachment(r.Context(), aid)
+	if errors.Is(err, knowledge.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "attachment not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !knowledgehttp.InlineAudioTypes[a.ContentTypeDetected] {
+		writeErr(w, http.StatusUnsupportedMediaType, "attachment is not a playable audio file")
+		return
+	}
+	if s.WebDAV == nil || !s.WebDAV.Configured() {
+		writeErr(w, http.StatusServiceUnavailable, "attachment storage is not configured")
+		return
+	}
+	rc, err := s.WebDAV.Get(r.Context(), a.WebDAVPath)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "файл не прочитан с файлового сервера: "+err.Error())
+		return
+	}
+	defer rc.Close()
+	audio, err := io.ReadAll(io.LimitReader(rc, maxTranscribeBytes))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "файл не прочитан с файлового сервера: "+err.Error())
+		return
+	}
+	text, err := s.transcribeText(r.Context(), cfg, audio, a.Filename, cfg.Language)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if text == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "пустая расшифровка")
+		return
+	}
+	saved, err := store.SetAttachmentTranscript(r.Context(), aid, text)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"text":       text,
+		"attachment": knowledge.AttachmentToRead(saved),
+	})
+}
+
+// deleteAttachmentTranscript clears the draft, e.g. after "перенести в текст"
+// turned the words into the note's own body.
+func (s *Server) deleteAttachmentTranscript(w http.ResponseWriter, r *http.Request) {
+	aid, _ := strconv.ParseInt(r.PathValue("aid"), 10, 64)
+	saved, err := s.knowledgeHTTP().Store.SetAttachmentTranscript(r.Context(), aid, "")
+	if errors.Is(err, knowledge.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "attachment not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"attachment": knowledge.AttachmentToRead(saved)})
+}
+
+// postSTTCheck pings the recognizer the way a real call would (same base, same
+// key) so "Проверить" in settings answers "works" instead of guessing.
+func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
+	cfg := s.readSTT()
+	if cfg.BaseURL == "" {
+		writeErr(w, http.StatusConflict, "распознавание не настроено")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.BaseURL+"/v1/models", nil)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "распознавание недоступно: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("распознаватель ответил %d", resp.StatusCode)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": "соединение есть, модель: " + cfg.Model})
 }
