@@ -366,11 +366,11 @@
     if (!section) {
       section = document.createElement('span')
       section.className = 'md-audio__tr'
-      section.dataset.trOpen = '1' // a fresh draft shows itself
+      section.dataset.open = '1' // a fresh draft shows itself
       wrap.appendChild(section)
     }
-    if (busy) section.dataset.trOpen = '1'
-    toggle?.setAttribute('aria-expanded', section.dataset.trOpen === '1' ? 'true' : 'false')
+    if (busy) section.dataset.open = '1'
+    toggle?.setAttribute('aria-expanded', section.dataset.open === '1' ? 'true' : 'false')
     const state = busy ? 'busy' : text
     if (!created && section.dataset.trState === state) return
     section.dataset.trState = state
@@ -425,8 +425,8 @@
       event.stopPropagation()
       const tr = wrap.querySelector<HTMLElement>('.md-audio__tr')
       if (!tr) return
-      tr.dataset.trOpen = tr.dataset.trOpen === '1' ? '0' : '1'
-      toggle.setAttribute('aria-expanded', tr.dataset.trOpen === '1' ? 'true' : 'false')
+      tr.dataset.open = tr.dataset.open === '1' ? '0' : '1'
+      toggle.setAttribute('aria-expanded', tr.dataset.open === '1' ? 'true' : 'false')
     })
     head.appendChild(toggle)
     wrap.appendChild(head)
