@@ -108,9 +108,17 @@ type Fact struct {
 	Value string `json:"value"`
 }
 
-// ImageLoader returns the bytes of attachment id (the caller checks access and
+// AttachmentBytes is what the loader hands the renderer for one attachment id.
+// Audio carries no Data: it becomes a text caption, never a picture.
+type AttachmentBytes struct {
+	Data     []byte
+	Filename string
+	IsAudio  bool
+}
+
+// AttachmentLoader returns an attachment's bytes (the caller checks access and
 // the type). An error renders a "not available" placeholder instead of the image.
-type ImageLoader func(id int64) ([]byte, error)
+type AttachmentLoader func(id int64) (AttachmentBytes, error)
 
 // Limits bound what one request may cost.
 const (

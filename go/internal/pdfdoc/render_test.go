@@ -37,11 +37,11 @@ func testPNG(w, h int) []byte {
 	return b.Bytes()
 }
 
-func loader(id int64) ([]byte, error) {
+func loader(id int64) (AttachmentBytes, error) {
 	if id == 5 {
-		return testPNG(480, 240), nil
+		return AttachmentBytes{Data: testPNG(480, 240)}, nil
 	}
-	return nil, errors.New("not found")
+	return AttachmentBytes{}, errors.New("not found")
 }
 
 func render(t *testing.T, doc Document) []byte {
@@ -68,6 +68,33 @@ func TestRenderNoteLikeDocument(t *testing.T) {
 	}
 	if p := os.Getenv("PDFDOC_OUT"); p != "" {
 		_ = os.WriteFile(p, out, 0o644)
+	}
+}
+
+// A voice recording exports as a named caption — never a dead player, never
+// «вложение недоступно» — and it does not spend an image slot.
+func TestRenderAudioAsCaption(t *testing.T) {
+	doc := Document{
+		Title:  "Записи",
+		Blocks: []Block{{Type: BlockMarkdown, Markdown: "![запись 0:10](attachment=7)\n\n![картинка](attachment=5)"}},
+	}
+	var buf bytes.Buffer
+	audio := 0
+	loader := func(id int64) (AttachmentBytes, error) {
+		if id == 7 {
+			audio++
+			return AttachmentBytes{Filename: "voice-1761899201953.webm", IsAudio: true}, nil
+		}
+		return AttachmentBytes{Data: testPNG(48, 24)}, nil
+	}
+	if err := Render(context.Background(), doc, loader, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(buf.Bytes(), []byte("%PDF-")) {
+		t.Fatalf("not a PDF")
+	}
+	if audio != 1 {
+		t.Fatalf("loader asked %d times for the recording, want 1 (no bytes fetched)", audio)
 	}
 }
 

@@ -177,10 +177,10 @@ func (r *Renderer) prepareBackground() error {
 		return &InvalidOptionsError{"фоновое вложение недоступно"}
 	}
 	raw, err := r.loader(r.options.BackgroundImage)
-	if err != nil {
+	if err != nil || raw.IsAudio {
 		return &InvalidOptionsError{"фоновое вложение недоступно"}
 	}
-	data, typ, w, h, err := prepareImage(raw)
+	data, typ, w, h, err := prepareImage(raw.Data)
 	if err != nil {
 		return &InvalidOptionsError{"фоновое вложение не является доступным изображением"}
 	}

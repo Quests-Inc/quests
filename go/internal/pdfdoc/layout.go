@@ -100,7 +100,7 @@ type Renderer struct {
 	backgroundW, backgroundH float64
 	ctx                      context.Context
 	pdf                      *fpdf.Fpdf
-	loader                   ImageLoader
+	loader                   AttachmentLoader
 	// diagrams are the client-rendered mermaid PNGs keyed by sha256 of the trimmed source.
 	diagrams map[string][]byte
 	labels   map[string]string

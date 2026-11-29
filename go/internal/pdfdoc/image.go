@@ -92,7 +92,9 @@ func isProgressive(b []byte) bool {
 	return false
 }
 
-// image paints an attachment image as a block (or a placeholder when it cannot).
+// image paints an attachment image as a block, a voice recording as a text
+// caption (a PDF cannot play audio and must not show the player), or a
+// placeholder when the attachment cannot be shown at all.
 func (r *Renderer) image(ref imageRef) {
 	placeholder := func(string) {
 		st := r.bodyStyle()
@@ -101,17 +103,36 @@ func (r *Renderer) image(ref imageRef) {
 		r.textTokens(st, fmt.Sprintf("▢ вложение недоступно (attachment=%d)", ref.id), &toks)
 		r.paragraph(toks, ref.align)
 	}
-	if r.loader == nil || r.images >= MaxImages {
+	if r.loader == nil {
 		placeholder("disabled")
 		return
 	}
-	r.images++
-	raw, err := r.loader(ref.id)
+	att, err := r.loader(ref.id)
 	if err != nil {
 		placeholder(err.Error())
 		return
 	}
-	data, typ, pw, ph, err := prepareImage(raw)
+	if att.IsAudio {
+		st := r.bodyStyle()
+		st.color, st.italic = colMuted, true
+		var toks []token
+		label := ref.alt
+		if att.Filename != "" {
+			if label != "" {
+				label += " — "
+			}
+			label += att.Filename
+		}
+		r.textTokens(st, "♪ "+label, &toks)
+		r.paragraph(toks, ref.align)
+		return
+	}
+	if r.images >= MaxImages {
+		placeholder("too many images")
+		return
+	}
+	r.images++
+	data, typ, pw, ph, err := prepareImage(att.Data)
 	if err != nil {
 		placeholder(err.Error())
 		return

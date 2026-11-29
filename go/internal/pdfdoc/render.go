@@ -10,7 +10,7 @@ import (
 )
 
 // Render writes doc as a PDF to w. loader may be nil (images then show a placeholder).
-func Render(ctx context.Context, doc Document, loader ImageLoader, w io.Writer) error {
+func Render(ctx context.Context, doc Document, loader AttachmentLoader, w io.Writer) error {
 	total := len(doc.Title)
 	for _, b := range doc.Blocks {
 		total += len(b.Markdown)

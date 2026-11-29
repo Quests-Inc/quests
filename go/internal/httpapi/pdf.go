@@ -86,39 +86,44 @@ func (s *Server) postRenderPDF(w http.ResponseWriter, r *http.Request) {
 
 // attachmentImageLoader fetches attachment images for the renderer with the same rules as the inline
 // image endpoint: the caller's workspace (row-level security), not hidden, and a raster type that the
-// upload scan recorded — never the client's claim.
-func (s *Server) attachmentImageLoader(ctx context.Context) pdfdoc.ImageLoader {
-	return func(id int64) ([]byte, error) {
-		if !s.knowledgeHTTP().WebDAVOK() {
-			return nil, errors.New("attachment storage is not configured")
-		}
+// upload scan recorded — never the client's claim. Audio reports itself instead of its bytes: the
+// document captions a recording by name rather than painting a dead player.
+func (s *Server) attachmentImageLoader(ctx context.Context) pdfdoc.AttachmentLoader {
+	return func(id int64) (pdfdoc.AttachmentBytes, error) {
 		a, err := s.Store.Knowledge.GetAttachment(ctx, id)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return nil, errors.New("attachment not found")
+				return pdfdoc.AttachmentBytes{}, errors.New("attachment not found")
 			}
-			return nil, err
+			return pdfdoc.AttachmentBytes{}, err
 		}
 		if a.Hidden {
-			return nil, errors.New("attachment not found")
+			return pdfdoc.AttachmentBytes{}, errors.New("attachment not found")
 		}
 		ctype, _, _ := strings.Cut(a.ContentTypeDetected, ";")
-		if !knowledgehttp.InlineImageTypes[strings.ToLower(strings.TrimSpace(ctype))] {
-			return nil, errors.New("attachment is not a raster image")
+		ctype = strings.ToLower(strings.TrimSpace(ctype))
+		if knowledgehttp.InlineAudioTypes[ctype] {
+			return pdfdoc.AttachmentBytes{Filename: a.Filename, IsAudio: true}, nil
+		}
+		if !knowledgehttp.InlineImageTypes[ctype] {
+			return pdfdoc.AttachmentBytes{}, errors.New("attachment is not a raster image")
+		}
+		if !s.knowledgeHTTP().WebDAVOK() {
+			return pdfdoc.AttachmentBytes{}, errors.New("attachment storage is not configured")
 		}
 		body, err := s.WebDAV.Get(ctx, a.WebDAVPath)
 		if err != nil {
-			return nil, err
+			return pdfdoc.AttachmentBytes{}, err
 		}
 		defer body.Close()
 		data, err := io.ReadAll(io.LimitReader(body, pdfdoc.MaxImageBytes+1))
 		if err != nil {
-			return nil, err
+			return pdfdoc.AttachmentBytes{}, err
 		}
 		if len(data) > pdfdoc.MaxImageBytes {
-			return nil, errors.New("image is too large")
+			return pdfdoc.AttachmentBytes{}, errors.New("image is too large")
 		}
-		return data, nil
+		return pdfdoc.AttachmentBytes{Data: data, Filename: a.Filename}, nil
 	}
 }
 

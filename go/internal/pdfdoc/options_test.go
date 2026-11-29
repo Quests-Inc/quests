@@ -101,7 +101,7 @@ func TestParchmentVisualFixture(t *testing.T) {
 	o.TextColor = "#3e2b22"
 	doc := Document{Title: "Архив Адептус Механикус", Options: &o, Blocks: []Block{{Type: BlockMarkdown, Markdown: "## Проверка фона и полей\n\n" + strings.Repeat("Данные сохранены в архиве. Текст располагается внутри орнамента, не перекрывая эмблему и рамку.\n\n", 30)}}}
 	var out bytes.Buffer
-	if err := Render(context.Background(), doc, func(int64) ([]byte, error) { return data, nil }, &out); err != nil {
+	if err := Render(context.Background(), doc, func(int64) (AttachmentBytes, error) { return AttachmentBytes{Data: data}, nil }, &out); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile("/tmp/quests-parchment.pdf", out.Bytes(), 0600); err != nil {
