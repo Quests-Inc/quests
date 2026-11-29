@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -25,13 +28,25 @@ var ErrWorkspaceSlug = errors.New("slug: до 63 символов, строчн�
 var ErrWorkspaceSlugTaken = errors.New("slug пространства уже занят")
 
 type Workspace struct {
-	Slug      string    `json:"slug"`
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Color     string    `json:"color"`
-	Icon      string    `json:"icon"`
-	CreatedAt time.Time `json:"created_at"`
-	Role      string    `json:"role,omitempty"`
+	Slug       string    `json:"slug"`
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Color      string    `json:"color"`
+	Icon       string    `json:"icon"`
+	CustomIcon *string   `json:"custom_icon,omitempty"`
+	IconURL    *string   `json:"icon_url,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	Role       string    `json:"role,omitempty"`
+}
+
+// withIconURL fills the view fields of a workspace row read from the database.
+// The icon URL is versioned by the file name: every upload writes a new
+// name, so the week of icon caching in httpx.ServeIcon costs no freshness.
+func (w *Workspace) withIconURL() {
+	if w.CustomIcon != nil && *w.CustomIcon != "" {
+		u := fmt.Sprintf("/api/workspaces/%d/icon?v=%s", w.ID, url.PathEscape(*w.CustomIcon))
+		w.IconURL = &u
+	}
 }
 
 // WorkspaceIDs lists every workspace; background loops iterate it.
@@ -70,7 +85,7 @@ func (s *Store) ForEachWorkspace(ctx context.Context, fn func(ctx context.Contex
 // UserWorkspaces lists the workspaces a user belongs to.
 func (s *Store) UserWorkspaces(ctx context.Context, userID int64) ([]Workspace, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT w.id, w.name, w.created_at, m.role, w.color, w.icon, w.slug
+		SELECT w.id, w.name, w.created_at, m.role, w.color, w.icon, w.slug, w.custom_icon
 		FROM workspace w JOIN workspace_member m ON m.workspace_id = w.id
 		WHERE m.user_id = ? AND w.deleted_at IS NULL ORDER BY w.id`, userID)
 	if err != nil {
@@ -81,10 +96,15 @@ func (s *Store) UserWorkspaces(ctx context.Context, userID int64) ([]Workspace, 
 	for rows.Next() {
 		var w Workspace
 		var created string
-		if err := rows.Scan(&w.ID, &w.Name, &created, &w.Role, &w.Color, &w.Icon, &w.Slug); err != nil {
+		var custom sql.NullString
+		if err := rows.Scan(&w.ID, &w.Name, &created, &w.Role, &w.Color, &w.Icon, &w.Slug, &custom); err != nil {
 			return nil, err
 		}
 		w.CreatedAt, _ = timeutil.ParseFlexible(created)
+		if custom.Valid {
+			w.CustomIcon = &custom.String
+		}
+		w.withIconURL()
 		out = append(out, w)
 	}
 	return out, rows.Err()
@@ -166,7 +186,7 @@ func (s *Store) EnsureUserWorkspace(ctx context.Context, userID int64, username 
 
 // AllWorkspaces lists every workspace (for callers with no account).
 func (s *Store) AllWorkspaces(ctx context.Context) ([]Workspace, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, created_at, color, icon, slug FROM workspace WHERE deleted_at IS NULL ORDER BY id`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, created_at, color, icon, slug, custom_icon FROM workspace WHERE deleted_at IS NULL ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -175,13 +195,70 @@ func (s *Store) AllWorkspaces(ctx context.Context) ([]Workspace, error) {
 	for rows.Next() {
 		var w Workspace
 		var created string
-		if err := rows.Scan(&w.ID, &w.Name, &created, &w.Color, &w.Icon, &w.Slug); err != nil {
+		var custom sql.NullString
+		if err := rows.Scan(&w.ID, &w.Name, &created, &w.Color, &w.Icon, &w.Slug, &custom); err != nil {
 			return nil, err
 		}
 		w.CreatedAt, _ = timeutil.ParseFlexible(created)
+		if custom.Valid {
+			w.CustomIcon = &custom.String
+		}
+		w.withIconURL()
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// GetWorkspace returns one live workspace.
+func (s *Store) GetWorkspace(ctx context.Context, id int64) (Workspace, error) {
+	var w Workspace
+	var created, custom sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, created_at, color, icon, slug, custom_icon FROM workspace WHERE id = ? AND deleted_at IS NULL`, id).
+		Scan(&w.ID, &w.Name, &created, &w.Color, &w.Icon, &w.Slug, &custom)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Workspace{}, ErrNotFound
+	}
+	if err != nil {
+		return Workspace{}, err
+	}
+	w.CreatedAt, _ = timeutil.ParseFlexible(created.String)
+	if custom.Valid {
+		w.CustomIcon = &custom.String
+	}
+	w.withIconURL()
+	return w, nil
+}
+
+// SetWorkspaceIcon records a custom icon file name and returns the name it replaces
+// ("" when there was none), so the caller can remove the replaced file.
+func (s *Store) SetWorkspaceIcon(ctx context.Context, id int64, filename string) (string, error) {
+	old, err := s.GetWorkspace(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE workspace SET custom_icon=? WHERE id=? AND deleted_at IS NULL`, filename, id); err != nil {
+		return "", err
+	}
+	if old.CustomIcon == nil {
+		return "", nil
+	}
+	return *old.CustomIcon, nil
+}
+
+// ClearWorkspaceIcon drops the custom icon; the caller removes the file (dataDir != "").
+func (s *Store) ClearWorkspaceIcon(ctx context.Context, id int64, dataDir string) (Workspace, error) {
+	w, err := s.GetWorkspace(ctx, id)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE workspace SET custom_icon=NULL WHERE id=? AND deleted_at IS NULL`, id); err != nil {
+		return Workspace{}, err
+	}
+	if w.CustomIcon != nil && *w.CustomIcon != "" && dataDir != "" {
+		_ = os.Remove(filepath.Join(dataDir, "workspace-icons", *w.CustomIcon))
+	}
+	w.CustomIcon, w.IconURL = nil, nil
+	return w, nil
 }
 
 var ErrMainWorkspace = errors.New("основное пространство нельзя удалить из интерфейса")

@@ -86,7 +86,6 @@ func questlineTools(c *Client) []Tool {
 		Description *string `json:"description,omitempty" desc:"markdown"`
 		Category    string  `json:"category,omitempty" desc:"id or name"`
 		Color       *string `json:"color,omitempty"`
-		Icon        *string `json:"icon,omitempty"`
 	}
 	body := func(ctx context.Context, title, cat *string, a createArgs) (map[string]any, error) {
 		b := map[string]any{}
@@ -99,9 +98,6 @@ func questlineTools(c *Client) []Tool {
 		if a.Color != nil {
 			b["color"] = *a.Color
 		}
-		if a.Icon != nil {
-			b["icon"] = *a.Icon
-		}
 		if cat != nil {
 			id, err := resolveID(ctx, c, "/api/categories", *cat, "slug", "label")
 			if err != nil {
@@ -113,7 +109,7 @@ func questlineTools(c *Client) []Tool {
 		}
 		return b, nil
 	}
-	create := Typed("create_questline", "Create a questline (a project/series quests attach to).",
+	create := Typed("create_questline", "Create a questline (a project/series quests attach to). Icons (built-in name or image) go through the icon tool.",
 		func(ctx context.Context, a createArgs) (any, error) {
 			var cat *string
 			if a.Category != "" {
@@ -136,13 +132,13 @@ func questlineTools(c *Client) []Tool {
 		Title *string `json:"title,omitempty"`
 		createArgsNoTitle
 	}
-	upd := Typed("update_questline", "Change a questline's title, description, category, color or icon.",
+	upd := Typed("update_questline", "Change a questline's title, description, category or color. Icons (built-in name or image) go through the icon tool.",
 		func(ctx context.Context, a updArgs) (any, error) {
 			var cat *string
 			if a.Category != "" {
 				cat = &a.Category
 			}
-			b, err := body(ctx, a.Title, cat, createArgs{Description: a.Description, Color: a.Color, Icon: a.Icon})
+			b, err := body(ctx, a.Title, cat, createArgs{Description: a.Description, Color: a.Color})
 			if err != nil {
 				return nil, err
 			}
@@ -171,5 +167,4 @@ type createArgsNoTitle struct {
 	Description *string `json:"description,omitempty" desc:"markdown"`
 	Category    string  `json:"category,omitempty" desc:"id or name"`
 	Color       *string `json:"color,omitempty"`
-	Icon        *string `json:"icon,omitempty"`
 }

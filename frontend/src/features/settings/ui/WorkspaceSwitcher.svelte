@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte'
   import WorkspaceModal from './WorkspaceModal.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import { wsx, loadWorkspaceList, pickWorkspace } from '../model/workspaceState.svelte.ts'
 
   let { onOpenSettings = () => {}, canManage = true }: { onOpenSettings?: () => void; canManage?: boolean } = $props()
@@ -83,7 +84,9 @@
 <svelte:window onpointerdown={outside} />
 <div class="workspace-switcher" bind:this={root} style:--workspace-color={current?.color || '#9a9a9a'} onkeydown={keydown} onpointerenter={enter} onpointerleave={leave} role="presentation" onfocusout={(event) => { if (!root?.contains(event.relatedTarget as Node)) open = false }}>
   <button class="workspace-trigger" bind:this={trigger} type="button" aria-label={`Пространство: ${current?.name || 'загрузка'}`} aria-haspopup="menu" aria-expanded={open} title="Переключить пространство" disabled={wsx.busy} onclick={toggle} oncontextmenu={(event) => { event.preventDefault(); if (canManage && current?.role === 'owner') edit(current, event) }}>
-    <span class="workspace-icon"><Icon name={current?.icon || 'layers'} size={16} /></span>
+    <span class="workspace-icon">
+      {#if current?.icon_url}<EntityIcon iconUrl={current.icon_url} size="sm" />{:else}<Icon name={current?.icon || 'layers'} size={16} />{/if}
+    </span>
     <span class="workspace-name">{current?.name || 'Пространство…'}</span>
     <span class="workspace-arrow"><Icon name="chevron-down" size={11} /></span>
   </button>
@@ -92,7 +95,9 @@
       {#each wsx.list as workspace (workspace.id)}
         <div class="workspace-entry" class:workspace-entry--current={workspace.id === wsx.current}>
           <button type="button" class="workspace-option" role="menuitemradio" aria-checked={workspace.id === wsx.current} disabled={wsx.busy} onclick={() => choose(workspace.id)} oncontextmenu={(event) => { event.preventDefault(); if (canManage && workspace.role === 'owner') edit(workspace, event) }}>
-            <span class="workspace-icon" style:color={workspace.color || '#9a9a9a'}><Icon name={workspace.icon || 'layers'} size={16} /></span>
+            <span class="workspace-icon" style:color={workspace.color || '#9a9a9a'}>
+              {#if workspace.icon_url}<EntityIcon iconUrl={workspace.icon_url} size="sm" />{:else}<Icon name={workspace.icon || 'layers'} size={16} />{/if}
+            </span>
             <span class="workspace-name">{workspace.name}</span>
             {#if workspace.role}<span class="workspace-role">{workspace.role === 'owner' ? 'владелец' : 'участник'}</span>{/if}
           </button>

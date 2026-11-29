@@ -156,7 +156,7 @@ func assetTools(c *Client) []Tool {
 			return ok(ctx, c, int64(num(row["id"])), map[string]any{"filename": row["filename"], "scan_status": row["scan_status"]}), nil
 		})
 
-	icon := Typed("icon", "A calendar event's, questline's or note's icon: action=set (file_path), clear, or color (hex). action=apply sets one color, built-in icon and one image on many notes; each note keeps its own file copy.",
+	icon := Typed("icon", "A calendar event's, questline's, note's or workspace's icon: action=set (file_path), clear, color (hex) or name (built-in icon name). action=apply sets one color, built-in icon and one image on many notes; each note keeps its own file copy.",
 		func(ctx context.Context, a iconArgs) (any, error) {
 			if a.Action == "apply" {
 				return applyNoteIcons(ctx, c, a)
@@ -164,17 +164,24 @@ func assetTools(c *Client) []Tool {
 			var seg string
 			var oid int64
 			var err error
-			if a.Event != nil {
-				if *a.Event <= 0 || a.Questline != nil || a.Note != nil {
-					return nil, &Err{422, "pass exactly one positive event, questline or note id"}
+			switch {
+			case a.Event != nil:
+				if *a.Event <= 0 || a.Questline != nil || a.Note != nil || a.Workspace != nil {
+					return nil, &Err{422, "pass exactly one positive event, questline, note or workspace id"}
 				}
 				seg = "calendar/events"
 				oid = *a.Event
-			} else {
+			case a.Workspace != nil:
+				if *a.Workspace <= 0 || a.Questline != nil || a.Note != nil {
+					return nil, &Err{422, "pass exactly one positive event, questline, note or workspace id"}
+				}
+				seg = "workspaces"
+				oid = *a.Workspace
+			default:
 				_, seg, oid, err = owner{Questline: a.Questline, Note: a.Note}.resolve(false)
-			}
-			if err != nil {
-				return nil, err
+				if err != nil {
+					return nil, err
+				}
 			}
 			switch a.Action {
 			case "set":
@@ -202,6 +209,17 @@ func assetTools(c *Client) []Tool {
 				if err := c.Do(ctx, http.MethodPatch, fmt.Sprintf("/api/%s/%d", seg, oid), nil, map[string]any{"color": hex}, nil); err != nil {
 					return nil, err
 				}
+			case "name":
+				name := ""
+				if a.Icon != nil {
+					name = strings.TrimSpace(*a.Icon)
+				}
+				if name == "" {
+					return nil, &Err{422, "name needs the built-in icon name"}
+				}
+				if err := c.Do(ctx, http.MethodPatch, fmt.Sprintf("/api/%s/%d", seg, oid), nil, map[string]any{"icon": name}, nil); err != nil {
+					return nil, err
+				}
 			default:
 				return nil, &Err{422, fmt.Sprintf("unknown action %q", a.Action)}
 			}
@@ -213,12 +231,13 @@ func assetTools(c *Client) []Tool {
 
 type iconArgs struct {
 	Event     *int64  `json:"event,omitempty"`
-	Action    string  `json:"action" enum:"set,clear,color,apply"`
+	Action    string  `json:"action" enum:"set,clear,color,name,apply"`
 	Questline *int64  `json:"questline,omitempty"`
 	Note      *int64  `json:"note,omitempty"`
+	Workspace *int64  `json:"workspace,omitempty"`
 	Notes     []int64 `json:"notes,omitempty" desc:"apply: note ids; one color and one file or copy_from for every id"`
 	CopyFrom  *int64  `json:"copy_from,omitempty" desc:"apply: copy this note's uploaded icon onto each id"`
-	Icon      *string `json:"icon,omitempty" desc:"apply: built-in icon name"`
+	Icon      *string `json:"icon,omitempty" desc:"name: built-in icon name; apply: built-in icon name"`
 	FilePath  string  `json:"file_path,omitempty" desc:"set or apply: local image, copied once per note"`
 	Color     *string `json:"color,omitempty" desc:"color or apply: hex like #c47a20"`
 }
@@ -227,8 +246,8 @@ func applyNoteIcons(ctx context.Context, c *Client, a iconArgs) (any, error) {
 	if len(a.Notes) == 0 {
 		return nil, &Err{422, "apply needs notes"}
 	}
-	if a.Event != nil || a.Questline != nil || a.Note != nil {
-		return nil, &Err{422, "apply takes notes, not one event, questline or note"}
+	if a.Event != nil || a.Questline != nil || a.Note != nil || a.Workspace != nil {
+		return nil, &Err{422, "apply takes notes, not one event, questline, note or workspace"}
 	}
 	ids := make([]string, len(a.Notes))
 	for i, id := range a.Notes {

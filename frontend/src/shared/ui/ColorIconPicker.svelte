@@ -1,11 +1,12 @@
 <script lang="ts">
   import { QUESTLINE_COLORS, QUESTLINE_ICONS } from '@/shared/api/client.ts'
   import Icon from '@/shared/ui/Icon.svelte'
-  import QuestlineIcon from './QuestlineIcon.svelte'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
 
   /**
-   * Colour swatches + built-in icon grid + "upload your own" — shared by the
-   * questline and note-icon modals. The upload itself happens on the
+   * Colour swatches + built-in icon grid + "upload your own" — the one
+   * appearance picker, shared by the questline, note, event and workspace
+   * modals (and the settings form). The upload itself happens on the
    * parent's save: it reads `pendingFile` (upload it) and `clearCustom`
    * (drop the current custom icon).
    */
@@ -110,7 +111,7 @@
       {/each}
       {#if previewUrl}
         <span class="cip__icon cip__icon--on cip__icon--custom" style="--line-color: {color}" title="Своя иконка">
-          <QuestlineIcon iconUrl={previewUrl} size="sm" />
+          <EntityIcon iconUrl={previewUrl} size="sm" />
         </span>
       {/if}
     </div>
@@ -210,7 +211,6 @@
     width: 1rem;
     height: 1rem;
   }
-
   .cip__custom {
     display: flex;
     align-items: center;

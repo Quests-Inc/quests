@@ -11,7 +11,7 @@
  import GraphSquareMedia from './GraphSquareMedia.svelte'
  import NoteSilhouette from './NoteSilhouette.svelte'
   import { CARD, ENTITY_LABELS, SQUARE, TYPES, tinted, type GraphNodeView, type GraphNoteEditing } from '@/entities/graph'
-  import { QuestlineIcon } from '@/entities/questline'
+  import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import { MentionTextarea } from '@/entities/template'
   import { rememberRevealed, revealedBody } from '@/shared/lib/privateReveal.svelte.ts'
   import { statusWord } from '@/shared/lib/questStatus.ts'
@@ -395,7 +395,7 @@ function beginNoteEdit(event: MouseEvent, node: GraphNodeView) {
 {#snippet glyph(n: GraphNodeView, t: { color: string; glyph: string })}
 {#if (n.type === 'quest' || n.type === 'note' || n.type === 'questline') && (n.icon || n.icon_url)}
   <span class="gcard__icon" style:--line-color={n.color || t.color}>
-    <QuestlineIcon icon={n.icon || 'document'} iconUrl={n.icon_url || null} size="sm" />
+    <EntityIcon icon={n.icon || 'document'} iconUrl={n.icon_url || null} size="sm" />
   </span>
 {:else}
   <span class="gcard__glyph">{n.type === 'step' && done ? '✓' : t.glyph}</span>

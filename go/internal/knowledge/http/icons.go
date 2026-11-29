@@ -45,23 +45,10 @@ func (h *Handler) postNoteIcon(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "Note not found")
 		return
 	}
-	if err := r.ParseMultipartForm(600 << 10); err != nil {
-		writeErr(w, 400, "invalid multipart")
+	raw, ext, ok := httpx.IconUpload(w, r)
+	if !ok {
 		return
 	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, 400, "file required")
-		return
-	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, 512*1024+1))
-	if err != nil || len(raw) == 0 || len(raw) > 512*1024 {
-		writeErr(w, 400, "icon too large or empty")
-		return
-	}
-	ct := hdr.Header.Get("Content-Type")
-	ext := iconExt(ct, hdr.Filename)
 	dir := filepath.Join(h.DataDir, "note-icons")
 	_ = os.MkdirAll(dir, 0o755)
 	name := strconv.FormatInt(id, 10) + ext
@@ -136,7 +123,7 @@ func readNoteIconBatch(r *http.Request) (knowledge.NoteIconBatch, error) {
 				return batch, &knowledge.IconBatchError{Code: 422, Msg: "icon too large or empty"}
 			}
 			batch.File = raw
-			batch.Ext = iconExt(hdr.Header.Get("Content-Type"), hdr.Filename)
+			batch.Ext = httpx.IconExt(hdr.Header.Get("Content-Type"), hdr.Filename)
 		}
 		return batch, nil
 	}
@@ -169,22 +156,6 @@ func parseNoteIDs(raw string) ([]int64, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
-}
-
-func iconExt(ct, filename string) string {
-	name := strings.ToLower(filename)
-	switch {
-	case strings.Contains(ct, "jpeg"), strings.HasSuffix(name, ".jpg"), strings.HasSuffix(name, ".jpeg"):
-		return ".jpg"
-	case strings.Contains(ct, "webp"), strings.HasSuffix(name, ".webp"):
-		return ".webp"
-	case strings.Contains(ct, "gif"), strings.HasSuffix(name, ".gif"):
-		return ".gif"
-	case strings.Contains(ct, "svg"), strings.HasSuffix(name, ".svg"):
-		return ".svg"
-	default:
-		return ".png"
-	}
 }
 
 func (h *Handler) deleteNoteIcon(w http.ResponseWriter, r *http.Request) {

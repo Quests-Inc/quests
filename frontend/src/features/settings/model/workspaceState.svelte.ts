@@ -11,6 +11,8 @@ import {
   renameWorkspace,
   deleteWorkspace,
   importWorkspace,
+  uploadWorkspaceIcon,
+  clearWorkspaceIcon,
 } from '@/shared/api/client.ts'
 import { replaceSearch, searchAfterWorkspaceSwitch, navigationScope } from '@/shared/lib/urlSearch.ts'
 
@@ -70,13 +72,6 @@ export async function loadWorkspaceState(withMembers = true) {
   }
 }
 
-export async function saveWorkspaceAppearance(color: string, icon: string) {
-  await act(async () => {
-    await setWorkspaceAppearance(wsx.current, color, icon)
-    wsx.list = wsx.list.map((w: { id: number }) => (w.id === wsx.current ? { ...w, color, icon } : w))
-  }, 'не удалось сохранить оформление')
-}
-
 /** Runs a mutation with the shared busy/error handling. */
 async function act(fn: () => Promise<unknown>, failure: string) {
   if (wsx.busy) return false
@@ -98,10 +93,17 @@ export async function pickWorkspace(id: number) {
   if (await act(() => switchWorkspace(id), 'не удалось переключить')) reloadWorkspace()
 }
 
-export async function addWorkspace(name: string, appearance?: { color: string; icon: string }) {
+export async function addWorkspace(
+  name: string,
+  appearance?: { color: string; icon: string },
+  pendingFile?: File | null
+) {
   if (!name.trim()) return false
+  let created = 0
   const ok = await act(async () => {
     const w = await createWorkspace(name.trim(), appearance)
+    created = w.id
+    if (pendingFile) await uploadWorkspaceIcon(created, pendingFile)
     await switchWorkspace(w.id)
   }, 'не удалось создать')
   if (ok) reloadWorkspace()
@@ -156,6 +158,42 @@ export async function saveWorkspaceDetails(id: number, name: string, color: stri
     await setWorkspaceDetails(id, name.trim(), color, icon)
     wsx.list = wsx.list.map((w: { id: number }) => (w.id === id ? { ...w, name: name.trim(), color, icon } : w))
   }, 'не удалось сохранить пространство')
+}
+
+/** Applies the picked custom icon after a details save; refreshes the cached list rows. */
+async function applyIcon(id: number, pendingFile: File | null, clearCustom: boolean) {
+  if (!pendingFile && !clearCustom) return
+  const row = pendingFile ? await uploadWorkspaceIcon(id, pendingFile) : await clearWorkspaceIcon(id)
+  wsx.list = wsx.list.map((w: { id: number }) =>
+    w.id === id ? { ...w, icon: row.icon, custom_icon: row.custom_icon ?? null, icon_url: row.icon_url ?? null } : w
+  )
+}
+
+export async function saveWorkspaceDetailsWithIcon(
+  id: number,
+  name: string,
+  color: string,
+  icon: string,
+  pendingFile: File | null,
+  clearCustom: boolean
+) {
+  const ok = await saveWorkspaceDetails(id, name, color, icon)
+  if (!ok) return false
+  return act(() => applyIcon(id, pendingFile, clearCustom), 'не удалось сохранить иконку')
+}
+
+export async function saveWorkspaceAppearanceWithIcon(
+  color: string,
+  icon: string,
+  pendingFile: File | null,
+  clearCustom: boolean
+) {
+  const ok = await act(async () => {
+    await setWorkspaceAppearance(wsx.current, color, icon)
+    wsx.list = wsx.list.map((w: { id: number }) => (w.id === wsx.current ? { ...w, color, icon } : w))
+  }, 'не удалось сохранить оформление')
+  if (!ok) return false
+  return act(() => applyIcon(wsx.current, pendingFile, clearCustom), 'не удалось сохранить иконку')
 }
 
 export async function saveWorkspaceSlug(slug: string) {

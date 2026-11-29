@@ -4,16 +4,22 @@
   import ModalShell from '@/shared/ui/ModalShell.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
   import ModalFoot from '@/shared/ui/ModalFoot.svelte'
-  import { wsx, addWorkspace, saveWorkspaceDetails } from '../model/workspaceState.svelte.ts'
+  import { wsx, addWorkspace, saveWorkspaceDetailsWithIcon } from '../model/workspaceState.svelte.ts'
 
   let { open, workspace = null, onClose }: {
     open: boolean,
-    workspace?: { id: number; name: string; color?: string; icon?: string } | null,
+    workspace?: { id: number; name: string; color?: string; icon?: string; icon_url?: string | null } | null,
     onClose: () => void,
   } = $props()
   let name = $state('')
   let color = $state('#9a9a9a')
   let icon = $state('layers')
+  /** Current server custom icon URL (if any). */
+  let iconUrl = $state(null as string | null)
+  /** Pending local file for upload after save. */
+  let pendingFile = $state(null as File | null)
+  /** User chose to drop the custom icon on save. */
+  let clearCustom = $state(false)
   let error = $state('')
   $effect(() => {
     if (!open) return
@@ -21,6 +27,9 @@
       name = workspace?.name || ''
       color = workspace?.color || '#9a9a9a'
       icon = workspace?.icon || 'layers'
+      iconUrl = workspace?.icon_url || null
+      pendingFile = null
+      clearCustom = false
       error = ''
     })
   })
@@ -29,8 +38,8 @@
     if (wsx.busy) return
     if (!name.trim()) { error = 'Нужно название пространства'; return }
     const ok = workspace
-      ? await saveWorkspaceDetails(workspace.id, name, color, icon)
-      : await addWorkspace(name, { color, icon })
+      ? await saveWorkspaceDetailsWithIcon(workspace.id, name, color, icon, pendingFile, clearCustom)
+      : await addWorkspace(name, { color, icon }, pendingFile)
     if (ok) onClose()
     else error = wsx.error
   }
@@ -41,7 +50,7 @@
   <form class="modal__form" onsubmit={save}>
     <label class="field"><span class="label">Название</span><input type="text" bind:value={name} maxlength="80" required disabled={wsx.busy} /></label>
     <fieldset disabled={wsx.busy}>
-      <ColorIconPicker bind:color bind:icon allowUpload={false} />
+      <ColorIconPicker bind:color bind:icon {iconUrl} bind:pendingFile bind:clearCustom ownerLabel="этого пространства" />
     </fieldset>
     {#if error}<p class="modal__error" role="alert">{error}</p>{/if}
     <ModalFoot onCancel={onClose} submitLabel={workspace ? 'Сохранить' : 'Создать'} submitIcon="save" busy={wsx.busy} />

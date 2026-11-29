@@ -169,3 +169,28 @@ export function setWorkspaceDetails(id: number, name: string, color: string, ico
 export function setWorkspaceSlug(id: number, slug: string) {
   return request(`/api/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify({ slug }) })
 }
+
+/** Upload a custom workspace image (not added to the built-in icon pool). */
+export async function uploadWorkspaceIcon(id: number, file: File | Blob) {
+  const body = new FormData()
+  body.append('file', file)
+  const res = await fetch(`/api/workspaces/${id}/icon`, { method: 'POST', body })
+  const text = await res.text()
+  let data = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw new Error(res.ok ? `Ответ не JSON` : `HTTP ${res.status}`)
+    }
+  }
+  if (!res.ok) {
+    const detail = data?.detail ?? res.statusText
+    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
+  }
+  return data
+}
+
+export function clearWorkspaceIcon(id: number) {
+  return request(`/api/workspaces/${id}/icon`, { method: 'DELETE' })
+}

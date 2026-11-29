@@ -52,7 +52,7 @@
   import { SecretsModal } from '@/features/secrets'
   import { refreshTemplates, templateStore } from '@/entities/template'
   import { TagsModal } from '@/features/tags'
-  import { SettingsModal, TrashSection } from '@/features/settings'
+  import { loadWorkspaceList, SettingsModal, TrashSection } from '@/features/settings'
   import ToastHost from '@/shared/ui/ToastHost.svelte'
   import { JournalHeader } from '@/widgets/journal-header'
   import { sidebars, SIDEBAR_ONE_PANE } from '@/shared/lib/sidebar.svelte.ts'
@@ -293,11 +293,10 @@
         if (msg?.type === 'quests_changed' && String(msg.kind ?? '').startsWith('graph_layout_')) {
           window.dispatchEvent(new CustomEvent('quests:layout', { detail: msg })); return
         }
-        if (msg?.type === 'quests_changed' && msg.kind === 'values_changed') {
-          // A runner, a script or another tab wrote a value: the open tables and texts read again; nothing else moved.
-          touchValues(ANY_HOST)
-          return
-        }
+        // A runner, a script or another tab wrote a value: the open tables and texts read again; nothing else moved.
+        if (msg?.type === 'quests_changed' && msg.kind === 'values_changed') return void touchValues(ANY_HOST)
+        // Another tab, the API or MCP changed a workspace (name, colour, icon): the switcher rereads the list.
+        if (msg?.type === 'quests_changed' && msg.kind === 'workspace_updated') return void loadWorkspaceList()
         if (msg?.type === 'quests_changed') {
           if (msg.kind === 'event_updated' || msg.kind === 'event_deleted') {
             window.dispatchEvent(new CustomEvent('quests:events-changed'))

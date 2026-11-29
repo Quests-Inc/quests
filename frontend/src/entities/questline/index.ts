@@ -1,2 +1,2 @@
-export { default as ColorIconPicker } from './ui/ColorIconPicker.svelte'
-export { default as QuestlineIcon } from './ui/QuestlineIcon.svelte'
+export { default as ColorIconPicker } from '@/shared/ui/ColorIconPicker.svelte'
+export { default as QuestlineIcon } from '@/shared/ui/EntityIcon.svelte'

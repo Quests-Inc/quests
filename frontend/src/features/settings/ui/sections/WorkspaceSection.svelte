@@ -10,7 +10,7 @@
     addWorkspace,
     saveName,
     saveWorkspaceSlug,
-    saveWorkspaceAppearance,
+    saveWorkspaceAppearanceWithIcon,
     removeCurrent,
     newInvite,
     dropMember,
@@ -25,10 +25,16 @@
   $effect(()=>{slug=currentSlug})
   let color = $state('#9a9a9a')
   let icon = $state('layers')
+  let iconUrl = $state(null as string | null)
+  let pendingFile = $state(null as File | null)
+  let clearCustom = $state(false)
   $effect(() => {
     const current = wsx.list.find((w: { id: number }) => w.id === wsx.current)
     color = current?.color || '#9a9a9a'
     icon = current?.icon || 'layers'
+    iconUrl = current?.icon_url || null
+    pendingFile = null
+    clearCustom = false
   })
   let newName = $state('')
   let renameTo = $state(currentWorkspaceName())
@@ -131,8 +137,8 @@
     {/if}
 
     {#if canManage}
-      <form class="appearance-form" onsubmit={(e) => { e.preventDefault(); saveWorkspaceAppearance(color, icon) }}>
-        <ColorIconPicker bind:color bind:icon allowUpload={false} sectionLabels />
+      <form class="appearance-form" onsubmit={(e) => { e.preventDefault(); saveWorkspaceAppearanceWithIcon(color, icon, pendingFile, clearCustom) }}>
+        <ColorIconPicker bind:color bind:icon {iconUrl} bind:pendingFile bind:clearCustom ownerLabel="этого пространства" sectionLabels />
         <button type="submit" class="btn" disabled={wsx.busy}>Сохранить оформление</button>
       </form>
     {/if}

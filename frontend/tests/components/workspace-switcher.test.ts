@@ -22,7 +22,7 @@ mock.module('@/shared/api/client.ts', () => ({
   },
 }))
 const { default: Switcher } = await import('@/features/settings/ui/WorkspaceSwitcher.svelte')
-const { wsx, env, saveWorkspaceAppearance } = await import('@/features/settings/model/workspaceState.svelte.ts')
+const { wsx, env, saveWorkspaceAppearanceWithIcon } = await import('@/features/settings/model/workspaceState.svelte.ts')
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 test('header loads workspaces, shows current name and switches via the shared operation', async () => {
@@ -64,7 +64,7 @@ test('header loads workspaces, shows current name and switches via the shared op
     flushSync()
     expect(target.querySelector('[role=menu]')).toBeNull()
     fail = false
-    await saveWorkspaceAppearance('#c47a20', 'flag')
+    await saveWorkspaceAppearanceWithIcon('#c47a20', 'flag', null, false)
     flushSync()
     expect(target.querySelector('.workspace-switcher')?.getAttribute('style')).toContain('#c47a20')
     expect(calls).toContain('appearance:1:#c47a20:flag')
