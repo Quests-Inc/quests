@@ -5,7 +5,7 @@
   import { proseValue } from '@/shared/lib/valueText.ts'
   import { completeText, textCompletionToken, type TextToken } from '@/shared/lib/textCompletion.ts'
   import InsertScriptModal from './InsertScriptModal.svelte'
-  import { activeMentionToken, applyMention } from '@/shared/lib/mentionSuggest.ts'
+  import { activeMentionToken, applyMention, mentionScope } from '@/shared/lib/mentionSuggest.ts'
   import { pairBackspace, pairKey, type PairEdit } from '@/shared/lib/autoPair.ts'
   import { highlightMarkdown } from '@/shared/lib/mdHighlight.ts'
   import { caretXY, placePopup } from '@/shared/lib/caretXY.ts'
@@ -60,6 +60,12 @@
   let mentionIndex = $state(0)
   let mentionToken = $state((null as { query: string, start: number } | null))
 
+  export function revealMentions() {
+    const ta = el
+    if (!ta) return
+    refreshMentions(ta.selectionStart ?? ta.value.length)
+  }
+
   let completion = $state<TextToken | null>(null)
   let insertOpen = $state(false)
   let insertRange = { start: 0, end: 0 }
@@ -78,10 +84,11 @@
     } catch { if (seq === completionSeq) mentionOpen = false }
   }
   function refreshMentions(caret: number) {
+    const text = el?.value ?? value
     completionSeq++
-    completion = allowedKinds.length ? null : textCompletionToken(value, caret)
+    completion = allowedKinds.length ? null : textCompletionToken(text, caret)
     if (completion) { mentionOpen = false; void refreshCompletion(completion); return }
-    const token = activeMentionToken(value, caret)
+    const token = activeMentionToken(text, caret)
     if (!token) {
       mentionOpen = false
       mentionToken = null
@@ -91,15 +98,37 @@
     mentionItems = []
     mentionOpen = false
     const seq = completionSeq
-    const types = allowedKinds.length ? allowedKinds : ['quest','step','questline','note','attachment','template','script','event']
+    const scope = mentionScope(token.query)
+    const types = scope.types ?? (allowedKinds.length ? allowedKinds : ['quest','step','questline','note','attachment','template','script','event'])
     // The script scope is embed-only; other kinds are limited only by normal access checks.
-    void searchEntities({q:token.query,types,limit:8,filters:[{kind:'script',key:'purpose',values:['embed']}]}).then(page => {
+    void searchEntities({q:scope.q,types,limit:8,filters:[{kind:'script',key:'purpose',values:['embed']}]}).then(page => {
       if (seq !== completionSeq || mentionToken?.start !== token.start || mentionToken?.query !== token.query) return
       const labels: Record<string,string> = {quest:'квест',step:'шаг',questline:'квестлайн',note:'заметка',attachment:'файл',template:'шаблон',script:'скрипт',event:'событие'}
       mentionItems = page.hits.map(h=>({kind:h.kind,id:h.id,title:h.title,label:labels[h.kind] ?? h.kind,hint:`${h.kind}=${h.id}`}))
       mentionIndex = 0
       mentionOpen = mentionItems.length > 0
     }).catch(() => { if (seq === completionSeq) mentionOpen = false })
+  }
+
+  /** The list follows the caret: a click or an arrow away from `@` / `{{` / `script=` closes it. */
+  function syncMentionToCaret() {
+    const ta = el
+    if (!ta || document.activeElement !== ta) return
+    const start = ta.selectionStart ?? 0
+    const end = ta.selectionEnd ?? start
+    const token = start === end ? activeMentionToken(ta.value, start) : null
+    const comp = start === end && !allowedKinds.length ? textCompletionToken(ta.value, start) : null
+    if (!token && !comp) {
+      if (!mentionOpen && !mentionToken && !completion) return
+      mentionOpen = false
+      mentionToken = null
+      completion = null
+      completionSeq++
+      return
+    }
+    if (token && mentionToken?.start === token.start && mentionToken.query === token.query) return
+    if (comp && completion?.kind === comp.kind && completion.start === comp.start && completion.query === comp.query) return
+    refreshMentions(start)
   }
 
   function onFieldInput(event: Event) {
@@ -222,6 +251,10 @@
     const ro = new ResizeObserver(() => syncLayer())
     ro.observe(ta)
     return () => ro.disconnect()
+  })
+  $effect(() => {
+    document.addEventListener('selectionchange', syncMentionToCaret)
+    return () => document.removeEventListener('selectionchange', syncMentionToCaret)
   })
 
   /** Apply a pair edit through the browser's own typing, so Ctrl+Z still undoes it. */

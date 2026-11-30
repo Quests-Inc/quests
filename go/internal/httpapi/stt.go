@@ -218,11 +218,6 @@ func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, 
 // bytes go straight from WebDAV to the recognizer and the draft is kept on the
 // attachment card, so the note body and the transcript never drift apart.
 func (s *Server) postAttachmentTranscribe(w http.ResponseWriter, r *http.Request) {
-	cfg := s.readSTT()
-	if cfg.BaseURL == "" {
-		writeErr(w, http.StatusConflict, "распознавание не настроено")
-		return
-	}
 	aid, _ := strconv.ParseInt(r.PathValue("aid"), 10, 64)
 	store := s.knowledgeHTTP().Store
 	a, err := store.GetAttachment(r.Context(), aid)
@@ -236,6 +231,11 @@ func (s *Server) postAttachmentTranscribe(w http.ResponseWriter, r *http.Request
 	}
 	if !knowledgehttp.InlineAudioTypes[a.ContentTypeDetected] {
 		writeErr(w, http.StatusUnsupportedMediaType, "attachment is not a playable audio file")
+		return
+	}
+	cfg := s.readSTT()
+	if cfg.BaseURL == "" {
+		writeErr(w, http.StatusConflict, "распознавание не настроено")
 		return
 	}
 	if s.WebDAV == nil || !s.WebDAV.Configured() {
@@ -273,8 +273,8 @@ func (s *Server) postAttachmentTranscribe(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// deleteAttachmentTranscript clears the draft, e.g. after "перенести в текст"
-// turned the words into the note's own body.
+// deleteAttachmentTranscript drops a draft the reader discarded. Copying the
+// words into a note does not call this: the player still opens the same text.
 func (s *Server) deleteAttachmentTranscript(w http.ResponseWriter, r *http.Request) {
 	aid, _ := strconv.ParseInt(r.PathValue("aid"), 10, 64)
 	saved, err := s.knowledgeHTTP().Store.SetAttachmentTranscript(r.Context(), aid, "")

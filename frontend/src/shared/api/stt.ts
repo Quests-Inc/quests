@@ -35,11 +35,6 @@ export async function transcribeAttachment(id: number) {
   return String(data?.text || '').trim()
 }
 
-/** The draft became the note's own text: stop keeping (and indexing) a copy. */
-export async function clearTranscript(id: number) {
-  await request(`/api/attachments/${id}/transcript`, { method: 'DELETE' })
-}
-
 /** HEAD the audio route with a session cache: only old notes (plain image syntax) still need it. */
 const audioKind = new Map<string, boolean>()
 
@@ -52,7 +47,7 @@ export async function attachmentIsAudio(id: string) {
   return is
 }
 
-/** An attachment upload finished (or a transcript moved into text): the cached verdict may flip. */
+/** An attachment upload finished: the cached audio/image verdict may flip. */
 export function forgetAudioKind(id: number | string) {
   audioKind.delete(String(id))
 }

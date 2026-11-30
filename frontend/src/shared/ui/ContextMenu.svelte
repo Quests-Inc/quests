@@ -83,8 +83,9 @@
     ]
   }
 
-  /** Ставит панель подменю рядом с пунктом, от которого оно открыто; при нехватке места — слева, внутрь окна. */
-  function placeSub(node: HTMLElement, anchor: Branch) {
+  /** Ставит панель подменю рядом с пунктом, от которого оно открыто; при нехватке места — слева, внутрь окна.
+   * `size` переставляет сетку, когда она растёт от наведения. */
+  function placeSub(node: HTMLElement, anchor: Branch & { size?: number }) {
     const put = (a: Branch) => {
       const { width, height } = node.getBoundingClientRect()
       const vw = window.innerWidth
@@ -235,7 +236,7 @@
   </div>
   {#each branches as b, i (b.id)}
     {@const shown = shownOf(b)}
-    <div class="ctx-menu ctx-menu--sub" use:placeSub={b} role="menu">
+    <div class="ctx-menu ctx-menu--sub" class:ctx-menu--grid={b.grid != null} use:placeSub={{ ...b, size: gridSize }} role="menu">
       {#if b.search}
         <input
           class="ctx-menu__search"
@@ -320,6 +321,13 @@
 
   .ctx-menu--sub {
     z-index: 81;
+  }
+
+  /* Сетка размера сама задаёт ширину панели: общая min-width меню оставляла пустое поле справа. */
+  .ctx-menu--grid {
+    width: max-content;
+    min-width: 0;
+    max-width: none;
   }
 
   .ctx-menu--placed {

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { toast, toastDone, toastProgress } from '@/shared/lib/toasts.svelte.ts'
   import { copyText } from '@/shared/lib/clipboard.ts'
   import { syncNoteColumns } from '@/shared/lib/syncNoteColumns.ts'
  import {RepositoriesBlock} from '@/entities/repository'
-  import { AttachmentsBlock } from '@/entities/attachment'
+  import { AttachmentsBlock, attachmentTranscripts, rememberTranscript } from '@/entities/attachment'
   import { ValueTable } from '@/entities/value'
   import { EntityHistory } from '@/entities/history'
   import { NoteCheck, NoteFind } from '@/entities/note'
@@ -16,7 +17,7 @@
   import { applyTaskMarks } from '@/shared/lib/markdown.ts'
   import { getNote } from '@/shared/api/notes.ts'
   import { attachmentDownloadUrl } from '@/shared/api/attachments.ts'
-  import { transcribeAttachment, clearTranscript } from '@/shared/api/stt.ts'
+  import { transcribeAttachment } from '@/shared/api/stt.ts'
   import { sttSettings } from '@/shared/model/sttSettings.svelte.ts'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
@@ -139,18 +140,32 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   }
 
-  function insertAtCaret(text: string) {
+  let mentionField = $state<{ revealMentions: () => void } | null>(null)
+
+  const linkKinds = [
+    ['quest', 'Квест'],
+    ['step', 'Шаг'],
+    ['questline', 'Квестлайн'],
+    ['note', 'Заметка'],
+    ['attachment', 'Файл'],
+    ['template', 'Шаблон'],
+    ['script', 'Скрипт'],
+    ['event', 'Событие'],
+  ] as const
+
+  async function insertAtCaret(text: string, caretAt?: number) {
     const ta = editEl
     const cur = ed.description || ''
     const a = savedCaret?.a ?? ta?.selectionStart ?? cur.length
     const b = savedCaret?.b ?? ta?.selectionEnd ?? a
     savedCaret = null
     ed.description = cur.slice(0, a) + text + cur.slice(b)
-    const pos = a + text.length
-    queueMicrotask(() => {
-      ta?.focus()
-      ta?.setSelectionRange(pos, pos)
-    })
+    const pos = a + (caretAt ?? text.length)
+    await tick()
+    const field = editEl
+    field?.focus()
+    field?.setSelectionRange(pos, pos)
+    mentionField?.revealMentions()
   }
 
   const rec = createVoiceRecorder({
@@ -163,9 +178,11 @@
   function onInsert(id: string) {
     insertMenu = null
     const table = /^table-(top|left|both|none)-(\d+)x(\d+)$/.exec(id)
+    const link = /^link-(quest|step|questline|note|attachment|template|script|event)$/.exec(id)
     if (table) tableScaffold(table[1] as 'top' | 'left' | 'both' | 'none', Number(table[2]), Number(table[3]))
-    else if (id === 'math') insertAtCaret('\n$$\n\n$$\n')
-    else if (id === 'link') insertAtCaret('quest=')
+    else if (id === 'math-inline') void insertAtCaret('$$', 1)
+    else if (id === 'math-block') void insertAtCaret('\n$$\n\n$$\n', 4)
+    else if (link) void insertAtCaret(`@${link[1]}=`)
     else if (id === 'rec') rec.recording ? rec.finish() : void rec.start()
   }
 
@@ -198,26 +215,26 @@
     for (const a of attachments) {
       if (a.transcript) fromCatalog[a.id] = a.transcript
     }
-    return { ...fromCatalog, ...transcriptOverrides }
+    return { ...fromCatalog, ...attachmentTranscripts, ...transcriptOverrides }
   })
 
-  /** The words stop being a draft: they replace the audio ref and the DB copy is dropped. */
+  /** Copy the draft into the note, after the player. The attachment row keeps the
+   * transcript, so the player can still open it. */
   function moveTranscriptToText(id: number) {
     const text = transcripts[id]
     if (!text || !selectedId || sampleBlocked()) return
     const ref = new RegExp(`!\\[[^\\]\\n]*\\]\\(\\s*attachment=${id}\\s*(?:"audio")?\\s*\\)`)
-    if (!ref.test(ed.description || '')) {
+    const cur = ed.description || ''
+    if (!ref.test(cur)) {
       toast('Аудио-блок не найден в тексте', { kind: 'error' })
       return
     }
-    ed.description = (ed.description || '').replace(ref, text)
-    const overrides = { ...transcriptOverrides }
-    delete overrides[id]
-    transcriptOverrides = overrides
-    onChanged()
-    void clearTranscript(id).catch(() => {
-      /* The text already carries the words; the next sync of the catalog fixes the card. */
+    ed.description = cur.replace(ref, (block, offset) => {
+      const rest = cur.slice(offset + block.length)
+      if (rest.startsWith(`\n\n${text}`) || rest.startsWith(`\n${text}`)) return block
+      return `${block}\n\n${text}`
     })
+    onChanged()
   }
 
   async function recognizeAttachment(id: number) {
@@ -230,6 +247,7 @@
     const tid = toastProgress(`stt-${id}`, `Распознаю attachment=${id}`)
     try {
       const text = await transcribeAttachment(id)
+      rememberTranscript(id, text)
       transcriptOverrides = { ...transcriptOverrides, [id]: text }
       toastDone(tid, 'Распознано')
     } catch (e) {
@@ -411,6 +429,7 @@
           host={selectedId ? { kind: 'note', id: selectedId } : undefined}
           placement="inside"
           bind:value={ed.description}
+          bind:this={mentionField}
           bind:el={editEl}
           {quests}
           {questlines}
@@ -473,8 +492,11 @@
       { id: 'table-both', label: 'Шапка с обеих сторон', grid: 10 },
       { id: 'table-none', label: 'Без шапки', grid: 10 },
     ] },
-    { id: 'math', label: 'Формула' },
-    { id: 'link', label: 'Ссылка' },
+    { id: 'math', label: 'Формула', children: [
+      { id: 'math-inline', label: 'В строке' },
+      { id: 'math-block', label: 'Блоком' },
+    ] },
+    { id: 'link', label: 'Ссылка', children: linkKinds.map(([kind, label]) => ({ id: `link-${kind}`, label })) },
     { id: 'rec', label: rec.recording ? 'Завершить запись' : 'Запись', disabled: rec.recBusy || !selectedId },
   ]}
   onSelect={onInsert}

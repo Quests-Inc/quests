@@ -19,6 +19,7 @@ mock.module('@/shared/api/entitySearch.ts', () => ({
       { id: 8, title: 'Кости', kind: 'script' },
       { id: 10, title: 'Другой расчёт', kind: 'script' },
       { id: 1, title: 'Заметка', kind: 'note' },
+      { id: 4, title: 'Поход', kind: 'quest' },
     ].filter((x) => q.types.includes(x.kind) && x.title.toLowerCase().includes(q.q.toLowerCase())),
     more: false,
     next: 3,
@@ -57,13 +58,43 @@ test('редактор дополняет видимую переменную и
   expect(el.value).toBe('script=8')
 })
 
+test('подсказки закрываются, когда каретка уходит от @', async () => {
+  target = document.createElement('div')
+  document.body.append(target)
+  app = mount(MentionTextarea, { target, props: { notes: [{ id: 1, title: 'Заметка' }] } })
+  const el = await type('sss\nquest=66 @')
+  el.focus()
+  expect(target.querySelectorAll('[role=option]').length).toBeGreaterThan(0)
+  el.setSelectionRange(3, 3)
+  document.dispatchEvent(new Event('selectionchange'))
+  flushSync()
+  expect(target.querySelector('[role=option]')).toBeNull()
+  el.setSelectionRange(el.value.length, el.value.length)
+  document.dispatchEvent(new Event('selectionchange'))
+  flushSync()
+  await tick()
+  expect(target.querySelectorAll('[role=option]').length).toBeGreaterThan(0)
+})
+
+test('@quest= сужает подсказки только на время этого токена', async () => {
+  target = document.createElement('div')
+  document.body.append(target)
+  app = mount(MentionTextarea, { target, props: { notes: [{ id: 1, title: 'Заметка' }] } })
+  await type('@quest=')
+  const scoped = [...target.querySelectorAll('[role=option]')]
+  expect(scoped).toHaveLength(1)
+  expect(scoped[0]?.textContent).toContain('Поход')
+  await type('@')
+  expect(target.querySelectorAll('[role=option]')).toHaveLength(4)
+})
+
 test('@ opens without query, uses the graph palette, and selected script opens insertion modal', async () => {
   target = document.createElement('div')
   document.body.append(target)
   app = mount(MentionTextarea, { target, props: { notes: [{ id: 1, title: 'Заметка' }] } })
   expect(target.querySelector('.insert-script')).toBeNull()
   const el = await type('@')
-  expect(target.querySelectorAll('[role=option]')).toHaveLength(3)
+  expect(target.querySelectorAll('[role=option]')).toHaveLength(4)
   const note = [...target.querySelectorAll('[role=option]')].find((e) => e.textContent?.includes('Заметка'))!
   expect((note.querySelector('.mentions__kind') as HTMLElement).style.color).toBe(ENTITY_COLORS.note)
   await type('до @Друг')
