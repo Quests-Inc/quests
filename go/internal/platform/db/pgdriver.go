@@ -39,6 +39,7 @@ var noIDTables = map[string]bool{
 	"alembic_version":     true,
 	"workspace_member":    true,
 	"user_llm":            true,
+	"user_llm_binding":    true,
 	"user_totp":           true,
 	"note_stat":           true,
 	"script_version":      true,

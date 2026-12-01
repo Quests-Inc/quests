@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { searchEntities } from '@/shared/api/entitySearch.ts'
   import { ENTITY_COLORS } from '@/shared/lib/entityColors.ts'
   import { listValues } from '@/shared/api/client.ts'
@@ -31,6 +32,9 @@
     onkeydown,
     oninput,
     oncontextmenu,
+    ghost = '',
+    draft = null,
+    children,
   }: {
     value?: string,
     quests?: any[],
@@ -53,6 +57,11 @@
     onkeydown?: (event: KeyboardEvent) => void,
     oninput?: (event: Event) => void,
     oncontextmenu?: (event: MouseEvent) => void,
+    /** Серое продолжение после каретки. В текст попадает только по Tab. */
+    ghost?: string,
+    /** Кусок показанного текста, который ещё черновик: красится отдельно. */
+    draft?: { start: number; length: number } | null,
+    children?: Snippet,
   } = $props()
 
   let mentionOpen = $state(false)
@@ -113,7 +122,9 @@
   /** The list follows the caret: a click or an arrow away from `@` / `{{` / `script=` closes it. */
   function syncMentionToCaret() {
     const ta = el
-    if (!ta || document.activeElement !== ta) return
+    if (!ta) return
+    caretAt = ta.selectionStart ?? 0
+    if (document.activeElement !== ta) return
     const start = ta.selectionStart ?? 0
     const end = ta.selectionEnd ?? start
     const token = start === end ? activeMentionToken(ta.value, start) : null
@@ -208,40 +219,81 @@
   const markdownField = $derived(highlight && !allowedKinds.length)
   const MAX_HIGHLIGHT = 80_000
   let layer = $state(null as HTMLDivElement | null)
-  const layerHtml = $derived(markdownField && value.length <= MAX_HIGHLIGHT ? highlightMarkdown(value) : '')
+  let ghostLayer = $state(null as HTMLDivElement | null)
+  let caretAt = $state(0)
+  const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const layerHtml = $derived.by(() => {
+    if (!markdownField || value.length > MAX_HIGHLIGHT) return ''
+    const mark = draft
+    if (mark && mark.start >= 0 && mark.start + mark.length <= value.length) {
+      const a = mark.start
+      const b = a + mark.length
+      return highlightMarkdown(value.slice(0, a)) + `<span class="mdh-draft">${escHtml(value.slice(a, b))}</span>` + highlightMarkdown(value.slice(b))
+    }
+    return highlightMarkdown(value)
+  })
+  function ghostPad(prev: string, extra: string) {
+    if (/^[,.;:!?…—-]/.test(extra)) return ''
+    return prev && !/\s/.test(prev) ? ' ' : ''
+  }
+  const ghostLead = $derived.by(() => {
+    const at = Math.max(0, Math.min(caretAt, value.length))
+    const prev = at > 0 ? value[at - 1] : ''
+    return ghostPad(prev, ghost) + ghost
+  })
+  let ghostStyle = $state('')
+  $effect(() => {
+    const ta = el
+    const text = ghost
+    if (!ta || !text) return
+    const place = () => {
+      const c = caretXY(ta)
+      if (!c) return
+      const cs = getComputedStyle(ta)
+      const room = Math.max(0, ta.clientWidth - c.left - 4)
+      ghostStyle = `top:${ta.offsetTop + c.top - ta.scrollTop}px;left:${ta.offsetLeft + c.left - ta.scrollLeft}px;max-width:${room}px;font:${cs.font};line-height:${cs.lineHeight}`
+    }
+    place()
+    ta.addEventListener('scroll', place)
+    return () => ta.removeEventListener('scroll', place)
+  })
   const useLayer = $derived(markdownField && value.length <= MAX_HIGHLIGHT)
 
   function syncLayer() {
     const ta = el
-    const lay = layer
-    if (!ta || !lay) return
+    if (!ta) return
     const cs = getComputedStyle(ta)
-    const set = lay.style
-    // The layer sits exactly over the field's box, whatever else the wrapper holds (the «insert script» button, a hint).
-    set.top = `${ta.offsetTop}px`
-    set.left = `${ta.offsetLeft}px`
-    set.width = `${ta.offsetWidth}px`
-    set.height = `${ta.offsetHeight}px`
-    set.font = cs.font
-    set.letterSpacing = cs.letterSpacing
-    set.lineHeight = cs.lineHeight
-    set.tabSize = cs.tabSize
-    set.textTransform = cs.textTransform
-    set.paddingTop = cs.paddingTop
-    set.paddingLeft = cs.paddingLeft
-    set.paddingBottom = cs.paddingBottom
-    // The field's scrollbar narrows its text; the layer has none, so it gives the same width away.
     const bars = ta.offsetWidth - ta.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth)
-    set.paddingRight = `${parseFloat(cs.paddingRight) + Math.max(0, bars)}px`
-    set.borderWidth = cs.borderWidth
-    set.borderRadius = cs.borderRadius
-    set.backgroundColor = cs.backgroundColor === 'rgba(0, 0, 0, 0)' ? '' : cs.backgroundColor
-    lay.scrollTop = ta.scrollTop
-    lay.scrollLeft = ta.scrollLeft
+    for (const lay of [layer, ghostLayer]) {
+      if (!lay) continue
+      const set = lay.style
+      // The layer sits exactly over the field's box, whatever else the wrapper holds (the «insert script» button, a hint).
+      set.top = `${ta.offsetTop}px`
+      set.left = `${ta.offsetLeft}px`
+      set.width = `${ta.offsetWidth}px`
+      set.height = `${ta.offsetHeight}px`
+      set.font = cs.font
+      set.letterSpacing = cs.letterSpacing
+      set.lineHeight = cs.lineHeight
+      set.tabSize = cs.tabSize
+      set.textTransform = cs.textTransform
+      set.paddingTop = cs.paddingTop
+      set.paddingLeft = cs.paddingLeft
+      set.paddingBottom = cs.paddingBottom
+      // The field's scrollbar narrows its text; the layer has none, so it gives the same width away.
+      set.paddingRight = `${parseFloat(cs.paddingRight) + Math.max(0, bars)}px`
+      set.borderWidth = cs.borderWidth
+      set.borderRadius = cs.borderRadius
+      set.backgroundColor = lay === layer && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : ''
+      lay.scrollTop = ta.scrollTop
+      lay.scrollLeft = ta.scrollLeft
+    }
   }
   $effect(() => {
     void layerHtml
     void useLayer
+    void ghost
+    void caretAt
     if (!useLayer) return
     syncLayer()
   })
@@ -328,7 +380,13 @@
   class={['mention-field', placement === 'inside' && 'mention-field--inside', useLayer && 'mention-field--hl']}
 >
   {#if useLayer}
-    <div class="mdh-layer" bind:this={layer} aria-hidden="true">{@html layerHtml}</div>
+    <div class="mdh-layer" bind:this={layer} aria-hidden="true">    {@html layerHtml}</div>
+  {/if}
+  {#if ghost && !mentionOpen && useLayer}
+    <div class="ghost-layer" bind:this={ghostLayer} aria-hidden="true">{value.slice(0, Math.max(0, Math.min(caretAt, value.length)))}<span class="mdh-ghost">{ghostLead}</span></div>
+  {/if}
+  {#if ghost && !mentionOpen && !useLayer}
+    <span class="ghost" style={ghostStyle}>{ghostLead}</span>
   {/if}
   <textarea
     aria-label={ariaLabel || undefined}
@@ -343,6 +401,7 @@
     oncontextmenu={oncontextmenu}
     onscroll={syncLayer}
   ></textarea>
+  {@render children?.()}
   {#if mentionOpen}
     <ul class="mentions" role="listbox" style={popupStyle || undefined} bind:this={listEl}>
       {#each mentionItems as item, i (`${item.kind}:${item.id}`)}
@@ -406,6 +465,36 @@
     color: transparent !important;
     -webkit-text-fill-color: transparent;
     caret-color: var(--color-fg, #e8e8e8);
+  }
+
+  .ghost {
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+    color: var(--color-fg-muted, #9a9a9a);
+    white-space: pre;
+    font: inherit;
+  }
+
+  .ghost-layer {
+    position: absolute;
+    z-index: 1;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid transparent;
+    color: transparent;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    pointer-events: none;
+  }
+
+  .ghost-layer :global(.mdh-ghost) {
+    color: var(--color-fg-muted, #9a9a9a);
+  }
+
+  .mention-field :global(.mdh-draft) {
+    color: var(--color-accent, #c9a227);
   }
 
   .mention-field--hl textarea::selection {

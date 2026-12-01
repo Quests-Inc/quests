@@ -61,19 +61,27 @@ an upload, a new revision, a staged draft file or an import that would pass it g
 
 ## The assistant's LLM key (quest=356)
 
-The text → quests assistant runs on the **account's own provider and key** (Settings → Ассистент): Groq, OpenAI,
-OpenRouter or any OpenAI-compatible HTTPS endpoint. The key is stored sealed (AES-256-GCM, `go/internal/platform/secretbox`;
+The text → quests assistant runs on the **account's own agents** (Settings → Ассистент). An account keeps several named
+configurations (Groq, OpenAI, OpenRouter, any public OpenAI-compatible HTTPS endpoint, or a local model) and assigns each
+**role** its own agent. **Команды** serves the command field and Telegram. **Текст** is reserved for summarisation and
+extraction and is never given the commands agent when it is left empty. A key is stored sealed (AES-256-GCM, `go/internal/platform/secretbox`;
 key from `QUESTS_SECRET_KEY` or generated once into `data/secret.key`, mode 0600 — **keep that file with the data
 volume; without it saved keys cannot be opened and are simply re-entered**), shown back only as a hint (`…a1b2`),
 and changed only from a browser session (not with an API token).
 
-- A user-typed endpoint must be `https` and resolve to public addresses only (no loopback, LAN, link-local/metadata,
+- A user-typed public endpoint must be `https` and resolve to public addresses only (no loopback, LAN, link-local/metadata,
   CGNAT); the request goes to the address resolved and checked at that moment (TLS and `Host` keep the real name), so DNS
   cannot be re-pointed inward between the check and the connection — also when the host admin routes LLM traffic
   through a proxy; redirects are not followed, and the provider's reply
   body is not echoed back. Otherwise the field would be a server-side request forgery.
-- Accounts without a key get the server's key (`QUESTS_GROQ_API_KEY`) only if the host set `QUESTS_LLM_SHARED=1`;
-  everyone else is told to add their own. 20 requests / 10 min per account (all of its tokens together) and 8000 characters per request.
+- A local model is a separate provider. It accepts `http` or `https` on `127.0.0.1`, `localhost`,
+  `host.docker.internal`, or a private LAN address written as an IP (RFC1918 and IPv6 unique local), and only when the
+  host set `QUESTS_LLM_LOCAL=1`. It may have no key. Other names stay refused, as do link-local (cloud metadata) and
+  CGNAT/Tailscale. The public-endpoint field still refuses every private address.
+- The commands role, when it has no agent, gets the server's key (`QUESTS_GROQ_API_KEY`) only if the host set `QUESTS_LLM_SHARED=1`.
+  The text role does not. It serves summarisation, fact lists and phrase continuation (`POST /api/llm/text/summarize`,
+  `/facts`, `/continue`) and never falls back to the commands agent. A loopback server with sign-in off (`QUESTS_AUTH=off`) has no account on the request, so its
+  agents belong to the instance rather than to a user. 20 requests / 10 min per account (all of its tokens together) and 8000 characters per request.
 
 ## Re-check after changes
 

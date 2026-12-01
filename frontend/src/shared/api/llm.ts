@@ -22,7 +22,7 @@ export function getMyLLM() {
   return request<LLMView>('/api/me/llm')
 }
 
-/** Save provider, address, model and (when typed) the key. An empty `api_key` keeps the stored one. */
+/** Save provider, address, model and (when typed) the key onto the commands role. An empty `api_key` keeps the stored one. */
 export function saveMyLLM(form: FormData | object) {
   return request('/api/me/llm', { method: 'PUT', body: JSON.stringify(form) })
 }
@@ -31,9 +31,39 @@ export function deleteMyLLM() {
   return request('/api/me/llm', { method: 'DELETE' })
 }
 
+/** Add an agent. It stays unassigned until a role points at it. */
+export function createLLMAgent(form: object) {
+  return request<LLMView>('/api/me/llm/agents', { method: 'POST', body: JSON.stringify(form) })
+}
+
+export function updateLLMAgent(id: number, form: object) {
+  return request<LLMView>(`/api/me/llm/agents/${id}`, { method: 'PUT', body: JSON.stringify(form) })
+}
+
+export function deleteLLMAgent(id: number) {
+  return request<LLMView>(`/api/me/llm/agents/${id}`, { method: 'DELETE' })
+}
+
+/** Assign a role (`actions` or `text`). `agent_id` 0 clears it. */
+export function setLLMRole(role: string, agentId: number) {
+  return request<LLMView>('/api/me/llm/roles', { method: 'PUT', body: JSON.stringify({ role, agent_id: agentId }) })
+}
+
 /** Does this provider/key answer? Uses the typed key, else the stored one. */
 export function testMyLLM(form: FormData | object) {
   return request('/api/me/llm/test', { method: 'POST', body: JSON.stringify(form) })
+}
+
+export function summarizeSelection(text: string) {
+  return request<{ text: string }>('/api/llm/text/summarize', { method: 'POST', body: JSON.stringify({ text }) })
+}
+
+export function extractFacts(text: string) {
+  return request<{ text: string }>('/api/llm/text/facts', { method: 'POST', body: JSON.stringify({ text }) })
+}
+
+export function continuePhrase(text: string, words: number) {
+  return request<{ text: string }>('/api/llm/text/continue', { method: 'POST', body: JSON.stringify({ text, words }) })
 }
 
 // --- two-factor sign-in (the account's own, session only) ---

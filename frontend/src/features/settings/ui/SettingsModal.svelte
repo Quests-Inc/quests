@@ -31,9 +31,10 @@
     { id: 'ui', label: 'Кастомизация UI' },
     { id: 'hotkeys', label: 'Клавиши' },
     { id: 'examples', label: 'Примеры и гайды' },
+    { id: 'assistant', label: 'Ассистент' },
     ...(wsx.loaded ? [{ id: 'workspace', label: 'Пространство' }] : []),
     ...(onLogout && wsx.loaded ? [{ id: 'archive', label: 'Архив' }] : []),
-    ...(onLogout ? [{ id: 'assistant', label: 'Ассистент' }, { id: 'connections', label: 'Подключения' }, { id: 'account', label: 'Аккаунт' }] : []),
+    ...(onLogout ? [{ id: 'connections', label: 'Подключения' }, { id: 'account', label: 'Аккаунт' }] : []),
   ])
 
   let active = $state('services')
@@ -93,7 +94,7 @@
           <WorkspaceSection {username} />
         {:else if active === 'archive'}
           <ArchiveSection />
-        {:else if active === 'assistant' && onLogout}
+        {:else if active === 'assistant'}
           <AssistantSection />
         {:else if active === 'connections' && onLogout}
           <ConnectionsSection />

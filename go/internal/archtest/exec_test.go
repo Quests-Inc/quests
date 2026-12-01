@@ -21,6 +21,7 @@ var execAllowed = map[string]string{
 	"internal/schedule/backup_pg.go":           "pg_dump of the server's own database: a fixed command, no user input",
 	"internal/overlay/shell/monitors.go":       "the HUD on a workstation (window-manager calls), not part of the server",
 	"internal/mcp/tools_templates.go":          "dry_run_emit_pool: runs on the MCP server's machine (the user's own, over stdio), never on the API host",
+	"internal/llmassist/punct.go":              "fixed RUPunct worker: one python process and tools/rupunct/serve.py, words on stdin, no shell and no user command",
 }
 
 func TestOnlyAllowedPackagesStartProcesses(t *testing.T) {

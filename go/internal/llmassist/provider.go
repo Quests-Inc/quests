@@ -33,6 +33,7 @@ var Providers = []Provider{
 	{ID: "openai", Label: "OpenAI", BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-4o-mini"},
 	{ID: "openrouter", Label: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", DefaultModel: "openai/gpt-4o-mini"},
 	{ID: "custom", Label: "Другой (OpenAI-совместимый)", EditableBase: true},
+	{ID: "local", Label: "Локальная (OpenAI-совместимая)", EditableBase: true},
 }
 
 // ProviderByID returns the preset, or false.
@@ -92,6 +93,43 @@ func CheckBaseURL(raw string) (string, error) {
 	return raw, nil
 }
 
+// ErrLocalURL is a local-provider address outside this machine and its LAN.
+var ErrLocalURL = errors.New("локальный адрес: http или https только на этот компьютер, IP локальной сети или Tailscale")
+
+// lanIP is a private LAN address or a Tailscale address: RFC1918, IPv6 unique
+// local, and the CGNAT range Tailscale uses. Link-local (cloud metadata) is not.
+func lanIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() {
+		return false
+	}
+	if ip.IsPrivate() {
+		return true
+	}
+	return netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+}
+
+// CheckLocalURL accepts an OpenAI-compatible endpoint on this machine, on a
+// private LAN address, or on a Tailscale address, written as an IP. Names other
+// than localhost and host.docker.internal stay refused, so DNS cannot be pointed at metadata.
+func CheckLocalURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", ErrLocalURL
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
+	case "localhost", "host.docker.internal":
+		return raw, nil
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || (!ip.Unmap().IsLoopback() && !lanIP(ip)) {
+		return "", ErrLocalURL
+	}
+	return raw, nil
+}
+
 // publicIP resolves host and returns an address to connect to, refusing the host when ANY of
 // its addresses is internal (a name that also points inward is not trusted).
 func publicIP(host string) (netip.Addr, error) {
@@ -123,6 +161,9 @@ func publicIP(host string) (netip.Addr, error) {
 // connecting by name later — directly, or through a proxy that resolves it itself — would let
 // DNS be pointed at this server's own network between the check and the connection.
 func do(s Settings, req *http.Request) (*http.Response, error) {
+	if s.Local {
+		return httpDo(localClient(s, req.URL.Hostname()), req)
+	}
 	c := clientFor(s)
 	if s.Untrusted {
 		host := req.URL.Hostname()
@@ -176,16 +217,69 @@ func clientFor(s Settings) *http.Client {
 	return c
 }
 
+// localClient dials only the addresses CheckLocalURL already allowed for this host.
+func localClient(s Settings, host string) *http.Client {
+	allow := map[string]struct{}{}
+	add := func(ip netip.Addr) {
+		if ip.IsValid() {
+			allow[ip.Unmap().String()] = struct{}{}
+		}
+	}
+	switch strings.ToLower(host) {
+	case "localhost":
+		add(netip.MustParseAddr("127.0.0.1"))
+		add(netip.MustParseAddr("::1"))
+	case "host.docker.internal":
+		if ips, err := net.LookupIP(host); err == nil {
+			for _, raw := range ips {
+				if a, ok := netip.AddrFromSlice(raw); ok {
+					add(a)
+				}
+			}
+		}
+	default:
+		if ip, err := netip.ParseAddr(host); err == nil && (ip.Unmap().IsLoopback() || lanIP(ip)) {
+			add(ip)
+		}
+	}
+	d := &net.Dialer{
+		Timeout: 10 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			h, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return ErrLocalURL
+			}
+			ip, err := netip.ParseAddr(h)
+			if err != nil {
+				return ErrLocalURL
+			}
+			if _, ok := allow[ip.Unmap().String()]; !ok {
+				return ErrLocalURL
+			}
+			return nil
+		},
+	}
+	tr := &http.Transport{DialContext: d.DialContext}
+	return &http.Client{
+		Timeout:       s.Timeout,
+		Transport:     tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 // Ping checks that the endpoint answers and the key is accepted (GET /models).
+// A local model may have no key.
 func Ping(ctx context.Context, s Settings) error {
-	if s.APIKey == "" {
+	if s.APIKey == "" && !s.Local {
 		return llmErrf("ключ не задан")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.BaseURL+"/models", nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+s.APIKey)
+	if s.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+s.APIKey)
+	}
 	req.Header.Set("User-Agent", "quests-bot/1.0")
 	resp, err := do(s, req)
 	if err != nil {

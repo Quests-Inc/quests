@@ -164,3 +164,110 @@ func TestPreviewRefusals(t *testing.T) {
 		t.Errorf("no llm = %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestRolesDoNotShareAgents(t *testing.T) {
+	f := newFixture(t, true)
+	if w := f.call(f.h.PutMy, "session", map[string]any{"provider": "groq", "model": "big", "api_key": "sk-actions-key-9999"}); w.Code != http.StatusOK {
+		t.Fatalf("actions = %d %s", w.Code, w.Body.String())
+	}
+	w := f.call(f.h.PostAgent, "session", map[string]any{"name": "Текст", "provider": "openai", "model": "small", "api_key": "sk-text-key-9999"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("text agent = %d %s", w.Code, w.Body.String())
+	}
+	v := view(t, w)
+	var textID int64
+	for _, a := range v.Agents {
+		if a.Name == "Текст" {
+			textID = a.ID
+		}
+	}
+	if textID == 0 || v.Roles[1].AgentID != nil {
+		t.Fatalf("text starts unbound: %+v", v.Roles)
+	}
+	if w = f.call(f.h.PutRole, "session", map[string]any{"role": "text", "agent_id": textID}); w.Code != http.StatusOK {
+		t.Fatalf("bind = %d %s", w.Code, w.Body.String())
+	}
+	ctx := identity.WithPrincipal(context.Background(), identity.Principal{User: f.user, Via: "session"})
+	r := httptest.NewRequest("POST", "/api/llm/actions/preview", nil).WithContext(ctx)
+	actions, _, err := f.h.llmSettingsFor(ctx, r)
+	text, _, terr := f.h.llmSettingsForRole(ctx, r, "text")
+	if err != nil || terr != nil || actions.APIKey != "sk-actions-key-9999" || text.APIKey != "sk-text-key-9999" {
+		t.Fatalf("split keys: %v %v %q %q", err, terr, actions.APIKey, text.APIKey)
+	}
+	if w = f.call(f.h.PutRole, "session", map[string]any{"role": "text", "agent_id": 0}); w.Code != http.StatusOK {
+		t.Fatalf("clear = %d %s", w.Code, w.Body.String())
+	}
+	if _, _, err := f.h.llmSettingsForRole(ctx, r, "text"); err == nil || !strings.Contains(err.Error(), "не назначен") {
+		t.Fatalf("cleared text must not borrow the actions agent: %v", err)
+	}
+	if again, _, err := f.h.llmSettingsFor(ctx, r); err != nil || again.APIKey != "sk-actions-key-9999" {
+		t.Fatalf("actions stays: %v %q", err, again.APIKey)
+	}
+}
+
+func TestLocalAgentNeedsTheServerFlag(t *testing.T) {
+	f := newFixture(t, true)
+	body := map[string]any{"name": "Домашняя", "provider": "local", "base_url": "http://192.168.1.9:11434/v1", "model": "qwen"}
+	if w := f.call(f.h.PostAgent, "session", body); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "QUESTS_LLM_LOCAL") {
+		t.Fatalf("flag off = %d %s", w.Code, w.Body.String())
+	}
+	t.Setenv("QUESTS_LLM_LOCAL", "1")
+	if w := f.call(f.h.PostAgent, "session", map[string]any{"name": "Чужая", "provider": "local", "base_url": "http://8.8.8.8:11434/v1", "model": "qwen"}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("public = %d %s", w.Code, w.Body.String())
+	}
+	w := f.call(f.h.PostAgent, "session", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("local = %d %s", w.Code, w.Body.String())
+	}
+	v := view(t, w)
+	if len(v.Agents) != 1 || v.Agents[0].HasKey || !v.LocalAllowed {
+		t.Fatalf("local view = %+v", v)
+	}
+	if w = f.call(f.h.PutRole, "session", map[string]any{"role": "text", "agent_id": v.Agents[0].ID}); w.Code != http.StatusOK {
+		t.Fatalf("bind local = %d %s", w.Code, w.Body.String())
+	}
+	ctx := identity.WithPrincipal(context.Background(), identity.Principal{User: f.user, Via: "session"})
+	r := httptest.NewRequest("POST", "/", nil).WithContext(ctx)
+	got, source, err := f.h.llmSettingsForRole(ctx, r, "text")
+	if err != nil || source != "own" || !got.Local || got.BaseURL != "http://192.168.1.9:11434/v1" || got.APIKey != "" {
+		t.Fatalf("local settings: %v %s %+v", err, source, got)
+	}
+}
+
+func TestTextEndpointsRejectBeforeCallingTheModel(t *testing.T) {
+	f := newFixture(t, true)
+	if w := f.call(f.h.PostContinue, "session", map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("empty = %d %s", w.Code, w.Body.String())
+	}
+	if w := f.call(f.h.PostSummarize, "session", map[string]any{"text": "слишком коротко"}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "фразу") {
+		t.Fatalf("short = %d %s", w.Code, w.Body.String())
+	}
+	long := strings.Repeat("фраза для суммаризации. ", 4)
+	if w := f.call(f.h.PostSummarize, "session", map[string]any{"text": long}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "не назначен") {
+		t.Fatalf("unassigned = %d %s", w.Code, w.Body.String())
+	}
+	if w := f.call(f.h.PostContinue, "session", map[string]any{"text": "незаконченная фраза", "words": 3}); w.Code != http.StatusConflict {
+		t.Fatalf("continue = %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestInstanceAgentsWithoutAnAccount(t *testing.T) {
+	f := newFixture(t, true)
+	f.h.Instance = true
+	w := f.call(f.h.PostAgent, "", map[string]any{"name": "Команды", "provider": "groq", "model": "big", "api_key": "sk-instance-key-1"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", w.Code, w.Body.String())
+	}
+	v := view(t, w)
+	if !v.Storage || len(v.Agents) != 1 {
+		t.Fatalf("view = %+v", v)
+	}
+	if w = f.call(f.h.PutRole, "", map[string]any{"role": "actions", "agent_id": v.Agents[0].ID}); w.Code != http.StatusOK {
+		t.Fatalf("bind = %d %s", w.Code, w.Body.String())
+	}
+	r := httptest.NewRequest("POST", "/api/llm/actions/preview", nil)
+	got, source, err := f.h.llmSettingsFor(r.Context(), r)
+	if err != nil || source != "own" || got.APIKey != "sk-instance-key-1" {
+		t.Fatalf("instance key: %v %s %q", err, source, got.APIKey)
+	}
+}

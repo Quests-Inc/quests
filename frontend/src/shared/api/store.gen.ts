@@ -236,10 +236,12 @@ export interface Stats {
 // source: userllm.go
 
 /**
- * UserLLM is an account's assistant provider choice. The key is stored sealed
- * (see internal/platform/secretbox); KeyHint is the visible tail, e.g. "…a1b2".
+ * UserLLMAgent is one named provider configuration of an account. The key is
+ * stored sealed (see internal/platform/secretbox); KeyHint is the visible tail.
  */
-export interface UserLLM {
+export interface UserLLMAgent {
+  ID: number /* int64 */;
+  Name: string;
   Provider: string;
   BaseURL: string;
   Model: string;

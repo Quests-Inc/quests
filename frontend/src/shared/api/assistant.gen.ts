@@ -5,7 +5,30 @@ import type { Provider } from "./llm.gen";
 // source: views.go
 
 /**
+ * AgentView is one named provider configuration. The key itself is never sent back.
+ */
+export interface AgentView {
+  id: number /* int64 */;
+  name: string;
+  provider: string;
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  key_hint: string;
+}
+/**
+ * RoleView is a task and the agent assigned to it. AgentID is null when the task has none.
+ */
+export interface RoleView {
+  id: string;
+  label: string;
+  hint: string;
+  agent_id?: number /* int64 */;
+}
+/**
  * LLMView is the account's assistant settings as the settings page shows them.
+ * The flat provider fields mirror the agent of the "actions" role, which is what
+ * the command field and Telegram call.
  */
 export interface LLMView {
   providers: Provider[];
@@ -14,8 +37,11 @@ export interface LLMView {
   model: string;
   has_key: boolean;
   key_hint: string;
-  source: string; // own | server | none
+  source: string; // own | server | none — the actions role
   server_fallback: boolean;
   storage: boolean; // can this instance keep a personal key at all
   text_limit: number /* int */;
+  local_allowed: boolean;
+  agents: AgentView[];
+  roles: RoleView[];
 }

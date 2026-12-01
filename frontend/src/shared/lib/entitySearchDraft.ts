@@ -1,5 +1,7 @@
 import type { EntitySearchHit, EntitySearchRequest } from '@/shared/api/entitySearch.ts'
 
+import { identityMatches } from './entitySearch.ts'
+
 export type CatalogTitle = { id: number; title: string }
 
 function scopeKey(query: EntitySearchRequest) {
@@ -40,12 +42,24 @@ export function draftHits(
   if (previous && needle && queryExtends(previous, query)) {
     rows = rows.filter((hit) => contains(hit.title || '', needle) || contains(plain(hit.snippet || ''), needle))
   }
+  const identified: EntitySearchHit[] = []
   if (catalog && needle && query.types.includes('note')) {
     const seen = new Set(rows.filter((hit) => hit.kind === 'note').map((hit) => hit.id))
     for (const note of catalog) {
-      if (seen.has(note.id) || !contains(note.title || '', needle)) continue
-      rows.push({ kind: 'note', id: note.id, title: note.title, where: 'title', snippet: '', score: 0 })
+      if (seen.has(note.id)) continue
+      const byId = identityMatches(needle, 'note', note.id)
+      if (!byId && !contains(note.title || '', needle)) continue
+      const hit: EntitySearchHit = {
+        kind: 'note',
+        id: note.id,
+        title: note.title,
+        where: byId ? 'id' : 'title',
+        snippet: '',
+        score: byId ? 10000 : 0,
+      }
+      if (byId) identified.push(hit)
+      else rows.push(hit)
     }
   }
-  return rows
+  return [...identified, ...rows]
 }

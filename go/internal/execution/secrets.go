@@ -496,12 +496,12 @@ func (c *SealedCounts) add(s *Store, v string) {
 }
 
 // SealedHealth checks every sealed value in the database against the current key: secrets,
-// users' LLM keys, second-factor secrets. Unreadable > 0 means the key is not the one that sealed them.
+// users' LLM keys (the current agents and the pre-migration user_llm row), second-factor secrets. Unreadable > 0 means the key is not the one that sealed them.
 func (s *Store) SealedHealth(ctx context.Context) ([]SealedCounts, error) {
 	if s.Box == nil {
 		return nil, nil
 	}
-	sec, llm, totp := SealedCounts{Table: "secret"}, SealedCounts{Table: "user_llm"}, SealedCounts{Table: "user_totp"}
+	sec, llm, totp := SealedCounts{Table: "secret"}, SealedCounts{Table: "user_llm_agent"}, SealedCounts{Table: "user_totp"}
 	var failure error
 	err := s.Identity.ForEachWorkspace(ctx, func(wctx context.Context, _ int64) {
 		rows, err := s.DB.QueryContext(wctx, `SELECT value FROM secret`)
@@ -527,7 +527,8 @@ func (s *Store) SealedHealth(ctx context.Context) ([]SealedCounts, error) {
 	for _, q := range []struct {
 		c   *SealedCounts
 		sql string
-	}{{&llm, `SELECT api_key_enc FROM user_llm`}, {&totp, `SELECT secret_enc FROM user_totp`}} {
+	}{{&llm, `SELECT api_key_enc FROM user_llm_agent WHERE api_key_enc <> ''
+		UNION ALL SELECT api_key_enc FROM user_llm WHERE api_key_enc <> ''`}, {&totp, `SELECT secret_enc FROM user_totp`}} {
 		rows, err := s.valueRead().QueryContext(ctx, q.sql)
 		if err != nil {
 			return nil, err

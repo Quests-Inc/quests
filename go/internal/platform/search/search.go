@@ -356,10 +356,11 @@ func queryIndexed(ctx context.Context, db *sql.DB, s Source, r Request, typed st
 	}
 	title := "COALESCE(" + s.Title + ",'')"
 	body := "COALESCE(" + s.Body + ",'')"
-	// Cheap admit tiers: an empty query (everything), the indexed vector (morphology
-	// and last-word prefix over title+body) and a substring hit in the short title.
+	// Cheap admit tiers: an empty query (everything), an exact id (the number is not
+	// in the indexed text), the indexed vector and a substring hit in the short title.
 	whereExpr, cargs := constrain(s, r)
 	narrow := `(?::int=1
+   OR (?::int=1 AND ` + s.ID + `=?)
    OR EXISTS(SELECT 1 FROM terms t WHERE ` + s.Vector + ` @@ t.ts)
    OR EXISTS(SELECT 1 FROM terms t WHERE strpos(lower(` + title + `),lower(t.raw))>0))`
 	sqlText := head + `,
@@ -370,7 +371,7 @@ func queryIndexed(ctx context.Context, db *sql.DB, s Source, r Request, typed st
  ELSE 10 END AS score FROM pre)
  SELECT id,title,parent_id,CASE WHEN score IN (10,100) THEN ts_headline('russian',left(body,20000),(SELECT ts FROM terms LIMIT 1),'StartSel=⟪, StopSel=⟫, MaxWords=26, MinWords=8, MaxFragments=2') ELSE left(body,200) END,score*CASE WHEN score IN(1,10000) THEN 1.0 ELSE factor END AS relevance,CASE score WHEN 10000 THEN 'id' WHEN 100 THEN 'title' ELSE 'body' END FROM scored WHERE score>0`
 	args := append(headArgs, cargs...)
-	args = append(args, qempty, id, isID, qempty)
+	args = append(args, qempty, isID, id, id, isID, qempty)
 	if isID && typed != "" {
 		sqlText += " AND id=?"
 		args = append(args, id)
@@ -385,16 +386,16 @@ func queryIndexed(ctx context.Context, db *sql.DB, s Source, r Request, typed st
 	// Fuzzy tier: title word similarity over the rows the cheap tiers did not admit.
 	// Titles are short, so this stays cheap over the whole source.
 	fuzzySQL := head + `,
- rest AS (SELECT ` + s.ID + ` AS id,` + title + ` AS title,` + body + ` AS body,` + parent + ` AS parent_id FROM ` + s.From + ` WHERE ` + whereExpr + ` AND NOT ` + narrow + `
- AND EXISTS(SELECT 1 FROM terms t WHERE length(t.raw)>=4 AND t.raw !~ '["-]' AND lower(t.raw) NOT LIKE '% or %' AND word_similarity(lower(t.raw),lower(title))>0.45))`
-	fuzzyArgs := append(headArgs, cargs...)
-	fuzzyArgs = append(fuzzyArgs, qempty)
+ rest AS (SELECT ` + s.ID + ` AS id,` + title + ` AS title,` + body + ` AS body,` + parent + ` AS parent_id FROM ` + s.From + ` WHERE ` + whereExpr
+	fuzzyArgs := append(append([]any{}, headArgs...), cargs...)
 	if isID && typed != "" {
-		fuzzySQL += " AND id=?"
+		fuzzySQL += ` AND ` + s.ID + `=?`
 		fuzzyArgs = append(fuzzyArgs, id)
 	}
-	fuzzySQL += ` SELECT id,title,parent_id,left(body,200),1.0::float8,'fuzzy' FROM rest LIMIT ?`
-	fuzzyArgs = append(fuzzyArgs, r.Offset+r.Limit+1)
+	fuzzySQL += ` AND NOT ` + narrow + `
+ AND EXISTS(SELECT 1 FROM terms t WHERE length(t.raw)>=4 AND t.raw !~ '["-]' AND lower(t.raw) NOT LIKE '% or %' AND word_similarity(lower(t.raw),lower(title))>0.45))
+ SELECT id,title,parent_id,left(body,200),1.0::float8,'fuzzy' FROM rest LIMIT ?`
+	fuzzyArgs = append(fuzzyArgs, qempty, isID, id, r.Offset+r.Limit+1)
 	rows, err := db.QueryContext(ctx, fuzzySQL, fuzzyArgs...)
 	if err != nil {
 		return nil, err

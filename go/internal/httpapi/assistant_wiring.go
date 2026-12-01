@@ -12,5 +12,6 @@ func (s *Server) assistantHandler() *assistant.Handler {
 		TryLLM:        s.limiter().TryLLM,
 		SelfBase:      s.SelfBase,
 		InternalToken: s.InternalToken,
+		Instance:      !s.AuthRequired,
 	}
 }

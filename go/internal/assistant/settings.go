@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/quests-inc/quests/go/internal/identity"
 	"github.com/quests-inc/quests/go/internal/kernel"
@@ -30,6 +31,9 @@ type Handler struct {
 	// SelfBase and InternalToken let the executor call this same server over loopback.
 	SelfBase      string
 	InternalToken string
+	// Instance is a loopback server with sign-in off. Agents then belong to the
+	// machine: the request has no account to hang a key on.
+	Instance bool
 }
 
 var writeJSON = httpx.WriteJSON
@@ -53,45 +57,82 @@ func (h *Handler) sharedKeyAllowed(*http.Request) bool {
 
 var errNoLLM = errors.New("ассистент не настроен: задайте провайдера и свой ключ в «Настройки → Ассистент»")
 
-// llmSettingsFor picks the settings for this request: the account's own provider and key
-// when it has them, else the server's key if this caller may use it. source is "own" or "server".
+func (h *Handler) accountID(ctx context.Context) (int64, bool) {
+	if h.Secrets == nil {
+		return 0, false
+	}
+	if h.Instance {
+		return 0, true
+	}
+	p, ok := identity.PrincipalFrom(ctx)
+	if !ok || p.User.ID == 0 {
+		return 0, false
+	}
+	return p.User.ID, true
+}
+
+// llmSettingsFor picks the agent of the actions role (the command field and Telegram).
 func (h *Handler) llmSettingsFor(ctx context.Context, r *http.Request) (llmassist.Settings, string, error) {
+	return h.llmSettingsForRole(ctx, r, roleActions)
+}
+
+// llmSettingsForRole resolves one role. A role with no agent does not borrow another
+// role's model. Only the actions role may fall back to the server key.
+func (h *Handler) llmSettingsForRole(ctx context.Context, r *http.Request, role string) (llmassist.Settings, string, error) {
 	base := llmassist.LoadSettings()
-	if p, ok := identity.PrincipalFrom(ctx); ok && p.User.ID != 0 && h.Secrets != nil {
-		row, err := h.Store.GetUserLLM(ctx, p.User.ID)
+	if uid, ok := h.accountID(ctx); ok {
+		row, err := h.Store.GetUserLLMAgentByRole(ctx, uid, role)
 		switch {
-		case err == nil && row.KeySealed != "":
-			key, oerr := h.Secrets.Open(row.KeySealed)
-			if oerr != nil {
-				return base, "", oerr
+		case err == nil && (row.KeySealed != "" || row.Provider == "local"):
+			key := ""
+			if row.KeySealed != "" {
+				opened, oerr := h.Secrets.Open(row.KeySealed)
+				if oerr != nil {
+					return base, "", oerr
+				}
+				key = opened
 			}
 			return base.WithUser(row.Provider, row.BaseURL, row.Model, key), "own", nil
 		case err != nil && !errors.Is(err, apperr.ErrNotFound):
 			return base, "", err
 		}
 	}
-	if h.sharedKeyAllowed(r) && base.APIKey != "" {
+	if role == roleActions && h.sharedKeyAllowed(r) && base.APIKey != "" {
 		return base, "server", nil
+	}
+	if role == roleText {
+		return base, "", errors.New("для текста агент не назначен: «Настройки → Ассистент»")
 	}
 	return base, "", errNoLLM
 }
 
 func (h *Handler) LLMView(r *http.Request) (LLMView, error) {
-	v := LLMView{Providers: llmassist.Providers, Provider: "groq", TextLimit: maxAssistantText}
-	if p, ok := identity.PrincipalFrom(r.Context()); ok && p.User.ID != 0 && h.Secrets != nil {
+	v := LLMView{
+		Providers: llmassist.Providers, Provider: "groq", TextLimit: maxAssistantText,
+		LocalAllowed: llmassist.LocalAllowed(), Agents: []AgentView{}, Roles: roleViews(nil),
+	}
+	if uid, ok := h.accountID(r.Context()); ok {
 		v.Storage = true
-		row, err := h.Store.GetUserLLM(r.Context(), p.User.ID)
-		if err != nil && !errors.Is(err, apperr.ErrNotFound) {
+		agents, err := h.Store.ListUserLLMAgents(r.Context(), uid)
+		if err != nil {
 			return v, err
 		}
-		if err == nil {
+		bindings, err := h.Store.UserLLMBindings(r.Context(), uid)
+		if err != nil {
+			return v, err
+		}
+		v.Agents = agentViews(agents)
+		v.Roles = roleViews(bindings)
+		if row, err := h.Store.GetUserLLMAgentByRole(r.Context(), uid, roleActions); err == nil {
 			v.Provider, v.BaseURL, v.Model = row.Provider, row.BaseURL, row.Model
 			v.HasKey, v.KeyHint = row.KeySealed != "", row.KeyHint
+		} else if err != nil && !errors.Is(err, apperr.ErrNotFound) {
+			return v, err
 		}
 	}
 	v.ServerFallback = h.sharedKeyAllowed(r) && llmassist.LoadSettings().APIKey != ""
 	switch {
-	case v.HasKey:
+	case v.HasKey || (v.Provider == "local" && v.Model != ""):
 		v.Source = "own"
 	case v.ServerFallback:
 		v.Source = "server"
@@ -111,32 +152,42 @@ func (h *Handler) GetMy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// sessionUser returns the account behind a browser session; keys are not set from tokens.
+// llmSessionUser is who a settings write belongs to. A token cannot change a key.
+// Sign-in off has no account: the agents belong to the instance.
 func (h *Handler) llmSessionUser(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	if h.Secrets == nil {
+		writeErr(w, http.StatusConflict, "личный ключ хранится только при PostgreSQL; на этом сервере ассистент берёт ключ из окружения")
+		return 0, false
+	}
+	if h.Instance {
+		return 0, true
+	}
 	p, ok := identity.PrincipalFrom(r.Context())
 	if !ok || p.User.ID == 0 || p.Via != "session" {
 		writeErr(w, http.StatusForbidden, "the assistant key is managed from the web interface, not with a token")
-		return 0, false
-	}
-	if h.Secrets == nil {
-		writeErr(w, http.StatusConflict, "личный ключ хранится только при PostgreSQL; на этом сервере ассистент берёт ключ из окружения")
 		return 0, false
 	}
 	return p.User.ID, true
 }
 
 type llmInput struct {
+	Name     string `json:"name"`
 	Provider string `json:"provider"`
 	BaseURL  string `json:"base_url"`
 	Model    string `json:"model"`
 	APIKey   string `json:"api_key"`
+	AgentID  int64  `json:"agent_id"`
 }
 
-// clean validates the form; the returned base is what to store (custom only).
+// clean validates the form; the returned base is what to store (custom and local only).
 func (in *llmInput) clean() (string, error) {
 	p, ok := llmassist.ProviderByID(in.Provider)
 	if !ok {
 		return "", errors.New("неизвестный провайдер")
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if utf8.RuneCountInString(in.Name) > 40 {
+		return "", errors.New("имя: не длиннее 40 символов")
 	}
 	in.Model = strings.TrimSpace(in.Model)
 	if len(in.Model) > 100 {
@@ -151,6 +202,15 @@ func (in *llmInput) clean() (string, error) {
 			return "", errors.New("ключ не должен содержать пробелов и управляющих символов")
 		}
 	}
+	if p.ID == "local" {
+		if !llmassist.LocalAllowed() {
+			return "", errors.New("локальная модель выключена: задайте QUESTS_LLM_LOCAL=1 на сервере")
+		}
+		if in.Model == "" {
+			return "", errors.New("для локальной модели укажите имя модели")
+		}
+		return llmassist.CheckLocalURL(in.BaseURL)
+	}
 	if !p.EditableBase {
 		return "", nil
 	}
@@ -160,7 +220,7 @@ func (in *llmInput) clean() (string, error) {
 	return llmassist.CheckBaseURL(in.BaseURL)
 }
 
-// PutMy stores the caller's own provider and key.
+// PutMy stores the form as the agent of the actions role: the command field and Telegram.
 func (h *Handler) PutMy(w http.ResponseWriter, r *http.Request) {
 	uid, ok := h.llmSessionUser(w, r)
 	if !ok {
@@ -171,26 +231,32 @@ func (h *Handler) PutMy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	base, err := in.clean()
-	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+	cur, err := h.Store.GetUserLLMAgentByRole(r.Context(), uid, roleActions)
+	if err != nil && !errors.Is(err, apperr.ErrNotFound) {
+		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	row := store.UserLLM{Provider: in.Provider, BaseURL: base, Model: in.Model}
-	if in.APIKey != "" {
-		sealed, err := h.Secrets.Seal(in.APIKey)
+	if errors.Is(err, apperr.ErrNotFound) {
+		if in.Name == "" {
+			in.Name = defaultAgentName(in.Provider)
+		}
+		id, err := h.createAgent(r, uid, in)
 		if err != nil {
+			writeAgentErr(w, err)
+			return
+		}
+		if err := h.Store.SetUserLLMBinding(r.Context(), uid, roleActions, id); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		row.KeySealed = sealed
-		row.KeyHint = hintOf(in.APIKey)
-	} else if cur, err := h.Store.GetUserLLM(r.Context(), uid); err != nil || cur.KeySealed == "" {
-		writeErr(w, http.StatusUnprocessableEntity, "введите ключ")
+		h.GetMy(w, r)
 		return
 	}
-	if err := h.Store.SetUserLLM(r.Context(), uid, row); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	if in.Name == "" {
+		in.Name = cur.Name
+	}
+	if err := h.updateAgent(r, uid, cur, in); err != nil {
+		writeAgentErr(w, err)
 		return
 	}
 	h.GetMy(w, r)
@@ -203,13 +269,22 @@ func hintOf(key string) string {
 	return "…" + key[len(key)-4:]
 }
 
-// DeleteMy removes the caller's own key.
+// DeleteMy removes the agent of the actions role.
 func (h *Handler) DeleteMy(w http.ResponseWriter, r *http.Request) {
 	uid, ok := h.llmSessionUser(w, r)
 	if !ok {
 		return
 	}
-	if err := h.Store.DeleteUserLLM(r.Context(), uid); err != nil {
+	cur, err := h.Store.GetUserLLMAgentByRole(r.Context(), uid, roleActions)
+	if errors.Is(err, apperr.ErrNotFound) {
+		h.GetMy(w, r)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := h.Store.DeleteUserLLMAgent(r.Context(), uid, cur.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -239,14 +314,22 @@ func (h *Handler) TestMy(w http.ResponseWriter, r *http.Request) {
 	}
 	key := in.APIKey
 	if key == "" {
-		cur, gerr := h.Store.GetUserLLM(r.Context(), uid)
-		if gerr != nil || cur.KeySealed == "" {
+		var cur store.UserLLMAgent
+		var gerr error
+		if in.AgentID != 0 {
+			cur, gerr = h.Store.GetUserLLMAgent(r.Context(), uid, in.AgentID)
+		} else {
+			cur, gerr = h.Store.GetUserLLMAgentByRole(r.Context(), uid, roleActions)
+		}
+		if gerr != nil || (cur.KeySealed == "" && in.Provider != "local") {
 			writeErr(w, http.StatusUnprocessableEntity, "введите ключ")
 			return
 		}
-		if key, err = h.Secrets.Open(cur.KeySealed); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+		if cur.KeySealed != "" {
+			if key, err = h.Secrets.Open(cur.KeySealed); err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 		}
 	}
 	settings := llmassist.LoadSettings().WithUser(in.Provider, base, in.Model, key)

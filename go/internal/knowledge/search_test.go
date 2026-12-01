@@ -45,6 +45,35 @@ func seedSearchNotes(t *testing.T) *Store {
 	return &Store{DB: pool}
 }
 
+func TestSearchNoteByBareID(t *testing.T) {
+	st := seedSearchNotes(t)
+	if _, err := st.DB.Exec(`INSERT INTO note (id, title, description, is_private, created_at, updated_at) VALUES
+ (1110, 'Карта района', 'просто описание без номера', 0, '2026-10-05 10:00:00', '2026-10-05 10:00:00'),
+ (5, 'Слухи', 'смотри note=1110 в конце', 0, '2026-10-05 10:00:00', '2026-10-05 10:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := st.SearchNotes(context.Background(), "1110", SearchOpts{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) < 2 || hits[0].ID != 1110 || hits[0].Where != "id" {
+		t.Fatalf("identity first: %+v", hits)
+	}
+	var mention bool
+	for _, h := range hits {
+		if h.ID == 5 && h.Where == "body" {
+			mention = true
+		}
+	}
+	if !mention {
+		t.Fatalf("mention of the id was lost: %+v", hits)
+	}
+	typed, err := st.SearchNotes(context.Background(), "note=1110", SearchOpts{})
+	if err != nil || len(typed) != 1 || typed[0].ID != 1110 || typed[0].Where != "id" {
+		t.Fatalf("typed identity: %+v %v", typed, err)
+	}
+}
+
 func TestSearchRanksTitleAboveBodyAndHidesPrivate(t *testing.T) {
 	st := seedSearchNotes(t)
 	hits, err := st.SearchNotes(context.Background(), "деплой", SearchOpts{})

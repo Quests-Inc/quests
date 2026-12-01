@@ -1,9 +1,16 @@
 <script lang="ts">
   import SettingsBlock from './SettingsBlock.svelte'
-  import { getMyLLM, saveMyLLM, deleteMyLLM, testMyLLM } from '@/shared/api/client.ts'
+  import Toggle from '@/shared/ui/Toggle.svelte'
+  import { setTextSuggestOn, setTextSuggestWords, textSuggestOn, textSuggestWords } from '@/shared/model/textSuggest.svelte.ts'
+  import {
+    getMyLLM, createLLMAgent, updateLLMAgent, deleteLLMAgent, testMyLLM, setLLMRole,
+  } from '@/shared/api/client.ts'
+  import type { AgentView, LLMView } from '@/shared/api/assistant.gen'
 
-  let info: any = $state(null)
+  let info = $state<LLMView | null>(null)
   let loadError = $state('')
+  let editing = $state<number | 'new' | null>(null)
+  let name = $state('')
   let provider = $state('groq')
   let baseUrl = $state('')
   let model = $state('')
@@ -11,18 +18,11 @@
   let busy = $state(false)
   let note: { kind: 'ok' | 'err', text: string } | null = $state(null)
 
-  const preset = $derived(info?.providers?.find((p: { id: string }) => p.id === provider))
-  const SOURCE: Record<string, string> = {
-    own: 'Используется ваш ключ',
-    server: 'Используется ключ сервера',
-    none: 'Ассистент не настроен',
-  }
+  const preset = $derived(info?.providers?.find((p) => p.id === provider))
+  const editingAgent = $derived(typeof editing === 'number' ? info?.agents.find((a) => a.id === editing) : undefined)
 
-  function apply(v: { provider: string; base_url: string; model: string }) {
+  function apply(v: LLMView) {
     info = v
-    provider = v.provider || 'groq'
-    baseUrl = v.base_url || ''
-    model = v.model || ''
     apiKey = ''
   }
 
@@ -30,15 +30,38 @@
     getMyLLM().then(apply).catch((e) => (loadError = e.message || String(e)))
   })
 
-  const form = () => ({ provider, base_url: baseUrl, model, api_key: apiKey })
+  function openNew() {
+    editing = 'new'
+    name = ''
+    provider = 'groq'
+    baseUrl = ''
+    model = ''
+    apiKey = ''
+    note = null
+  }
 
-  async function run(fn: { (): Promise<void>; (): Promise<void>; (): Promise<void>; (): any }) {
+  function openEdit(a: AgentView) {
+    editing = a.id
+    name = a.name
+    provider = a.provider
+    baseUrl = a.base_url
+    model = a.model
+    apiKey = ''
+    note = null
+  }
+
+  const form = () => ({
+    name, provider, base_url: baseUrl, model, api_key: apiKey,
+    agent_id: typeof editing === 'number' ? editing : 0,
+  })
+
+  async function run(fn: () => Promise<void>) {
     busy = true
     note = null
     try {
       await fn()
     } catch (e) {
-      note = { kind: 'err', text: e.message || String(e) }
+      note = { kind: 'err', text: e instanceof Error ? e.message : String(e) }
     } finally {
       busy = false
     }
@@ -46,20 +69,28 @@
 
   const save = () =>
     run(async () => {
-      apply(await saveMyLLM(form()))
+      const body = form()
+      apply(editing === 'new' ? await createLLMAgent(body) : await updateLLMAgent(editing as number, body))
+      editing = null
       note = { kind: 'ok', text: 'Сохранено' }
     })
 
   const test = () =>
     run(async () => {
       const r = await testMyLLM(form())
-      note = r.ok ? { kind: 'ok', text: 'Провайдер отвечает, ключ принят' } : { kind: 'err', text: r.detail || 'Не удалось' }
+      note = r.ok ? { kind: 'ok', text: 'Провайдер отвечает' } : { kind: 'err', text: r.detail || 'Не удалось' }
     })
 
-  const remove = () =>
+  const remove = (id: number) =>
     run(async () => {
-      apply(await deleteMyLLM())
-      note = { kind: 'ok', text: 'Ключ удалён' }
+      apply(await deleteLLMAgent(id))
+      if (editing === id) editing = null
+      note = { kind: 'ok', text: 'Агент удалён' }
+    })
+
+  const assign = (role: string, raw: string) =>
+    run(async () => {
+      apply(await setLLMRole(role, raw ? Number(raw) : 0))
     })
 </script>
 
@@ -67,61 +98,130 @@
   <p class="err">{loadError}</p>
 {:else if info}
   <SettingsBlock
-    title="Ассистент (текст → квесты)"
-    hint="Разбирает свободный текст в набор квестов и шагов. Работает на вашем ключе: запросы идут от вашего имени и считаются у вашего провайдера."
+    title="Агенты"
+    hint="Несколько моделей на аккаунт. Командное поле и Telegram берут роль «Команды». Текст — свои задачи и свою модель, и не подставляет чужую, если роль пуста."
   >
-    <p class="source" data-source={info.source}>{SOURCE[info.source]}</p>
-
     {#if !info.storage}
       <p class="muted">На этом сервере личный ключ не хранится — ассистент берёт ключ из окружения сервера.</p>
     {:else}
-      <label class="field">
-        <span>Провайдер</span>
-        <select bind:value={provider}>
-          {#each info.providers as p (p.id)}
-            <option value={p.id}>{p.label}</option>
+      {#if info.agents.length === 0}
+        <p class="muted">Пока ни одного агента.</p>
+      {:else}
+        <ul class="agents">
+          {#each info.agents as a (a.id)}
+            <li>
+              <span class="agent-name">{a.name}</span>
+              <span class="muted">{a.model || a.provider}{a.has_key ? ` · ключ ${a.key_hint}` : ''}</span>
+              <span class="row-actions">
+                <button type="button" class="btn" disabled={busy} onclick={() => openEdit(a)}>Изменить</button>
+                <button type="button" class="btn btn--danger-solid" disabled={busy} onclick={() => remove(a.id)}>Удалить</button>
+              </span>
+            </li>
           {/each}
-        </select>
-      </label>
-
-      {#if preset?.editable_base}
-        <label class="field">
-          <span>Адрес API</span>
-          <input type="text" bind:value={baseUrl} placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
-        </label>
+        </ul>
       {/if}
 
-      <label class="field">
-        <span>Модель</span>
-        <input type="text" bind:value={model} placeholder={preset?.default_model || 'название модели'} autocomplete="off" spellcheck="false" />
-      </label>
-
-      <label class="field">
-        <span>Ключ API</span>
-        <input
-          type="password"
-          bind:value={apiKey}
-          autocomplete="new-password"
-          spellcheck="false"
-          placeholder={info.has_key ? `задан ${info.key_hint} — введите новый, чтобы заменить` : 'вставьте ключ'}
-        />
-      </label>
-
-      <div class="actions">
-        <button type="button" class="btn" disabled={busy} onclick={test}>Проверить</button>
-        <button type="button" class="btn btn--primary" disabled={busy || (!info.has_key && !apiKey)} onclick={save}>Сохранить</button>
-        {#if info.has_key}
-          <button type="button" class="btn btn--danger-solid" disabled={busy} onclick={remove}>Удалить ключ</button>
-        {/if}
-      </div>
+      {#if editing == null}
+        <button type="button" class="btn" disabled={busy} onclick={openNew}>Добавить агента</button>
+      {:else}
+        <div class="form">
+          <label class="field">
+            <span>Имя</span>
+            <input type="text" bind:value={name} maxlength="40" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Провайдер</span>
+            <select bind:value={provider}>
+              {#each info.providers as p (p.id)}
+                <option value={p.id} disabled={p.id === 'local' && !info.local_allowed}>
+                  {p.label}{p.id === 'local' && !info.local_allowed ? ' — выключено на сервере' : ''}
+                </option>
+              {/each}
+            </select>
+          </label>
+          {#if preset?.editable_base}
+            <label class="field">
+              <span>Адрес API</span>
+              <input
+                type="text"
+                bind:value={baseUrl}
+                placeholder={provider === 'local' ? 'http://127.0.0.1:11434/v1' : 'https://api.example.com/v1'}
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </label>
+          {/if}
+          <label class="field">
+            <span>Модель</span>
+            <input type="text" bind:value={model} placeholder={preset?.default_model || 'название модели'} autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>Ключ API</span>
+            <input
+              type="password"
+              bind:value={apiKey}
+              autocomplete="new-password"
+              spellcheck="false"
+              placeholder={editingAgent?.has_key ? `задан ${editingAgent.key_hint} — пусто, чтобы оставить` : provider === 'local' ? 'можно пустым' : 'вставьте ключ'}
+            />
+          </label>
+          <div class="actions">
+            <button type="button" class="btn" disabled={busy} onclick={test}>Проверить</button>
+            <button type="button" class="btn btn--primary" disabled={busy || !name.trim()} onclick={save}>Сохранить</button>
+            <button type="button" class="btn" disabled={busy} onclick={() => (editing = null)}>Отмена</button>
+          </div>
+        </div>
+      {/if}
       {#if note}<p class={note.kind === 'ok' ? 'ok' : 'err'}>{note.text}</p>{/if}
+      {#if info.local_allowed}
+        <p class="muted">Локальный адрес — этот компьютер, IP локальной сети или Tailscale. Имя хоста не принимается.</p>
+      {:else}
+        <p class="muted">Локальная модель включается на сервере: QUESTS_LLM_LOCAL=1.</p>
+      {/if}
     {/if}
   </SettingsBlock>
 
+  {#if info.storage}
+    <SettingsBlock title="Кто что делает" hint="Пустая роль ничего не вызывает. Текст не переключается на модель команд.">
+      {#each info.roles as role (role.id)}
+        <label class="field">
+          <span>{role.label}</span>
+          <select
+            value={role.agent_id ?? ''}
+            disabled={busy}
+            onchange={(e) => assign(role.id, e.currentTarget.value)}
+          >
+            <option value="">Не назначен</option>
+            {#each info.agents as a (a.id)}
+              <option value={a.id}>{a.name}</option>
+            {/each}
+          </select>
+          <span class="muted">{role.hint}</span>
+        </label>
+      {/each}
+      <Toggle
+        label="Подсказывать продолжение фразы"
+        align="end"
+        bind:checked={() => textSuggestOn(), (v) => setTextSuggestOn(v)}
+      />
+      <label class="field words">
+        <span>Слов в подсказке</span>
+        <input
+          type="number"
+          min="1"
+          max="8"
+          step="1"
+          value={textSuggestWords()}
+          onchange={(e) => setTextSuggestWords(Number(e.currentTarget.value))}
+        />
+      </label>
+    </SettingsBlock>
+  {/if}
+
   <SettingsBlock title="Что уходит провайдеру">
     <p class="muted">
-      Текст, который вы вводите, и названия ваших разделов (подсказка для модели). Ключ хранится
-      в зашифрованном виде и не показывается обратно; до {info.text_limit} символов за запрос, не больше 20 запросов за 10 минут.
+      Текст запроса и названия разделов (подсказка для модели). Ключ хранится в зашифрованном виде и не
+      показывается обратно; до {info.text_limit} символов за запрос, не больше 20 запросов за 10 минут.
     </p>
   </SettingsBlock>
 {/if}
@@ -136,19 +236,31 @@
     color: var(--color-fg-muted, #9a9a9a);
     font-size: 0.78rem;
   }
-  .actions {
+  .words input {
+    width: 4.5rem;
+  }
+  .form, .agents {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .agents {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .agents li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 0.75rem;
+  }
+  .agent-name {
+    font-weight: 600;
+  }
+  .row-actions, .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-top: 0.25rem;
-  }
-  .source {
-    margin: 0;
-    font-size: var(--text-sm, 0.875rem);
-    color: var(--color-fg);
-  }
-  .source[data-source='none'] {
-    color: var(--color-warning, #d79921);
   }
   .muted {
     margin: 0;

@@ -45,6 +45,15 @@ test('служебные комментарии красятся по виду, 
   expect(plain(highlightMarkdown(fenced))).toBe(fenced + ' ')
 })
 
+test('подсказка вставляется в строку и не сдвигает символы источника', () => {
+  const src = 'йской конец\n\nдальше'
+  const at = 5
+  const ghost = '<span class="mdh-ghost-at">\u200b<span class="mdh-ghost"> а дальше</span></span>'
+  const html = highlightMarkdown(src, { at, html: ghost })
+  expect(html).toContain('class="mdh-ghost"')
+  expect(plain(html).replace('\u200b', '').replace(' а дальше', '')).toBe(src + ' ')
+})
+
 test('незакрытая пара и середина слова не красятся; код-блок не разбирается', () => {
   expect(cls('**ещё не закрыто')).toEqual([])
   expect(cls('snake_case_name и 2*3*4')).toEqual([])

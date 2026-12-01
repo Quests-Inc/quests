@@ -23,6 +23,23 @@ test('a longer query keeps rows whose title or snippet contains it and adds cata
   expect(rows.map((row) => row.id)).toEqual([1, 3])
 })
 
+test('a bare id and note=id come from the catalog even when the title has no such digits', () => {
+  const query = { q: '1110', types: ['note'] }
+  const rows = draftHits(null, [note(5, 'Слухи', 'смотри note=⟪1110⟫')], query, [
+    { id: 1110, title: 'Карта района' },
+    { id: 12, title: '1110 в названии' },
+  ])
+  expect(rows.map((row) => [row.id, row.where])).toEqual([
+    [1110, 'id'],
+    [5, 'body'],
+    [12, 'title'],
+  ])
+  const typed = draftHits(null, [], { q: 'note=1110', types: ['note'] }, [{ id: 1110, title: 'Карта района' }])
+  expect(typed.map((row) => row.id)).toEqual([1110])
+  const other = draftHits(null, [], { q: 'quest=1110', types: ['note'] }, [{ id: 1110, title: 'Карта района' }])
+  expect(other).toEqual([])
+})
+
 test('deleting characters does not drop the wider rows', () => {
   const prev = { q: 'огонь', types: ['note'] }
   const next = { q: 'ог', types: ['note'] }

@@ -24,15 +24,23 @@ type Settings struct {
 	// Untrusted marks settings an account owner typed in: their endpoint is held to the
 	// public internet (see clientFor). The operator's own environment is trusted.
 	Untrusted bool
+	// Local is an on-machine OpenAI-compatible endpoint. It skips the public-address
+	// pin and may have no key; the dialer still refuses every other address.
+	Local bool
 }
 
 // WithUser returns the settings for one account's provider choice: the preset (or custom)
 // endpoint with the operator's timeout/proxy defaults and the account's key.
 func (s Settings) WithUser(provider, baseURL, model, apiKey string) Settings {
 	out := s
-	out.Provider, out.APIKey, out.Untrusted = provider, apiKey, true
+	out.Provider, out.APIKey = provider, apiKey
 	if p, ok := ProviderByID(provider); ok {
 		out.BaseURL = p.BaseURL
+		out.Local = p.ID == "local"
+		out.Untrusted = !out.Local
+		if out.Local {
+			out.Proxy = ""
+		}
 		if p.EditableBase {
 			out.BaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 		}
@@ -83,6 +91,16 @@ func LoadSettings() Settings {
 	}
 }
 
+// LocalAllowed reports whether this server accepts a model on this machine or its LAN.
+// Off by default: a user-typed address would otherwise reach this process and its neighbours.
+func LocalAllowed() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("QUESTS_LLM_LOCAL"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 type LLMError struct{ msg string }
 
 func (e *LLMError) Error() string { return e.msg }
@@ -94,7 +112,7 @@ func llmErrf(format string, a ...any) error {
 // parses the result into an ActionBatch. No agentic tool-calling loop —
 // one request, one structured answer, same as the quest-draft path.
 func ExtractActionBatch(ctx context.Context, settings Settings, text string, pc PromptContext) (ActionBatch, error) {
-	if settings.APIKey == "" {
+	if settings.APIKey == "" && !settings.Local {
 		return ActionBatch{}, llmErrf("нужен ключ LLM: задайте провайдера и ключ в «Настройки → Ассистент»")
 	}
 	if settings.BaseURL == "" || settings.Model == "" {
@@ -128,7 +146,9 @@ func ExtractActionBatch(ctx context.Context, settings Settings, text string, pc 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+settings.APIKey)
+	if settings.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+settings.APIKey)
+	}
 	// Cloudflare in front of api.groq.com bans the default Go User-Agent in
 	// some regions, same reason the old Python client set this.
 	req.Header.Set("User-Agent", "quests-bot/1.0")
@@ -144,7 +164,7 @@ func ExtractActionBatch(ctx context.Context, settings Settings, text string, pc 
 	}
 	if resp.StatusCode >= 400 {
 		detail := string(raw)
-		if settings.Untrusted {
+		if settings.Untrusted || settings.Local {
 			detail = "" // a user-chosen endpoint's body is not echoed back
 		} else if len(detail) > 400 {
 			detail = detail[:400]

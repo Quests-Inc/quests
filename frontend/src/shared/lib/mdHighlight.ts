@@ -81,43 +81,56 @@ function nested(cls: string, s: string): string {
   return `<span class="mdh-${cls}">${esc(open)}${inline(s.slice(n, s.length - n))}${esc(close)}</span>`
 }
 
+function renderLine(line: string, fence: string | null): { html: string; fence: string | null } {
+  const f = /^\s*(```+|~~~+)/.exec(line)
+  if (fence) {
+    const closed = Boolean(f && f[1].startsWith(fence[0]) && f[1].length >= fence.length)
+    return { html: wrap('code', line), fence: closed ? null : fence }
+  }
+  if (f) return { html: wrap('code', line), fence: f[1] }
+  let m: RegExpExecArray | null
+  if ((m = /^(#{1,6})(\s.*|)$/.exec(line))) {
+    return { html: `<span class="mdh-heading"><span class="mdh-mark">${esc(m[1])}</span>${inline(m[2])}</span>`, fence }
+  }
+  if ((m = /^(\s*>+\s?)(.*)$/.exec(line))) {
+    return { html: `<span class="mdh-mark">${esc(m[1])}</span><span class="mdh-quote">${inline(m[2])}</span>`, fence }
+  }
+  if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return { html: wrap('mark', line), fence }
+  if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) && line.includes('-') && line.includes('|')) {
+    return { html: wrap('mark', line), fence }
+  }
+  if ((m = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)(.*)$/.exec(line))) {
+    return { html: `<span class="mdh-mark">${esc(m[1])}</span>${inline(m[2])}`, fence }
+  }
+  if (line.includes('|')) return { html: line.split('|').map(inline).join('<span class="mdh-mark">|</span>'), fence }
+  return { html: inline(line), fence }
+}
+
+/** Extra HTML at a caret. It must not take a place in the line: the field and the layer stay aligned. */
+export type HighlightInsert = { at: number; html: string }
+
 /** The whole text → HTML; always ends with a space so a final newline still takes a line in the layer. */
-export function highlightMarkdown(source: string): string {
+export function highlightMarkdown(source: string, insert?: HighlightInsert): string {
   const lines = source.split('\n')
   let fence: string | null = null
+  let pos = 0
+  let placed = false
   const out: string[] = []
   for (const line of lines) {
-    const f = /^\s*(```+|~~~+)/.exec(line)
-    if (fence) {
-      out.push(wrap('code', line))
-      if (f && f[1].startsWith(fence[0]) && f[1].length >= fence.length) fence = null
-      continue
-    }
-    if (f) {
-      fence = f[1]
-      out.push(wrap('code', line))
-      continue
-    }
-    let m: RegExpExecArray | null
-    if ((m = /^(#{1,6})(\s.*|)$/.exec(line))) {
-      out.push(`<span class="mdh-heading"><span class="mdh-mark">${esc(m[1])}</span>${inline(m[2])}</span>`)
-    } else if ((m = /^(\s*>+\s?)(.*)$/.exec(line))) {
-      out.push(`<span class="mdh-mark">${esc(m[1])}</span><span class="mdh-quote">${inline(m[2])}</span>`)
-    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      out.push(wrap('mark', line))
-    } else if (
-      /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) &&
-      line.includes('-') &&
-      line.includes('|')
-    ) {
-      out.push(wrap('mark', line))
-    } else if ((m = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)(.*)$/.exec(line))) {
-      out.push(`<span class="mdh-mark">${esc(m[1])}</span>${inline(m[2])}`)
-    } else if (line.includes('|')) {
-      out.push(line.split('|').map(inline).join('<span class="mdh-mark">|</span>'))
+    const end = pos + line.length
+    const hit = Boolean(insert && !placed && insert.at >= pos && insert.at <= end)
+    if (!hit) {
+      const row = renderLine(line, fence)
+      fence = row.fence
+      out.push(row.html)
     } else {
-      out.push(inline(line))
+      const rel = (insert as HighlightInsert).at - pos
+      const before = fence
+      fence = renderLine(line, fence).fence
+      out.push(renderLine(line.slice(0, rel), before).html + (insert as HighlightInsert).html + esc(line.slice(rel)))
+      placed = true
     }
+    pos = end + 1
   }
   return out.join('\n') + ' '
 }

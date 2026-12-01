@@ -24,6 +24,9 @@
   import ModalShell from '@/shared/ui/ModalShell.svelte'
   import NoteHead from './NoteHead.svelte'
   import NoteLinks from './NoteLinks.svelte'
+  import TextDraftBar from './TextDraftBar.svelte'
+  import { createTextAssist } from '../model/textAssist.svelte.ts'
+  import { applyNoteInsert, insertExisting, noteFiles, noteInsertItems, onPickedNoteFile } from '../model/noteInsertMenu.ts'
 
   type Ref = { kind: string; id: number; title?: string }
   type Crumb = { id: number | null; title: string }
@@ -31,7 +34,6 @@
   let noteValues = $state({} as Record<string, string>)
   let valuesNoteId = $state<number | null>(null)
   let valuesLoading = $state(true)
-  /** Тело открытой заметки: шапка, редактор, предпросмотр, ссылки и вложения. Раскладка страницы остаётся у NotesPage. */
   let {
     ed,
     selectedId,
@@ -174,24 +176,27 @@
     insert: insertAtCaret,
     onChanged,
   })
+  const assist = createTextAssist({
+    getText: () => ed.description || '',
+    setText: (value) => (ed.description = value),
+    getEl: () => editEl,
+    blocked: sampleBlocked,
+    noteId: () => selectedId,
+  })
+  let fileEl = $state<HTMLInputElement | null>(null)
 
   function onInsert(id: string) {
     insertMenu = null
-    const table = /^table-(top|left|both|none)-(\d+)x(\d+)$/.exec(id)
-    const link = /^link-(quest|step|questline|note|attachment|template|script|event)$/.exec(id)
-    if (table) tableScaffold(table[1] as 'top' | 'left' | 'both' | 'none', Number(table[2]), Number(table[3]))
-    else if (id === 'math-inline') void insertAtCaret('$$', 1)
-    else if (id === 'math-block') void insertAtCaret('\n$$\n\n$$\n', 4)
-    else if (link) void insertAtCaret(`@${link[1]}=`)
-    else if (id === 'rec') rec.recording ? rec.finish() : void rec.start()
-  }
-
-  function tableScaffold(side: 'top' | 'left' | 'both' | 'none', cols: number, rows: number) {
-    const mark = side === 'top' ? '' : `<!-- table: ${side} -->\n`
-    const cell = (r: number, c: number) => ((side === 'top' || side === 'both') && r === 0) || ((side === 'left' || side === 'both') && c === 0) ? ' ' : ' '
-    const line = (r: number) => `| ${Array.from({ length: cols }, (_, c) => cell(r, c)).join(' | ')} |`
-    const body = [line(0), `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`, ...Array.from({ length: rows - 1 }, (_, i) => line(i + 1))]
-    insertAtCaret(`\n${mark}${body.join('\n')}\n`)
+    if (applyNoteInsert(id, (text, caret) => void insertAtCaret(text, caret))) return
+    const attached = /^rec-att-(\d+)$/.exec(id)
+    if (id === 'sum' && savedCaret) void assist.run('sum', savedCaret)
+    else if (id === 'facts' && savedCaret) void assist.run('facts', savedCaret)
+    else if (id === 'rec-start') rec.recording ? rec.finish() : void rec.start()
+    else if (id === 'rec-file') fileEl?.click()
+    else if (attached) {
+      const row = noteFiles(attachments, selectedId).find((a) => a.id === Number(attached[1]))
+      if (row) insertExisting(row, (text) => void insertAtCaret(text))
+    }
   }
 
   async function fillFromSample(id: number) {
@@ -415,7 +420,7 @@
       <NoteFind noteId={selectedId} container={viewMode === 'raw' ? null : previewEl} dep={ed.description} onClose={() => (findOpen = false)} />
     {/if}
     <div
-      onbeforeinput={(e) => { if (sampleBlocked()) e.preventDefault() }}
+      onbeforeinput={(e) => { if (sampleBlocked() || assist.hold) e.preventDefault() }}
       class="notes__split"
       use:syncNoteColumns={{ enabled: viewMode === 'combined', source: ed.description }}
       class:notes__split--raw={viewMode === 'raw'}
@@ -437,7 +442,10 @@
           {attachments}
           rows={16}
           placeholder="Markdown. @название — ссылка. Код и конфиг — в блоках ``` … ```"
-          onkeydown={onEditKeydown}
+          ghost={assist.ghost}
+          draft={assist.painting}
+          onkeydown={(e) => { if (!assist.onKey(e)) onEditKeydown(e) }}
+          oninput={() => assist.schedule()}
           oncontextmenu={(e) => {
             if (ed.detail?.is_sample) return
             e.preventDefault()
@@ -445,7 +453,18 @@
             if (ta instanceof HTMLTextAreaElement) savedCaret = { a: ta.selectionStart ?? 0, b: ta.selectionEnd ?? 0 }
             insertMenu = { x: e.clientX, y: e.clientY }
           }}
-        />
+        >
+          {#if assist.hold && !assist.busy}
+            <TextDraftBar
+              ta={editEl}
+              at={assist.anchor}
+              center={viewMode === 'combined'}
+              onApply={assist.apply}
+              onCancel={assist.cancel}
+              onRegen={assist.regen}
+            />
+          {/if}
+        </MentionTextarea>
       {/if}
       {#if viewMode !== 'raw'}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -485,23 +504,18 @@
   open={insertMenu != null}
   x={insertMenu?.x ?? 0}
   y={insertMenu?.y ?? 0}
-  items={[
-    { id: 'table', label: 'Таблица', children: [
-      { id: 'table-top', label: 'Шапка сверху', grid: 10 },
-      { id: 'table-left', label: 'Шапка слева', grid: 10 },
-      { id: 'table-both', label: 'Шапка с обеих сторон', grid: 10 },
-      { id: 'table-none', label: 'Без шапки', grid: 10 },
-    ] },
-    { id: 'math', label: 'Формула', children: [
-      { id: 'math-inline', label: 'В строке' },
-      { id: 'math-block', label: 'Блоком' },
-    ] },
-    { id: 'link', label: 'Ссылка', children: linkKinds.map(([kind, label]) => ({ id: `link-${kind}`, label })) },
-    { id: 'rec', label: rec.recording ? 'Завершить запись' : 'Запись', disabled: rec.recBusy || !selectedId },
-  ]}
+  items={noteInsertItems({
+    selection: !!savedCaret && savedCaret.a !== savedCaret.b,
+    recording: rec.recording,
+    busy: rec.recBusy,
+    ready: !!selectedId,
+    files: noteFiles(attachments, selectedId),
+    linkKinds,
+  })}
   onSelect={onInsert}
   onClose={() => (insertMenu = null)}
 />
+<input bind:this={fileEl} type="file" hidden onchange={(e) => void onPickedNoteFile(e, selectedId, sampleBlocked(), (text) => void insertAtCaret(text), onChanged)} />
 <ContextMenu
   open={audioMenu != null}
   x={audioMenu?.x ?? 0}

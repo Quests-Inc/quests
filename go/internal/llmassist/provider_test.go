@@ -39,6 +39,28 @@ func TestCheckBaseURL(t *testing.T) {
 	}
 }
 
+func TestCheckLocalURL(t *testing.T) {
+	for _, bad := range []string{
+		"https://api.example.com/v1", "http://8.8.8.8:11434/v1", "http://172.32.0.1:11434/v1",
+		"http://169.254.169.254/", "http://100.63.1.1:11434/v1", "http://100.128.0.1:11434/v1", "http://ollama.local:11434/v1",
+		"ftp://127.0.0.1/", "http://user:pw@127.0.0.1:11434/v1",
+	} {
+		if _, err := CheckLocalURL(bad); err == nil {
+			t.Errorf("%q must be refused", bad)
+		}
+	}
+	for _, ok := range []string{
+		"http://127.0.0.1:11434/v1", "http://localhost:11434/v1/", "https://host.docker.internal:11434/v1",
+		"http://192.168.1.152:11434/v1", "http://10.0.0.5:11434/v1", "http://172.16.0.1:11434/v1",
+		"http://100.64.1.1:11434/v1", "http://100.114.205.79:11434/v1", "http://100.127.255.254:11434/v1",
+	} {
+		got, err := CheckLocalURL(ok)
+		if err != nil || got == "" || got[len(got)-1] == '/' {
+			t.Errorf("%q: %q %v", ok, got, err)
+		}
+	}
+}
+
 // A user-chosen endpoint must not reach the machine's own network even when the
 // address check at save time was passed (DNS can change); the operator's may.
 func TestUntrustedClientCannotDialLoopback(t *testing.T) {
