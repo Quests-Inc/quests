@@ -1,4 +1,5 @@
 export * from './model/catalog.svelte.ts'
+export * from './model/loadNotes.svelte.ts'
 export * from './model/form.ts'
 export * from './model/menus.ts'
 export * from './model/noteDrafts.svelte.ts'

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
-  import { questCatalog, groupQuestsByCategory, inScope, listOpenOrAll, questSpec, scopeQuestlineChoices, type CategoryScope } from '@/entities/quest'
-  import { noteCatalog } from '@/entities/note'
+  import { questCatalog, questHold, questWatch, REST_QUEST_SLICES, ensureQuestIds, groupQuestsByCategory, inScope, listOpenOrAll, questSpec, scopeQuestlineChoices, type CategoryScope } from '@/entities/quest'
+  import { noteCatalog, noteHold, watchNoteIds } from '@/entities/note'
+  import { parseRefs } from '@/shared/lib/refs.ts'
   import { QuestDetail } from '@/widgets/quest-detail'
   import { QuestSidebar } from '@/widgets/quest-sidebar'
   import SidebarLayout from '@/shared/ui/SidebarLayout.svelte'
@@ -105,11 +106,15 @@
     return questlines.find((l) => (l.title || '').replace(/\s+/g, '_').toLowerCase() === v.toLowerCase())?.id ?? null
   })
   const scopeQuestlinesFor = (cat: CategoryScope) => scopeQuestlineChoices({ scopeCategoryId: cat, questlines, quests, showAll: showAllQuests })
-  const remoteSearch = createEntitySearch(() => searchQuery.trim() ? {q:parsedQuestSearch.text, types:['quest','step'], allowed:{quest:quests.filter(q => passes(parsedQuestSearch,questQuerySpec,q)).map(q=>q.id),step:quests.filter(q => passes(parsedQuestSearch,questQuerySpec,q)).flatMap(q=>(q.steps ?? []).map(s=>s.id))}} : null, {all:true})
+  const remoteSearch = createEntitySearch(
+    () => (parsedQuestSearch.text ? { q: parsedQuestSearch.text, types: ['quest', 'step'] } : null),
+    { all: true },
+  )
   let matchedQuests = $derived.by(() => {
-    if (remoteSearch.hits == null) return quests.filter(q => passes(parsedQuestSearch,questQuerySpec,q))
-    const ids = new Set(remoteSearch.hits.map(h => h.kind === 'step' ? h.parent_id : h.id))
-    return quests.filter(q => ids.has(q.id))
+    const local = quests.filter((q) => passes(parsedQuestSearch, questQuerySpec, q))
+    if (remoteSearch.hits == null) return local
+    const ids = new Set(remoteSearch.hits.map((h) => (h.kind === 'step' ? h.parent_id : h.kind === 'quest' ? h.id : null)))
+    return local.filter((q) => ids.has(q.id))
   })
   let listedQuests = $derived(listOpenOrAll(matchedQuests, { showAll: showAllQuests, statusTokens: tokenValues(parsedQuestSearch, 'status') }))
   let scopedQuests = $derived(inScope(listedQuests, { categoryId: scopeCategoryId, questlineId: scopeQuestlineId }))
@@ -121,6 +126,54 @@
       { categoryId: scopeCategoryId, questlineId: scopeQuestlineId },
     ),
   )
+  let frozenCount = $derived(
+    questHold.frozenLoaded ? frozenQuests.length : Math.max(frozenQuests.length, questHold.frozenCount),
+  )
+  const STATUS_NAME: Record<string, string> = { done: 'completed', overdue: 'expired' }
+
+  function questText(q: { title?: string; description?: string; steps?: { title?: string; description?: string }[] }, full: boolean) {
+    if (!full) return q.title || ''
+    return [q.title, q.description, ...(q.steps ?? []).flatMap((step) => [step.title, step.description])].filter(Boolean).join('\n')
+  }
+
+  $effect(() => {
+    const tokens = tokenValues(parsedQuestSearch, 'status')
+    const showClosed = showAllQuests || tokens.includes('all')
+    const slices = showClosed ? [...REST_QUEST_SLICES] : []
+    if (!showClosed) {
+      for (const token of tokens) {
+        const status = STATUS_NAME[token] ?? token
+        if (status === 'active' || status === 'expired' || status === 'all') continue
+        slices.push({ key: status, status })
+      }
+    }
+    const scoped = scopeCategoryId != null || scopeQuestlineId != null
+    if ((frozenOpen || scoped) && !slices.some((slice) => slice.key === 'frozen')) {
+      slices.push({ key: 'frozen', status: 'frozen' })
+    }
+    questWatch('journal', slices)
+
+    void noteHold.dirty
+    const current = quests.find((q) => q.id === selected?.id)
+    const blobs = [
+      current ? questText(current, true) : '',
+      ...listedQuests.filter((q) => q.id !== current?.id).map((q) => questText(q, false)),
+      ...(failedOpen ? failedInboxQuests.map((q) => questText(q, false)) : []),
+      ...(frozenOpen ? frozenQuests.map((q) => questText(q, false)) : []),
+    ]
+    watchNoteIds(parseRefs(blobs.join('\n')).flatMap((ref) => (ref.kind === 'note' ? [ref.id] : [])))
+  })
+  $effect(() => {
+    const hits = remoteSearch.hits
+    if (!hits) return
+    const ids = new Set<number>()
+    for (const hit of hits) {
+      const id = hit.kind === 'step' ? hit.parent_id : hit.kind === 'quest' ? hit.id : null
+      if (id) ids.add(id)
+    }
+    const missing = [...ids].filter((id) => !quests.some((q) => q.id === id))
+    if (missing.length) void ensureQuestIds(missing)
+  })
 
   function setShowAll(on: boolean) {
     const rest = tokenValues(parsedQuestSearch, 'status').filter((v) => v !== 'all')
@@ -160,6 +213,7 @@
     {listedQuests}
     {byCategory}
     {frozenQuests}
+    {frozenCount}
     {frozenOpen}
     onToggleFrozen={() => (frozenOpen = !frozenOpen)}
     {failedInboxQuests}

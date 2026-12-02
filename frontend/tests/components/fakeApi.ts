@@ -178,6 +178,24 @@ export function installFakeApi(data = fixtureData(), opts: { authRequired?: bool
       return json({ auth_required: !!opts.authRequired, authenticated: true, username: 'alice', workspace_id: 1 })
     if (p === '/api/health')
       return json({ api: { status: 'ok' }, components: { db: { status: 'ok' }, webdav: { status: 'disabled' } } })
+    if (p === '/api/quests' && url.searchParams.get('count') === '1') {
+      const status = url.searchParams.get('status')
+      const want = status ? new Set(status.split(',')) : null
+      return json({ total: data.quests.filter((q) => !want || want.has(q.status)).length })
+    }
+    if (p === '/api/quests' && url.searchParams.get('ids')) {
+      const ids = new Set(
+        url.searchParams
+          .get('ids')!
+          .split(',')
+          .map((id) => Number(id))
+      )
+      return json(data.quests.filter((q) => ids.has(q.id)))
+    }
+    if (p === '/api/quests' && url.searchParams.get('status')) {
+      const want = new Set(url.searchParams.get('status')!.split(','))
+      return json(data.quests.filter((q) => want.has(q.status)))
+    }
     if (p === '/api/quests') return json(data.quests)
     if (/^\/api\/quests\/\d+$/.test(p)) return json(data.quests[0])
     if (p === '/api/categories') return json(data.categories)
@@ -187,6 +205,12 @@ export function installFakeApi(data = fixtureData(), opts: { authRequired?: bool
       return json({ ...data.notes.find((n) => `/api/notes/${n.id}` === p), refs: [], backlinks: [] })
     if (p === '/api/repositories') return json({ items: [], quota_bytes: 268435456 })
     if (p === '/api/attachments') return json(data.attachments)
+    const ownerAtt = /^\/api\/(quests|questlines|notes)\/(\d+)\/attachments$/.exec(p)
+    if (method === 'GET' && ownerAtt) {
+      const type = ownerAtt[1] === 'quests' ? 'quest' : ownerAtt[1] === 'notes' ? 'note' : 'questline'
+      const bucket = (data.attachments as Record<string, Record<string, unknown[]>>)[type] || {}
+      return json(bucket[ownerAtt[2]] || [])
+    }
     if (p === '/api/templates' || p.startsWith('/api/trash/')) return json([])
     if (p === '/api/calendar/events') return json([])
     if (p === '/api/runners' || p === '/api/runner-jobs') return json([])

@@ -29,28 +29,51 @@ func (h *Handler) listCategories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rows)
 }
 
+// parseIDList reads "1,2,3". Empty input is not an error and not a filter.
+func parseIDList(raw string) ([]int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var out []int64
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || n <= 0 {
+			return nil, errors.New("invalid id")
+		}
+		out = append(out, n)
+	}
+	if len(out) > 200 {
+		return nil, errors.New("too many ids")
+	}
+	return out, nil
+}
+
 func (h *Handler) listQuests(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	summary := qs.Get("summary") == "1" || strings.EqualFold(qs.Get("summary"), "true")
 	var f journal.ListFilter
-	var statuses []journal.QuestStatus
 	if st := qs.Get("status"); st != "" {
-		if summary {
-			// The compact list takes several statuses ("active,expired").
-			parsed, err := journal.ParseStatuses(st)
-			if err != nil {
-				writeErr(w, http.StatusUnprocessableEntity, err.Error())
-				return
-			}
-			statuses = parsed
-		} else {
-			s := journal.QuestStatus(st)
-			if !s.Valid() {
-				writeErr(w, http.StatusUnprocessableEntity, journal.InvalidStatusMsg(st))
-				return
-			}
-			f.Status = &s
+		// One status or several ("active,expired"). The filter is applied in SQL,
+		// before steps are loaded, for both the full list and the summary.
+		parsed, err := journal.ParseStatuses(st)
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			return
 		}
+		f.Statuses = parsed
+	}
+	if raw := qs.Get("ids"); raw != "" {
+		ids, err := parseIDList(raw)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		f.IDs = ids
 	}
 	if p := qs.Get("pinned"); p != "" {
 		v := p == "1" || strings.EqualFold(p, "true")
@@ -61,6 +84,21 @@ func (h *Handler) listQuests(w http.ResponseWriter, r *http.Request) {
 			f.QuestlineID = &n
 		}
 	}
+	if qs.Get("failure_inbox") == "1" || strings.EqualFold(qs.Get("failure_inbox"), "true") {
+		v := true
+		f.FailureInbox = &v
+	}
+	if qs.Get("count") == "1" || strings.EqualFold(qs.Get("count"), "true") {
+		n, err := h.Store.CountQuests(r.Context(), f)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			Total int `json:"total"`
+		}{n})
+		return
+	}
 	quests, err := h.Store.ListQuests(r.Context(), f)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -69,7 +107,7 @@ func (h *Handler) listQuests(w http.ResponseWriter, r *http.Request) {
 	if summary {
 		limit, _ := strconv.Atoi(qs.Get("limit"))
 		page, err := journal.SummarizeQuests(quests, journal.SummaryQuery{
-			Statuses: statuses, Limit: limit, Cursor: qs.Get("cursor"),
+			Statuses: f.Statuses, Limit: limit, Cursor: qs.Get("cursor"),
 		})
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())

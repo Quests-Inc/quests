@@ -72,6 +72,7 @@ type NoteFilter struct {
 	ParentID    *int64
 	ParentUnset bool
 	Pinned      *bool
+	IDs         []int64
 }
 
 const noteCols = `id, title, description, pinned, is_readme, is_private, is_category, is_sample, sort_order, parent_id, color, icon, custom_icon, created_at, updated_at`
@@ -96,6 +97,12 @@ func (s *Store) ListNotes(ctx context.Context, f NoteFilter) ([]Note, error) {
 		}
 		q += ` AND pinned = ?`
 		args = append(args, v)
+	}
+	if len(f.IDs) > 0 {
+		q += ` AND id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.IDs)), ",") + `)`
+		for _, id := range f.IDs {
+			args = append(args, id)
+		}
 	}
 	q += ` ORDER BY pinned DESC, sort_order, id`
 	rows, err := s.DB.QueryContext(ctx, q, args...)

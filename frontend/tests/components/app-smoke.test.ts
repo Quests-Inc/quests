@@ -46,8 +46,11 @@ const settle = async (ms = 60) => {
 
 test('журнал: грузит данные и показывает квест в боковой панели', async () => {
   await settle(200)
-  expect(fake.log).toContain('GET /api/quests')
-  expect(fake.log.some((l) => l.startsWith('GET /api/notes'))).toBe(true)
+  expect(fake.log).toContain('GET /api/quests?status=active%2Cexpired')
+  expect(fake.log).toContain('GET /api/quests?status=failed&failure_inbox=1')
+  expect(fake.log).toContain('GET /api/quests?count=1&status=frozen')
+  expect(fake.log.some((l) => l.startsWith('GET /api/notes'))).toBe(false)
+  expect(fake.log.some((l) => l === 'GET /api/attachments')).toBe(false)
   expect(document.body.textContent).toContain('Первый квест')
 })
 

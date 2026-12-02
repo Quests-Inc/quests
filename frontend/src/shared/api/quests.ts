@@ -3,12 +3,24 @@ import { toast } from '@/shared/lib/toasts.svelte.ts'
 import { onUnauthorized, UnauthorizedError, BASE, request, quietQs } from './http.ts'
 import type { Category, QuestRead, QuestlineRead, Tag } from './journal.gen'
 
-export function listQuests(params: { status?: string; pinned?: boolean | null } = {}) {
+export function listQuests(
+  params: { status?: string; pinned?: boolean | null; ids?: number[]; failureInbox?: boolean } = {}
+) {
   const q = new URLSearchParams()
   if (params.status) q.set('status', params.status)
   if (params.pinned != null) q.set('pinned', String(params.pinned))
+  if (params.failureInbox) q.set('failure_inbox', '1')
+  if (params.ids?.length) q.set('ids', params.ids.join(','))
   const qs = q.toString()
   return request<QuestRead[]>(`/api/quests${qs ? `?${qs}` : ''}`)
+}
+
+/** How many quests match, without bodies or steps. */
+export function countQuests(status?: string) {
+  const q = new URLSearchParams()
+  q.set('count', '1')
+  if (status) q.set('status', status)
+  return request<{ total: number }>(`/api/quests?${q}`)
 }
 
 /** Manual web edits are quiet by default (no overlay toasts). */

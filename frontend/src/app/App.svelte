@@ -32,7 +32,7 @@
   import { SLIDE_EASE, SLIDE_MS, slideTab } from '@/app/model/slideTab.ts'
   import { tabSwipe } from '@/shared/lib/tabSwipe.ts'
   import {
-    listAllAttachments, listCategories, listNotes, listQuestlines, listQuests,
+    listCategories, listQuestlines,
     listEvents,
     fetchHealth,
     fetchAuthState,
@@ -41,9 +41,10 @@
   } from '@/shared/api/client.ts'
   import { subscribeQuestEvents } from '@/shared/lib/live.ts'
   import { ANY_HOST, touchValues } from '@/shared/lib/valueLive.svelte.ts'
-  import { attachmentCatalog, clearAttachmentIndex, flattenAttachmentIndex, invalidateAttachmentLiveFlags, seedAttachmentIndex, setAttachmentIndex } from '@/entities/attachment'
-  import { clearNotes, noteCatalog, setNotes } from '@/entities/note'
-  import { clearQuests, questCatalog, setQuests } from '@/entities/quest'
+  import { attachmentCatalog, attachmentHold, ensureAllAttachments, flattenAttachmentIndex, invalidateAttachmentLiveFlags, reloadAttachments, resetAttachmentCache } from '@/entities/attachment'
+  import { invalidateNotes, noteCatalog, noteHold, reloadNotes, resetNoteCache } from '@/entities/note'
+  import { NOTE_VIEWS, watchOpenContent } from '@/app/model/contentWatch.svelte.ts'
+  import { questCatalog, refreshQuests, resetQuestCache } from '@/entities/quest'
   import { applyTheme, loadSavedTheme } from '@/shared/lib/theme.ts'
   import { installHotkeys, registerHotkeys } from '@/shared/lib/hotkeys.ts'
   import { foldRow, moveRow } from '@/shared/lib/listNav.ts'
@@ -138,60 +139,43 @@
   let allAttachments = $derived(flattenAttachmentIndex(attachmentIndex))
   let refLabels = $derived(buildRefLabels({ notes, quests, questlines, templates: templateStore.list, attachments: allAttachments, events: calendarEvents }))
   bindRefRegistries(() => ({ notes, quests, questlines, events: calendarEvents, labels: refLabels }))
+  const rememberNotes = () => { if (noteHold.complete) nav.setKnownNotes(noteCatalog.list.map((n) => n.id)) }
   async function load({ silent = false } = {}) {
     if (!silent) loading = true
     if (!silent) error = ''
     try {
-      const [next, cats, lines, nextNotes, attIndex, nextEvents] = await Promise.all([
-        listQuests({}),
+      const prefer = nav.pendingSelectId ?? nav.selectedId ?? questIdFromUrl()
+      const [, cats, lines, nextEvents] = await Promise.all([
+        refreshQuests(prefer),
         listCategories(),
         listQuestlines(),
-        listNotes({catalog:true}).then((rows) => ({ ok: true as const, rows })).catch(() => ({ ok: false as const, rows: [] as any[] })),
-        listAllAttachments().catch((): any => null),
         listEvents().catch((): any[] => []),
-        listRepositories().catch(():null=>null),
+        listRepositories().catch((): null => null),
+        NOTE_VIEWS.has(nav.view) ? reloadNotes().then(rememberNotes) : Promise.resolve(),
+        nav.view === 'attachments' ? ensureAllAttachments() : Promise.resolve(),
       ])
-      setQuests(next)
-      const noteRows = Array.isArray(nextNotes?.rows) ? nextNotes.rows : []
-      setNotes(noteRows)
-      if (nextNotes?.ok) nav.setKnownNotes(noteRows.map((n) => n.id))
-      setAttachmentIndex(attIndex && typeof attIndex === 'object' ? attIndex : null)
+      const next = questCatalog.list
       categories = Array.isArray(cats) ? cats : []
       questlines = Array.isArray(lines) ? lines : []
       calendarEvents = Array.isArray(nextEvents) ? nextEvents : []
-      if (attIndex) {
-        seedAttachmentIndex(attIndex, {
-          questIds: next.map((q) => q.id),
-          questlineIds: questlines.map((l) => l.id),
-          noteIds: notes.map((n) => n.id),
-        })
-      }
-      const prefer = nav.pendingSelectId ?? nav.selectedId ?? questIdFromUrl()
       if (prefer != null && next.some((q) => q.id === prefer)) {
         nav.selectedId = prefer
         nav.pendingSelectId = null
-      } else if (nav.selectedId != null && !next.some((q) => q.id === nav.selectedId)) {
-        nav.selectedId = null
+      } else if (prefer != null) {
+        nav.pendingSelectId = null
+        if (nav.selectedId === prefer) nav.selectedId = null
       }
       const preferNote = nav.selectedNoteId ?? noteIdFromUrl()
-      if (preferNote != null && notes.some((n) => n.id === preferNote)) {
-        nav.selectedNoteId = preferNote
-      } else if (nav.selectedNoteId != null && !notes.some((n) => n.id === nav.selectedNoteId)) {
+      if (preferNote != null) nav.selectedNoteId = preferNote
+      if (noteHold.complete && nav.selectedNoteId != null && !notes.some((n) => n.id === nav.selectedNoteId)) {
         nav.selectedNoteId = null
-      }
-      const flatAtt = flattenAttachmentIndex(attachmentIndex)
-      const preferAtt = nav.selectedAttachmentId ?? attachmentIdFromUrl()
-      if (preferAtt != null && flatAtt.some((a) => a.id === preferAtt)) {
-        nav.selectedAttachmentId = preferAtt
-      } else if (nav.selectedAttachmentId != null && !flatAtt.some((a) => a.id === nav.selectedAttachmentId)) {
-        nav.selectedAttachmentId = null
       }
     } catch (e) {
       if (!silent) {
         error = e.message || String(e)
-        clearQuests()
-        clearNotes()
-        clearAttachmentIndex()
+        resetQuestCache()
+        resetNoteCache()
+        resetAttachmentCache()
         resetRepositorySession()
         nav.selectedId = null
       }
@@ -199,6 +183,16 @@
       if (!silent) loading = false
     }
   }
+  $effect(() => watchOpenContent(nav.view, rememberNotes))
+  $effect(() => {
+    if (!attachmentHold.ready) return
+    const flat = flattenAttachmentIndex(attachmentCatalog.index)
+    const prefer = nav.selectedAttachmentId ?? attachmentIdFromUrl()
+    if (prefer != null && flat.some((a) => a.id === prefer)) nav.selectedAttachmentId = prefer
+    else if (nav.selectedAttachmentId != null && !flat.some((a) => a.id === nav.selectedAttachmentId)) {
+      nav.selectedAttachmentId = null
+    }
+  })
   function openTemplates() {
     nav.setView('templates')
   }
@@ -304,7 +298,11 @@
           if (msg.quest_id != null && msg.source && msg.source !== 'web') {
             desk.noteRemote(msg.quest_id)
           }
-          load({ silent: true })
+          void load({ silent: true })
+          if (NOTE_VIEWS.has(nav.view)) void reloadNotes().then(rememberNotes)
+          else invalidateNotes()
+          if (nav.view === 'attachments') void reloadAttachments()
+          else invalidateAttachmentLiveFlags()
           if (nav.view === 'history') historyNonce += 1; else if (nav.view === 'graph') graphNonce += 1
         }
       },
@@ -313,6 +311,8 @@
         // The socket missed events while it was down or the tab was hidden.
         onResync: () => {
           void load({ silent: true }); void refreshTemplates(); void refreshHealth()
+          if (!NOTE_VIEWS.has(nav.view)) invalidateNotes()
+          if (nav.view !== 'attachments') invalidateAttachmentLiveFlags()
           touchValues(ANY_HOST)
           if (nav.view === 'history') historyNonce += 1; else if (nav.view === 'graph') graphNonce += 1
           window.dispatchEvent(new CustomEvent('quests:layouts-resync'))
@@ -339,9 +339,9 @@
     }
     if (stopApp) stopApp()
     stopApp = null
-    clearQuests()
-    clearNotes()
-    clearAttachmentIndex()
+    resetQuestCache()
+    resetNoteCache()
+    resetAttachmentCache()
     resetRepositorySession()
     nav.selectedId = null
     nav.selectedNoteId = null

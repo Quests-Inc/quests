@@ -1,7 +1,7 @@
 // Снимок GET /api/attachments для списка на вкладке. Живые флаги WebDAV лежат отдельно, в кэше владельца.
 import type { AttachmentView } from '@/shared/api/knowledge_http.gen'
 
-import { flattenAttachmentIndex } from './attachmentCache.ts'
+import { flattenAttachmentIndex, onAttachmentList } from './attachmentCache.ts'
 
 export type AttachmentIndex = Record<string, Record<string, AttachmentView[]>>
 
@@ -53,3 +53,16 @@ export function rememberTranscript(id: number, text: string) {
 export function clearAttachmentIndex() {
   attachmentCatalog.index = null
 }
+
+// Файлы открытого квеста (заметки, квестлайна) попадают в подписи ссылок, не дожидаясь вкладки «Вложения».
+onAttachmentList((type, id, rows) => {
+  const index = attachmentCatalog.index ?? {}
+  const bucket = { ...(index[type] || {}) }
+  bucket[String(id)] = rows
+  attachmentCatalog.index = { ...index, [type]: bucket }
+  for (const row of rows || []) {
+    const rid = Number(row.id)
+    if (!Number.isFinite(rid)) continue
+    if (row.transcript) attachmentTranscripts[rid] = row.transcript
+  }
+})

@@ -54,6 +54,14 @@ func (h *Handler) listNotes(w http.ResponseWriter, r *http.Request) {
 		v := p == "1" || strings.EqualFold(p, "true")
 		f.Pinned = &v
 	}
+	if raw := r.URL.Query().Get("ids"); raw != "" {
+		ids, err := parseNoteIDs(raw)
+		if err != nil || len(ids) > 200 {
+			writeErr(w, 400, "invalid id")
+			return
+		}
+		f.IDs = ids
+	}
 	rows, err := h.Store.ListNotes(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())

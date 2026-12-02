@@ -47,14 +47,8 @@ func (s *Store) QuestlineExists(ctx context.Context, id int64) (bool, error) {
 	return err == nil, err
 }
 
-type ListFilter struct {
-	Status      *QuestStatus
-	Pinned      *bool
-	QuestlineID *int64
-	NewestFirst bool
-}
-
 func (s *Store) ListQuests(ctx context.Context, f ListFilter) ([]Quest, error) {
+	where, args := f.where()
 	q := `
 		SELECT q.id, q.title, q.description, q.status, q.significance, q.pinned, q.sort_order,
 			q.deadline_at, q.duration_seconds, q.expire_on_deadline, q.category_id, q.questline_id,
@@ -67,25 +61,7 @@ func (s *Store) ListQuests(ctx context.Context, f ListFilter) ([]Quest, error) {
 		LEFT JOIN questcategory c ON c.id = q.category_id
 		LEFT JOIN questline l ON l.id = q.questline_id
 		LEFT JOIN quest_failure_inbox fi ON fi.quest_id = q.id
-		LEFT JOIN event oc ON oc.id = q.event_id
-		WHERE 1=1`
-	args := []any{}
-	if f.Status != nil {
-		q += ` AND q.status = ?`
-		args = append(args, string(*f.Status))
-	}
-	if f.Pinned != nil {
-		// "not pinned" includes quests hidden from the HUD (pinned = -1).
-		if *f.Pinned {
-			q += ` AND q.pinned = 1`
-		} else {
-			q += ` AND q.pinned <= 0`
-		}
-	}
-	if f.QuestlineID != nil {
-		q += ` AND q.questline_id = ?`
-		args = append(args, *f.QuestlineID)
-	}
+		LEFT JOIN event oc ON oc.id = q.event_id` + where
 	if f.NewestFirst {
 		q += ` ORDER BY q.id DESC`
 	} else {

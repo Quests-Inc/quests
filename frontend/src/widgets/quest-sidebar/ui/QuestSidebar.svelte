@@ -29,6 +29,7 @@
     listedQuests,
     byCategory,
     frozenQuests,
+    frozenCount = 0,
     frozenOpen,
     failedInboxQuests = [],
     failedOpen = true,
@@ -70,6 +71,7 @@
     listedQuests: any[],
     byCategory: any[],
     frozenQuests: any[],
+    frozenCount?: number,
     frozenOpen: boolean,
     failedInboxQuests?: any[],
     failedOpen?: boolean,
@@ -292,7 +294,7 @@
         {/if}
       </div>
     {/if}
-    {#if frozenQuests.length > 0}
+    {#if frozenCount > 0 || frozenQuests.length > 0}
       <div class="sidebar__frozen">
         <button
           type="button"
@@ -302,7 +304,7 @@
           onclick={onToggleFrozen}
         >
           <span class="sidebar__frozen-label">Заморожено</span>
-          <span class="sidebar__frozen-hint">{frozenQuests.length}</span>
+          <span class="sidebar__frozen-hint">{frozenCount || frozenQuests.length}</span>
           <span class="sidebar__frozen-chevron" aria-hidden="true">
             <Icon name={frozenOpen ? 'chevron-down' : 'chevron-right'} size={12} />
           </span>

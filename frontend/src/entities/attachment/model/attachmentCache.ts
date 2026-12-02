@@ -1,7 +1,7 @@
 /** Session cache of attachment *metadata* (not file bytes).
  *
- * Journal load seeds every owner from GET /api/attachments (SQLite only).
- * Opening a quest then paints instantly; WebDAV Stat runs once per owner
+ * The open quest (and a note, and a questline) loads its own files.
+ * The attachments tab fills the rest. WebDAV Stat runs once per owner
  * in the background so `available` / `source_updated` can fill in later.
  */
 
@@ -15,6 +15,7 @@ function asIdList(rows: any) {
 
 const cache = new Map<string, { items: any[]; probed: boolean }>()
 const liveListeners = new Set<() => void>()
+const listListeners = new Set<(ownerType: string, ownerId: string | number, items: any[]) => void>()
 
 function notifyLive() {
   for (const fn of liveListeners) fn()
@@ -26,7 +27,20 @@ export function peekAttachmentList(ownerType: string, ownerId: string | number) 
 }
 
 export function setAttachmentList(ownerType: string, ownerId: string | number, items: any[], { probed = false } = {}) {
-  cache.set(key(ownerType, ownerId), { items: items || [], probed })
+  const next = items || []
+  cache.set(key(ownerType, ownerId), { items: next, probed })
+  for (const fn of listListeners) fn(ownerType, ownerId, next)
+}
+
+/** A owner's list changed. Used to keep link labels in step with the open card. */
+export function onAttachmentList(fn: (ownerType: string, ownerId: string | number, items: any[]) => void) {
+  listListeners.add(fn)
+  return () => listListeners.delete(fn)
+}
+
+export function clearAttachmentLists() {
+  cache.clear()
+  notifyLive()
 }
 
 function rowsFor(bucket: { [x: string]: any }, id: string | number) {

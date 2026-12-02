@@ -11,8 +11,12 @@ export function runNoteCheck(id: number) {
   return request(`/api/notes/${id}/check/run`, { method: 'POST' })
 }
 
-export function listNotes(options: { catalog?: boolean } = {}) {
-  return request<NoteListItem[]>(options.catalog ? '/api/notes?catalog=1' : '/api/notes')
+export function listNotes(options: { catalog?: boolean; ids?: number[] } = {}) {
+  const q = new URLSearchParams()
+  if (options.catalog) q.set('catalog', '1')
+  if (options.ids?.length) q.set('ids', options.ids.join(','))
+  const qs = q.toString()
+  return request<NoteListItem[]>(`/api/notes${qs ? `?${qs}` : ''}`)
 }
 
 export function getNote(id: number) {
