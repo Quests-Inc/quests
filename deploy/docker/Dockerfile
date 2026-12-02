@@ -87,6 +87,7 @@ RUN apt-get update \
 COPY --from=go-build /out/quests-server /usr/local/bin/quests-server
 COPY --from=go-build /out/quests /usr/local/bin/quests
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
+COPY models /app/models
 # `quests` (the Go CLI) is on PATH for the operator's hook scripts.
 WORKDIR /app
 ENV QUESTS_HOST=0.0.0.0 \

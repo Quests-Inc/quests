@@ -18,6 +18,9 @@ venv
 frontend/node_modules
 frontend/dist
 
+# Model weights are mounted, not baked into the image.
+models/*/*/
+
 # Runtime / secrets
 data
 .env

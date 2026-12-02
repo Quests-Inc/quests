@@ -1,12 +1,13 @@
 """RUPunct_big as a one-line JSON worker. Answers which words want a comma after them."""
 
 import json
+import os
 import sys
 
 import torch
 from transformers import AutoModelForTokenClassification, AutoTokenizer
 
-NAME = "RUPunct/RUPunct_big"
+NAME = os.environ.get("QUESTS_RUPUNCT_DIR") or "RUPunct/RUPunct_big"
 tok = AutoTokenizer.from_pretrained(NAME, strip_accents=False, add_prefix_space=True)
 model = AutoModelForTokenClassification.from_pretrained(NAME)
 model.eval()

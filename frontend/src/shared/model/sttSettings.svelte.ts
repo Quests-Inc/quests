@@ -35,10 +35,22 @@ let current = $state<SttSettings>({
 let ready = false
 let keyDirty = false
 let saveTimer = 0
+let savedUrl = ''
+let saveError = $state('')
+
+function addressOk(raw: string) {
+  if (!raw) return true
+  try {
+    const u = new URL(raw)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '' && u.username === ''
+  } catch {
+    return false
+  }
+}
 
 async function push() {
   const body: { base_url: string; model: string; language: string; api_key?: string } = {
-    base_url: current.baseUrl,
+    base_url: savedUrl,
     model: current.model || 'whisper-1',
     language: current.language === 'auto' ? '' : current.language,
   }
@@ -50,6 +62,7 @@ async function push() {
     keyDirty = false
     current.apiKey = ''
   }
+  saveError = ''
   try {
     localStorage.removeItem(legacyKey)
   } catch {
@@ -61,8 +74,8 @@ function schedule() {
   if (!ready) return
   window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
-    void push().catch(() => {
-      /* The next edit tries again; a failed save leaves the fields as typed. */
+    void push().catch((e) => {
+      saveError = e instanceof Error ? e.message : String(e)
     })
   }, 400)
 }
@@ -76,6 +89,7 @@ async function pull() {
       current.language = data.language || 'auto'
       current.hasKey = !!data.has_key
       current.enabled = !!data.enabled
+      savedUrl = current.baseUrl
     }
   } catch {
     /* Offline: recording still saves, transcription stays off. */
@@ -88,6 +102,7 @@ async function pull() {
       current.apiKey = old.apiKey
       current.enabled = true
       keyDirty = old.apiKey !== ''
+      savedUrl = current.baseUrl
       ready = true
       try {
         await push()
@@ -109,7 +124,22 @@ export const sttSettings = {
   set baseUrl(value: string) {
     current.baseUrl = value
     current.enabled = value.trim() !== ''
+  },
+  /** The address is stored when the field is left, not on every keystroke. */
+  commitAddress() {
+    if (!ready) return
+    const url = current.baseUrl.trim().replace(/\/+$/, '')
+    if (!addressOk(url)) {
+      saveError = 'адрес распознавания: нужен http(s) без логина в ссылке'
+      return
+    }
+    current.baseUrl = url
+    savedUrl = url
+    saveError = ''
     schedule()
+  },
+  get saveError() {
+    return saveError
   },
   get model() {
     return current.model

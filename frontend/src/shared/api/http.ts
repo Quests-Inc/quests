@@ -17,7 +17,7 @@ export class UnauthorizedError extends Error {
   }
 }
 
-export async function request<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T = any>(path: string, options: RequestInit = {}, silent = false): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     credentials: 'same-origin',
     ...options,
@@ -40,7 +40,7 @@ export async function request<T = any>(path: string, options: RequestInit = {}):
       data = JSON.parse(text)
     } catch {
       const msg = res.ok ? `Ответ не JSON: ${text.slice(0, 120)}` : `HTTP ${res.status}: ${text.slice(0, 200)}`
-      toast(msg, { kind: 'error' })
+      if (!silent) toast(msg, { kind: 'error' })
       throw new Error(msg)
     }
   }
@@ -52,7 +52,7 @@ export async function request<T = any>(path: string, options: RequestInit = {}):
     // itself (some spots do, some — like a modal confirm dialog closing
     // over its own error — quietly don't). A toast means a failure is
     // never *silent*, even where nothing else shows this specific message.
-    toast(msg, { kind: 'error' })
+    if (!silent) toast(msg, { kind: 'error' })
     const err = new Error(msg) as Error & { status?: number }
     err.status = res.status
     throw err

@@ -1,5 +1,6 @@
 <script lang="ts">
   import SettingsBlock from './SettingsBlock.svelte'
+  import Icon from '@/shared/ui/Icon.svelte'
   import Toggle from '@/shared/ui/Toggle.svelte'
   import { setTextSuggestOn, setTextSuggestWords, textSuggestOn, textSuggestWords } from '@/shared/model/textSuggest.svelte.ts'
   import {
@@ -175,53 +176,64 @@
       {#if note}<p class={note.kind === 'ok' ? 'ok' : 'err'}>{note.text}</p>{/if}
       {#if info.local_allowed}
         <p class="muted">Локальный адрес — этот компьютер, IP локальной сети или Tailscale. Имя хоста не принимается.</p>
-      {:else}
-        <p class="muted">Локальная модель включается на сервере: QUESTS_LLM_LOCAL=1.</p>
       {/if}
     {/if}
   </SettingsBlock>
 
   {#if info.storage}
-    <SettingsBlock title="Кто что делает" hint="Пустая роль ничего не вызывает. Текст не переключается на модель команд.">
+    <SettingsBlock title="Кто что делает" hint="Пустая роль ничего не вызывает.">
       {#each info.roles as role (role.id)}
-        <label class="field">
-          <span>{role.label}</span>
-          <select
-            value={role.agent_id ?? ''}
-            disabled={busy}
-            onchange={(e) => assign(role.id, e.currentTarget.value)}
-          >
-            <option value="">Не назначен</option>
-            {#each info.agents as a (a.id)}
-              <option value={a.id}>{a.name}</option>
-            {/each}
-          </select>
-          <span class="muted">{role.hint}</span>
-        </label>
+        <div class="role">
+          <label class="field">
+            <span>{role.label}</span>
+            <select
+              value={role.agent_id ?? ''}
+              disabled={busy}
+              onchange={(e) => assign(role.id, e.currentTarget.value)}
+            >
+              <option value="">Не назначен</option>
+              {#each info.agents as a (a.id)}
+                <option value={a.id}>{a.name}</option>
+              {/each}
+            </select>
+            <span class="muted">{role.hint}</span>
+          </label>
+          <details class="role-settings">
+            <summary>
+              <span>Настройки</span>
+              <span class="role-settings__chev" aria-hidden="true"><Icon name="chevron-right" size={12} /></span>
+            </summary>
+            {#if role.id === 'text'}
+              <Toggle
+                label="Подсказывать продолжение фразы"
+                align="end"
+                bind:checked={() => textSuggestOn(), (v) => setTextSuggestOn(v)}
+              />
+              <label class="field words">
+                <span>Слов в подсказке</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="8"
+                  step="1"
+                  value={textSuggestWords()}
+                  onchange={(e) => setTextSuggestWords(Number(e.currentTarget.value))}
+                />
+              </label>
+            {:else}
+              <p class="muted">Пока пусто.</p>
+            {/if}
+          </details>
+        </div>
       {/each}
-      <Toggle
-        label="Подсказывать продолжение фразы"
-        align="end"
-        bind:checked={() => textSuggestOn(), (v) => setTextSuggestOn(v)}
-      />
-      <label class="field words">
-        <span>Слов в подсказке</span>
-        <input
-          type="number"
-          min="1"
-          max="8"
-          step="1"
-          value={textSuggestWords()}
-          onchange={(e) => setTextSuggestWords(Number(e.currentTarget.value))}
-        />
-      </label>
     </SettingsBlock>
   {/if}
 
   <SettingsBlock title="Что уходит провайдеру">
     <p class="muted">
       Текст запроса и названия разделов (подсказка для модели). Ключ хранится в зашифрованном виде и не
-      показывается обратно; до {info.text_limit} символов за запрос, не больше 20 запросов за 10 минут.
+      показывается обратно. Свои пределы Квестов, не провайдера: до {info.text_limit} символов за запрос
+      и не больше 20 запросов за 10 минут.
     </p>
   </SettingsBlock>
 {/if}
@@ -239,6 +251,48 @@
   .words input {
     width: 4.5rem;
   }
+  .role {
+    display: grid;
+    gap: 0.45rem;
+  }
+  .role-settings {
+    border: 1px solid var(--color-border, #333);
+    border-radius: 0.6rem;
+    background: color-mix(in srgb, var(--color-bg, #121212) 72%, transparent);
+    padding: 0.4rem 0.7rem 0.55rem;
+  }
+  .role-settings > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.78rem;
+    color: var(--color-fg-muted, #9a9a9a);
+  }
+  .role-settings > summary::-webkit-details-marker {
+    display: none;
+  }
+  .role-settings__chev {
+    display: inline-flex;
+    margin-left: auto;
+    color: var(--color-fg-subtle, #6e6e6e);
+    transition: transform 0.15s ease;
+  }
+  .role-settings[open] > summary .role-settings__chev {
+    transform: rotate(90deg);
+  }
+  .role-settings[open] > summary {
+    margin-bottom: 0.45rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .role-settings__chev {
+      transition: none;
+    }
+  }
+  .role-settings .muted {
+    margin: 0;
+  }
   .form, .agents {
     display: grid;
     gap: 0.5rem;
@@ -250,8 +304,7 @@
   }
   .agents li {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 0.5rem 0.75rem;
   }
   .agent-name {
@@ -261,6 +314,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+  }
+  .row-actions {
+    margin-left: auto;
+    flex: 0 0 auto;
   }
   .muted {
     margin: 0;

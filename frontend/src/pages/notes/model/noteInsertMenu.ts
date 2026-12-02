@@ -26,6 +26,17 @@ export function noteInsertItems(opts: {
       ? [
           { id: 'sum', label: 'Суммаризировать' },
           { id: 'facts', label: 'Извлечь факты' },
+          {
+            id: 'mark',
+            label: 'Разметка',
+            children: [
+              { id: 'marks', label: 'Метки строк' },
+              { id: 'keys', label: 'Ключевые слова' },
+              { id: 'code', label: 'Код в тексте' },
+              { id: 'mark-sep', sep: true },
+              { id: 'all', label: 'Всё' },
+            ],
+          },
           { id: 'text-sep', sep: true },
         ]
       : []),

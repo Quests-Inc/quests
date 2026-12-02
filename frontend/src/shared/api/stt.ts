@@ -7,7 +7,7 @@ export function getStt() {
 }
 
 export function saveStt(body: { base_url: string; model: string; language: string; api_key?: string }) {
-  return request<SttConfig>('/api/stt', { method: 'PUT', body: JSON.stringify(body) })
+  return request<SttConfig>('/api/stt', { method: 'PUT', body: JSON.stringify(body) }, true)
 }
 
 /** The server pings the recognizer with the stored key: "Проверить" answers with facts. */

@@ -191,6 +191,10 @@
     const attached = /^rec-att-(\d+)$/.exec(id)
     if (id === 'sum' && savedCaret) void assist.run('sum', savedCaret)
     else if (id === 'facts' && savedCaret) void assist.run('facts', savedCaret)
+    else if (id === 'marks' && savedCaret) void assist.run('marks', savedCaret)
+    else if (id === 'keys' && savedCaret) void assist.run('keys', savedCaret)
+    else if (id === 'code' && savedCaret) void assist.run('code', savedCaret)
+    else if (id === 'all' && savedCaret) void assist.run('all', savedCaret)
     else if (id === 'rec-start') rec.recording ? rec.finish() : void rec.start()
     else if (id === 'rec-file') fileEl?.click()
     else if (attached) {

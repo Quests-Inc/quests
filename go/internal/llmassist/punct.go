@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/quests-inc/quests/go/internal/modelbox"
 )
 
 // WithCommas asks RUPunct which words want a comma after them.
@@ -114,10 +116,11 @@ func endsWithMark(s string) bool {
 }
 
 var (
-	punctMu   sync.Mutex
-	punctIn   io.WriteCloser
-	punctScan *bufio.Scanner
-	punctOff  bool
+	punctMu      sync.Mutex
+	punctIn      io.WriteCloser
+	punctScan    *bufio.Scanner
+	punctOff     bool
+	punctDirUsed string
 )
 
 func punctCommas(words []string) []bool {
@@ -148,8 +151,15 @@ func punctCommas(words []string) []bool {
 }
 
 func punctReady() bool {
-	if punctIn != nil {
+	dir, pinned := punctLocal()
+	if punctIn != nil && dir == punctDirUsed {
 		return true
+	}
+	if punctIn != nil {
+		punctClose()
+	}
+	if pinned && dir == "" {
+		return false
 	}
 	py := punctPython()
 	script := punctScript()
@@ -159,6 +169,9 @@ func punctReady() bool {
 	}
 	cmd := exec.Command(py, script)
 	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
+	if dir != "" {
+		cmd.Env = append(cmd.Env, "QUESTS_RUPUNCT_DIR="+dir)
+	}
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	stdin, err := cmd.StdinPipe()
@@ -200,15 +213,27 @@ func punctReady() bool {
 	}
 	punctIn = stdin
 	punctScan = scan
+	punctDirUsed = dir
 	return true
 }
 
-func punctStop() {
+func punctLocal() (string, bool) {
+	if p := strings.TrimSpace(os.Getenv("QUESTS_RUPUNCT_DIR")); p != "" {
+		return p, true
+	}
+	return modelbox.Dir(os.Getenv("QUESTS_DATA_DIR"), modelbox.Punct)
+}
+
+func punctClose() {
 	if punctIn != nil {
 		_ = punctIn.Close()
 	}
 	punctIn = nil
 	punctScan = nil
+}
+
+func punctStop() {
+	punctClose()
 	punctOff = true
 }
 

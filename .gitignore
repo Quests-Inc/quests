@@ -19,6 +19,13 @@ htmlcov/
 # App data (icons, keys). Anchored: a bare `data/` also swallowed the
 # Android app's `com/quests/hud/data/` package, so PrefsStore.kt never got committed.
 /data/
+# Local model files. The shelves stay in git, everything dropped inside does not.
+/models/punct/**
+/models/lines/**
+/models/emphasis/**
+!/models/punct/.gitkeep
+!/models/lines/.gitkeep
+!/models/emphasis/.gitkeep
 *.db
 
 # Secrets / local env

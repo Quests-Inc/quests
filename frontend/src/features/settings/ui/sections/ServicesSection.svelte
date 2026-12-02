@@ -1,6 +1,7 @@
 <script lang="ts">
   import SettingsBlock from './SettingsBlock.svelte'
   import { sttSettings } from '@/shared/model/sttSettings.svelte.ts'
+  import { localModels } from '@/shared/model/localModels.svelte.ts'
   import { checkStt } from '@/shared/api/stt.ts'
 
   let { health, liveStatus = 'off' }: { health: { api: string, overlay: string, telegram: string, webdav?: string, detail?: any }, liveStatus?: string } = $props()
@@ -13,6 +14,10 @@
     if (s === 'connecting' || s === 'reconnect') return 'переподключение'
     return 'неизвестно'
   }
+
+  $effect(() => {
+    void localModels.load()
+  })
 
   let checking = $state(false)
   let verdict = $state<{ ok: boolean; text: string } | null>(null)
@@ -85,8 +90,9 @@
 
 <SettingsBlock title="Распознавание речи" hint="Адрес хранится на сервере Квестов. Правый клик по плееру в заметке — «Распознать», черновик ляжет под плеер. Сервер вызывает OpenAI-совместимый /v1/audio/transcriptions. Пустой адрес — распознать нельзя.">
   <label class="stt">Адрес
-    <input class="stt__in" bind:value={sttSettings.baseUrl} placeholder="http://192.168.1.152:8000" autocomplete="off" />
+    <input class="stt__in" bind:value={sttSettings.baseUrl} placeholder="http://192.168.1.152:8000" autocomplete="off" onblur={() => sttSettings.commitAddress()} />
   </label>
+  {#if sttSettings.saveError}<p class="stt__err">{sttSettings.saveError}</p>{/if}
   <label class="stt">Модель
     <input class="stt__in" bind:value={sttSettings.model} placeholder="whisper-1" autocomplete="off" />
   </label>
@@ -100,7 +106,7 @@
     </select>
   </label>
   <label class="stt">Ключ
-    <input class="stt__in" type="password" bind:value={sttSettings.apiKey} placeholder={sttSettings.hasKey ? 'сохранён на сервере' : 'не нужен для своего сервера'} autocomplete="off" />
+    <input class="stt__in" type="password" bind:value={sttSettings.apiKey} placeholder={sttSettings.hasKey ? 'сохранён на сервере' : 'может быть пустым'} autocomplete="off" />
   </label>
   <div class="stt stt--row">
     <button type="button" class="btn btn--ghost" disabled={!sttSettings.enabled || checking} onclick={() => void check()}>
@@ -108,6 +114,34 @@
     </button>
     <span class="stt__verdict" data-ok={verdict?.ok}>{verdict?.text}</span>
   </div>
+</SettingsBlock>
+
+<SettingsBlock title="Местные модели" hint="Админ кладёт модель папкой с config.json в models/punct, models/lines или models/emphasis. Здесь выбирается только имя. Пока папка пустая, сервер держит прежний запасной вариант на этой машине.">
+  <label class="stt">Пунктуация
+    <select class="stt__in" bind:value={localModels.punct} onchange={() => void localModels.save()}>
+      <option value="">не выбрана</option>
+      {#each localModels.installed.punct as name (name)}
+        <option value={name}>{name}</option>
+      {/each}
+    </select>
+  </label>
+  <label class="stt">Разбивка по строкам
+    <select class="stt__in" bind:value={localModels.lines} onchange={() => void localModels.save()}>
+      <option value="">не выбрана</option>
+      {#each localModels.installed.lines as name (name)}
+        <option value={name}>{name}</option>
+      {/each}
+    </select>
+  </label>
+  <label class="stt">Выделение
+    <select class="stt__in" bind:value={localModels.emphasis} onchange={() => void localModels.save()}>
+      <option value="">не выбрана</option>
+      {#each localModels.installed.emphasis as name (name)}
+        <option value={name}>{name}</option>
+      {/each}
+    </select>
+  </label>
+  {#if localModels.error}<p class="stt__err">{localModels.error}</p>{/if}
 </SettingsBlock>
 
 <style>
@@ -124,6 +158,7 @@
   .stt__verdict { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stt__verdict[data-ok='true'] { color: var(--color-ok, #4caf6d); }
   .stt__verdict[data-ok='false'] { color: var(--color-danger, #d24a4a); }
+  .stt__err { margin: 0.35rem 0 0; color: var(--color-danger, #d24a4a); font-size: 0.8rem; }
   .svc {
     display: grid;
     grid-template-columns: auto 1fr auto;

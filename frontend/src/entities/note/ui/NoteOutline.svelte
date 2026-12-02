@@ -147,30 +147,18 @@
       arm()
     }}
   >
-    {#if folded}
-      <button
-        type="button"
-        class="outline__fold"
-        title="Развернуть оглавление"
-        tabindex={visible ? 0 : -1}
-        onclick={() => setFolded(false)}
-      >
-        <span class="outline__now">{heads[Math.max(0, current)]?.text}</span>
-        <Icon name="chevron-down" size={12} />
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="outline__fold outline__fold--up"
-        title="Свернуть в строку"
-        aria-label="Свернуть в строку"
-        tabindex={visible ? 0 : -1}
-        onclick={() => setFolded(true)}
-      >
-        <span class="outline__now">Оглавление</span>
-        <Icon name="chevron-down" size={12} />
-      </button>
-    {/if}
+    <button
+      type="button"
+      class="outline__fold"
+      class:outline__fold--open={!folded}
+      title={folded ? 'Развернуть оглавление' : 'Свернуть в строку'}
+      aria-label={folded ? 'Развернуть оглавление' : 'Свернуть в строку'}
+      tabindex={visible ? 0 : -1}
+      onclick={() => setFolded(!folded)}
+    >
+      <span class="outline__now">{folded ? heads[Math.max(0, current)]?.text : 'Оглавление'}</span>
+      <Icon name="chevron-right" size={12} />
+    </button>
     {#each folded ? [] : heads as h, i (i)}
       <button
         type="button"
@@ -239,8 +227,18 @@
     color: var(--color-accent, #c9a227);
   }
 
-  .outline__fold--up :global(svg) {
-    transform: rotate(180deg);
+  .outline__fold :global(svg) {
+    transition: transform 0.15s ease;
+  }
+
+  .outline__fold--open :global(svg) {
+    transform: rotate(90deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .outline__fold :global(svg) {
+      transition: none;
+    }
   }
 
   .outline__now {

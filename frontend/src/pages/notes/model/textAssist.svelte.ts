@@ -1,10 +1,17 @@
-import { continuePhrase, extractFacts, summarizeSelection } from '@/shared/api/llm.ts'
+import {
+  continuePhrase,
+  emphasizeWords,
+  extractFacts,
+  labelLines,
+  summarizeSelection,
+  tickCode,
+} from '@/shared/api/llm.ts'
 import { dismissToast, toast, toastDone, toastProgress } from '@/shared/lib/toasts.svelte.ts'
 import { textSuggestOn, textSuggestWords } from '@/shared/model/textSuggest.svelte.ts'
 
 import { continuationContext } from './textContext.ts'
 
-type Kind = 'sum' | 'facts'
+type Kind = 'sum' | 'facts' | 'marks' | 'keys' | 'code' | 'all'
 
 type Hold = { start: number; end: number; base: string; text: string; kind: Kind; pending: boolean }
 
@@ -59,15 +66,15 @@ export function createTextAssist(opts: {
   function begin(kind: Kind) {
     busy = true
     ghost = ''
-    toastProgress(TOAST, kind === 'sum' ? 'Суммаризирую…' : 'Извлекаю факты…')
+    toastProgress(TOAST, progressText(kind))
   }
 
-  function finish(ticket: number, start: number, end: number, base: string, text: string, kind: Kind) {
+  function finish(ticket: number, start: number, end: number, base: string, text: string, kind: Kind, note = '') {
     if (ticket !== seq) return
     substitute(start, end, base, text)
     hold = { start, end, base, text, kind, pending: false }
     busy = false
-    toastDone(TOAST, kind === 'sum' ? 'Суммаризация готова' : 'Факты извлечены')
+    toastDone(TOAST, note || doneText(kind))
   }
 
   function fail(ticket: number, message: string) {
@@ -97,13 +104,13 @@ export function createTextAssist(opts: {
     hold = { start: a, end: b, base, text: '', kind, pending: true }
     begin(kind)
     try {
-      const res = kind === 'sum' ? await summarizeSelection(source) : await extractFacts(source)
+      const res = await ask(kind, source)
       const text = (res.text || '').trim()
       if (!text) {
         fail(ticket, 'Модель ничего не вернула')
         return
       }
-      finish(ticket, a, b, base, text, kind)
+      finish(ticket, a, b, base, text, kind, res.note)
     } catch (e) {
       fail(ticket, e instanceof Error ? e.message : String(e))
     }
@@ -133,18 +140,69 @@ export function createTextAssist(opts: {
     const source = base.slice(start, end).trim()
     const ticket = ++seq
     begin(kind)
-    void (kind === 'sum' ? summarizeSelection(source) : extractFacts(source))
+    void ask(kind, source)
       .then((res) => {
         const text = (res.text || '').trim()
         if (!text) {
           fail(ticket, 'Модель ничего не вернула')
           return
         }
-        finish(ticket, start, end, base, text, kind)
+        finish(ticket, start, end, base, text, kind, res.note)
       })
       .catch((e) => {
         fail(ticket, e instanceof Error ? e.message : String(e))
       })
+  }
+
+  function progressText(kind: Kind) {
+    if (kind === 'sum') return 'Суммаризирую…'
+    if (kind === 'facts') return 'Извлекаю факты…'
+    if (kind === 'keys') return 'Выделяю слова…'
+    if (kind === 'code') return 'Ищу код…'
+    if (kind === 'all') return 'Размечаю…'
+    return 'Размечаю строки…'
+  }
+
+  function doneText(kind: Kind) {
+    if (kind === 'sum') return 'Суммаризация готова'
+    if (kind === 'facts') return 'Факты извлечены'
+    if (kind === 'keys') return 'Слова выделены'
+    if (kind === 'code') return 'Код размечен'
+    if (kind === 'all') return 'Разметка готова'
+    return 'Метки готовы'
+  }
+
+  async function ask(kind: Kind, source: string) {
+    if (kind === 'sum') return { text: (await summarizeSelection(source)).text || '', note: '' }
+    if (kind === 'facts') return { text: (await extractFacts(source)).text || '', note: '' }
+    if (kind === 'keys') {
+      const res = await emphasizeWords(source)
+      const note = res.spans ? `Выделено фрагментов: ${res.spans}` : 'Ни одно слово не набрало уверенности'
+      return { text: res.text || '', note }
+    }
+    if (kind === 'code') {
+      const res = await tickCode(source)
+      const note = res.spans ? `В кавычки: ${res.spans}` : 'Код в тексте не нашёлся'
+      return { text: res.text || '', note }
+    }
+    if (kind === 'all') {
+      const lines = await labelLines(source)
+      const code = await tickCode(lines.text || source)
+      const words = await emphasizeWords(code.text || lines.text || source)
+      const bits = [
+        lines.headings ? `${lines.headings} заг.` : '',
+        lines.items ? `${lines.items} пункт.` : '',
+        words.spans ? `${words.spans} жирн.` : '',
+        code.spans ? `${code.spans} код` : '',
+      ].filter(Boolean)
+      return {
+        text: words.text || code.text || lines.text || '',
+        note: bits.length ? bits.join(', ') : 'Разметка ничего не изменила',
+      }
+    }
+    const res = await labelLines(source)
+    const bits = [res.headings ? `${res.headings} заг.` : '', res.items ? `${res.items} пункт.` : ''].filter(Boolean)
+    return { text: res.text || '', note: bits.length ? `Метки: ${bits.join(', ')}` : 'Метки: всё оставлено текстом' }
   }
 
   function schedule() {

@@ -66,4 +66,28 @@ export function continuePhrase(text: string, words: number) {
   return request<{ text: string }>('/api/llm/text/continue', { method: 'POST', body: JSON.stringify({ text, words }) })
 }
 
+/** Local line classifier: headings and list items, words unchanged. */
+export function labelLines(text: string) {
+  return request<{ text: string; headings: number; items: number }>('/api/llm/text/labels', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+}
+
+/** Local word classifier: wraps likely keywords in **. */
+export function emphasizeWords(text: string) {
+  return request<{ text: string; spans: number }>('/api/llm/text/emphasis', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+}
+
+/** Shape heuristic: wraps paths, addresses, filenames and identifiers in backticks. */
+export function tickCode(text: string) {
+  return request<{ text: string; spans: number }>('/api/llm/text/ticks', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+}
+
 // --- two-factor sign-in (the account's own, session only) ---

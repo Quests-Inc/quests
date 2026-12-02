@@ -770,7 +770,7 @@ a:has(> .md-ref__ico) {
   transition: transform 0.25s ease;
 }
 .md .md-audio-toggle[aria-expanded='true'] svg {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 /* The transcript body: only the text with a left rule, sliding via grid rows. */
 .md .md-audio__tr {

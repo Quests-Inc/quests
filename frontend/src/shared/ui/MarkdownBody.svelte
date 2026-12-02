@@ -21,7 +21,7 @@
   import { playAttachment, player } from '@/shared/lib/player.svelte.ts'
   import pauseSvg from '@/assets/icons/pause.svg?raw'
   import playSvg from '@/assets/icons/play.svg?raw'
-  import chevronSvg from '@/assets/icons/chevron-down.svg?raw'
+  import chevronSvg from '@/assets/icons/chevron-right.svg?raw'
   import { mapJumps, type MapJump } from '@/shared/lib/mapJumps.ts'
   import copySvg from '@/assets/icons/copy.svg?raw'
   import checkSvg from '@/assets/icons/checkmark.svg?raw'
