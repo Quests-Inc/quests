@@ -221,6 +221,7 @@ export interface NoteFilter {
   ParentID?: number /* int64 */;
   ParentUnset: boolean;
   Pinned?: boolean;
+  IDs: number /* int64 */[];
 }
 /**
  * MarkedNote is a non-private note whose text mentions a table id, limited to an explicit set of notes.

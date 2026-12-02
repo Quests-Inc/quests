@@ -251,6 +251,22 @@ export interface EventRead {
 }
 
 //////////
+// source: listfilter.go
+
+/**
+ * ListFilter selects quests for the full list and for the cheap count.
+ */
+export interface ListFilter {
+  Status?: QuestStatus;
+  Statuses: QuestStatus[];
+  IDs: number /* int64 */[];
+  Pinned?: boolean;
+  QuestlineID?: number /* int64 */;
+  FailureInbox?: boolean;
+  NewestFirst: boolean;
+}
+
+//////////
 // source: questlines.go
 
 export interface Questline {
@@ -288,16 +304,6 @@ export interface QuestlineRead {
    * Refs is filled for a single-questline fetch only: the mentions in the title and description.
    */
   refs?: any;
-}
-
-//////////
-// source: quests.go
-
-export interface ListFilter {
-  Status?: QuestStatus;
-  Pinned?: boolean;
-  QuestlineID?: number /* int64 */;
-  NewestFirst: boolean;
 }
 
 //////////
