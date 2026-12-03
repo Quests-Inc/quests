@@ -87,11 +87,12 @@ RUN apt-get update \
 # The markup workers (line roles, punctuation, emphasis) run in-process one-line JSON workers
 # (tools/*/serve.py) that import torch and transformers — Debian's bare python3 is not enough.
 # CPU wheels only (tiny-model inference); the versions are the ones the bench venv validated.
-# PEP 668: Debian's system python needs --break-system-packages for a bare pip install.
+# PyTorch's index rides as an EXTRA index: with --index-url it would displace PyPI and torch's
+# own dependencies stop resolving. PEP 668: Debian's system python needs --break-system-packages.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-pip \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --break-system-packages --no-cache-dir torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --break-system-packages --no-cache-dir torch==2.15.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu \
     && pip install --break-system-packages --no-cache-dir transformers==5.25.0
 COPY --from=go-build /out/quests-server /usr/local/bin/quests-server
 COPY --from=go-build /out/quests /usr/local/bin/quests
