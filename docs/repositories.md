@@ -58,6 +58,17 @@ git clone q:my-project.git
 This is optional client configuration; Quests never edits the user's global Git
 settings. Use distinct prefixes for different spaces if configuring several.
 
+## Browse in two steps
+
+The browse endpoint answers with branches, the commit list and the directory
+itself — everything the tree needs — without the per-entry last-commit column,
+which costs one provider call per entry and is the slowest part of a remote
+browse. The column travels separately: the same query with `&entries=1`
+returns the view with `last_commit` filled (the view calls themselves are
+served from cache by then). The web UI fires it after the tree has rendered
+and shows a placeholder until the times land. Local repositories keep the
+inline path: one `git log` process covers every entry.
+
 ## Navigation and provider request budget
 
 Right-click a catalog row or its title to copy `repo=ID`, edit the repository,
