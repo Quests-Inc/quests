@@ -207,3 +207,20 @@ func TestParseStreamMaxLength(t *testing.T) {
 		t.Errorf("missing line: %v", err)
 	}
 }
+
+func TestStreamMaxLengthUnavailable(t *testing.T) {
+	// Nothing listens there: the failure must stay ErrUnavailable, not a number.
+	c := New("127.0.0.1:1")
+	if _, err := c.StreamMaxLength(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("dead clamd: %v", err)
+	}
+}
+
+func TestParseStreamMaxLengthGarbage(t *testing.T) {
+	if _, err := parseStreamMaxLength("StreamMaxLength: potato\n"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("garbage value: %v", err)
+	}
+	if _, err := parseStreamMaxLength("StreamMaxLength: -5\n"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("negative value: %v", err)
+	}
+}
