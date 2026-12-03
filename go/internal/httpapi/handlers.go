@@ -223,10 +223,14 @@ func writeErr(w http.ResponseWriter, status int, detail string) {
 func (s *Server) getHealth(w http.ResponseWriter, r *http.Request) {
 	comps := s.Health.Snapshot()
 	// The web shows status chips to everyone; the detail text (versions, errors, file names) stays
-	// on the host: the admin CLI (`quests-server backup-now`, logs) has it.
+	// on the host: the admin CLI (`quests-server backup-now`, logs) has it. A warn is different —
+	// its detail is the admin-facing explanation of what to turn (e.g. which limit clashes with
+	// clamd's StreamMaxLength), so it survives.
 	for name, c := range comps {
 		if m, ok := c.(map[string]any); ok {
-			m["detail"] = ""
+			if st, _ := m["status"].(string); st != "warn" {
+				m["detail"] = ""
+			}
 			comps[name] = m
 		}
 	}
