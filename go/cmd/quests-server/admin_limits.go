@@ -1,14 +1,34 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/quests-inc/quests/go/internal/platform/limits"
+	"os"
 	"strconv"
+	"time"
+
+	"github.com/quests-inc/quests/go/internal/platform/clamav"
+	"github.com/quests-inc/quests/go/internal/platform/limits"
 )
+
+// askClamdStreamMax fills the cache behind limits.List with clamd's StreamMaxLength, best effort:
+// without the api's clamd address (a CLI run on another host) there is simply no warn.
+func askClamdStreamMax() {
+	addr := os.Getenv("QUESTS_CLAMAV_ADDR")
+	if addr == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if n, err := clamav.New(addr).StreamMaxLength(ctx); err == nil {
+		limits.SetClamavStreamMax(n)
+	}
+}
 
 func runLimits(args []string) {
 	if len(args) == 0 || args[0] == "list" {
+		askClamdStreamMax()
 		rows, err := limits.List()
 		if err != nil {
 			fatal("limits: %v", err)

@@ -5,6 +5,8 @@ package knowledgehttp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/quests-inc/quests/go/internal/platform/clamav"
 	"github.com/quests-inc/quests/go/internal/platform/events"
 	"github.com/quests-inc/quests/go/internal/platform/httpx"
+	"github.com/quests-inc/quests/go/internal/platform/limits"
 	"github.com/quests-inc/quests/go/internal/platform/webdav"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 	"github.com/quests-inc/quests/go/internal/refs"
@@ -68,6 +71,22 @@ var (
 
 func writeErr(w http.ResponseWriter, status int, detail string) {
 	httpx.WriteErr(w, kernel.StatusFor(status, detail), detail)
+}
+
+// scanFailed answers for a scan that did not finish. Unknown is not clean: refuse instead of storing
+// an unscanned file — but a stream clamd itself cut by its StreamMaxLength is a limit clash, not an
+// outage, and gets a 413 that names the actual knob.
+func scanFailed(w http.ResponseWriter, err error) {
+	if errors.Is(err, clamav.ErrStreamLimit) {
+		now := "unknown yet"
+		if n := limits.ClamavStreamMax(); n > 0 {
+			now = limits.HumanBytes(n)
+		}
+		writeErr(w, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("file passed the upload limit but is larger than clamd's StreamMaxLength (%s): lower the limit or raise CLAMD_CONF_StreamMaxLength", now))
+		return
+	}
+	writeErr(w, 503, "virus scan unavailable: "+err.Error())
 }
 
 // Owner kinds of attachments.

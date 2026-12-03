@@ -149,7 +149,12 @@ func (s *Server) routes() *http.ServeMux {
 		for k := range rows {
 			out[k] = limits.Applied(k)
 		}
-		writeJSON(w, 200, map[string]any{"limits": out})
+		res := map[string]any{"limits": out}
+		if n := limits.ClamavStreamMax(); n > 0 {
+			// Clients can pre-empt the scan's own ceiling: a stream past it fails however large the limits allow.
+			res["clamav_stream_max_bytes"] = n
+		}
+		writeJSON(w, 200, res)
 	})
 	mux.HandleFunc("POST /api/health/heartbeat", s.postHeartbeat)
 	mux.HandleFunc("GET /api/sync", s.getSync)

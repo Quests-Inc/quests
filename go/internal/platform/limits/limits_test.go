@@ -62,3 +62,54 @@ func TestRestartBudgetsReportAppliedValues(t *testing.T) {
 		t.Fatal("restart did not apply")
 	}
 }
+
+func TestStreamWarn(t *testing.T) {
+	old := Path()
+	t.Cleanup(func() { mu.Lock(); filename = old; mu.Unlock(); SetClamavStreamMax(0) })
+	Configure(t.TempDir())
+	SetClamavStreamMax(200 << 20)
+	rows, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["upload_bytes"].Warn != "" {
+		t.Fatalf("default 25M is under the 200M stream cap: %q", rows["upload_bytes"].Warn)
+	}
+	big := int64(300 << 20)
+	if err := Change("upload_bytes", &big); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["upload_bytes"].Warn == "" {
+		t.Fatal("300M upload with a 200M stream cap must warn")
+	}
+	if rows["git_bytes"].Warn == "" { // the 1G default is above the 200M stream cap
+		t.Fatalf("git_bytes %d must warn too: %q", rows["git_bytes"].Value, rows["git_bytes"].Warn)
+	}
+	if rows["attachment_bytes"].Warn != "" {
+		t.Fatalf("the workspace quota is scanned per file, it must not warn: %q", rows["attachment_bytes"].Warn)
+	}
+	SetClamavStreamMax(0)
+	rows, _ = List()
+	if rows["upload_bytes"].Warn != "" {
+		t.Fatalf("unknown stream cap must not warn: %q", rows["upload_bytes"].Warn)
+	}
+}
+
+func TestHumanBytes(t *testing.T) {
+	for n, want := range map[int64]string{
+		25 << 20:  "25M",
+		200 << 20: "200M",
+		1 << 30:   "1G",
+		1 << 10:   "1K",
+		7:         "7B",
+		1536:      "1536B", // not an exact K multiple: plain bytes
+	} {
+		if got := HumanBytes(n); got != want {
+			t.Errorf("HumanBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

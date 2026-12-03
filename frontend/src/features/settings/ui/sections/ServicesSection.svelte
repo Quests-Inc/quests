@@ -39,6 +39,10 @@
     if (comp === 'db') {
       return row?.detail || ''
     }
+    if (row?.status === 'warn') {
+      // The probe's own explanation (e.g. StreamMaxLength below the upload limit) beats an age.
+      return row?.detail || 'нет опроса'
+    }
     if (row?.status === 'disabled') {
       if (comp === 'clamav') return 'нет адреса'
       if (comp === 'backup') return 'выключен или ещё не было'
@@ -61,13 +65,19 @@
     return 'unknown'
   }
 
+  // «опережает» is the db's warn (schema ahead of the binary); the clamav one is a different story.
+  function rowLabel(comp: string, s: string) {
+    if (comp === 'clamav' && s === 'warn') return 'лимит clamd'
+    return statusLabel(s)
+  }
+
   const rows = $derived([
     { name: 'API', status: health.api, label: statusLabel(health.api), meta: `HTTP · WS ${statusLabel(liveStatus)}` },
     { name: 'БД', status: chipOf(probeStatus('db')), label: statusLabel(probeStatus('db')), meta: ageLabel('db') },
     { name: 'HUD', status: health.overlay, label: statusLabel(health.overlay), meta: ageLabel('overlay') },
     { name: 'Telegram', status: health.telegram, label: statusLabel(health.telegram), meta: ageLabel('telegram') },
     { name: 'WebDAV', status: chipOf(probeStatus('webdav')), label: statusLabel(probeStatus('webdav')), meta: ageLabel('webdav') },
-    { name: 'ClamAV', status: chipOf(probeStatus('clamav')), label: statusLabel(probeStatus('clamav')), meta: ageLabel('clamav') },
+    { name: 'ClamAV', status: chipOf(probeStatus('clamav')), label: rowLabel('clamav', probeStatus('clamav')), meta: ageLabel('clamav') },
     { name: 'Бэкап', status: chipOf(probeStatus('backup')), label: statusLabel(probeStatus('backup')), meta: ageLabel('backup') },
   ])
 </script>
