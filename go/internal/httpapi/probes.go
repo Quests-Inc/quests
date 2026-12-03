@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/quests-inc/quests/go/internal/platform/limits"
@@ -53,31 +52,36 @@ func (s *Server) probeWebDAV(ctx context.Context) {
 func (s *Server) probeClamAV(ctx context.Context) {
 	if s.ClamAV == nil || !s.ClamAV.Configured() {
 		s.Health.SetProbe("clamav", "disabled", "not configured")
-		limits.SetClamavStreamMax(0)
+		limits.ResetStreamProbes()
 		return
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	if err := s.ClamAV.Ping(pctx); err != nil {
 		s.Health.SetProbe("clamav", "offline", err.Error())
-		limits.SetClamavStreamMax(0)
+		limits.ResetStreamProbes()
 		return
 	}
-	// StreamMaxLength rides along with the ping: when a byte limit the admin raised is above it,
-	// uploads up to that limit pass the api and then die at the scan — say so instead of failing silently.
+	// clamd 1.x does not report its StreamMaxLength, so the clash between it and the byte limits is
+	// learned by probing: stream each limit's worth of bytes once and remember whether clamd cut it.
+	// A clash means uploads up to that limit pass the api and then die at the scan — say so instead
+	// of failing silently.
 	detail, status := "", "ok"
-	if max, err := s.ClamAV.StreamMaxLength(pctx); err == nil && max > 0 {
-		limits.SetClamavStreamMax(max)
-		for _, key := range []string{"upload_bytes", "git_bytes"} {
-			if clash := limits.StreamWarn(key, limits.Get(key)); clash != "" {
-				status = "warn"
-				detail = fmt.Sprintf("StreamMaxLength %s: %s", limits.HumanBytes(max), clash)
-				break
+	for _, key := range []string{"upload_bytes", "git_bytes"} {
+		n := limits.Get(key)
+		if !limits.StreamProbed(n) {
+			if over, perr := s.ClamAV.StreamOverLimit(pctx, n); perr == nil {
+				limits.SetStreamProbe(n, over)
 			}
 		}
-		if status == "ok" {
-			detail = fmt.Sprintf("StreamMaxLength %s", limits.HumanBytes(max))
+		if clash := limits.StreamWarn(key, n); clash != "" {
+			status = "warn"
+			detail = key + ": " + clash
+			break
 		}
+	}
+	if status == "ok" && limits.StreamProbed(limits.Get("upload_bytes")) && limits.StreamProbed(limits.Get("git_bytes")) {
+		detail = "stream probes ok: upload_bytes and git_bytes fit under clamd's StreamMaxLength"
 	}
 	s.Health.SetProbe("clamav", status, detail)
 }

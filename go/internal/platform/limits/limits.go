@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -132,29 +131,41 @@ func List() (map[string]Row, error) {
 	return rows, nil
 }
 
-// clamavStreamMax is the INSTREAM size limit clamd currently reports (0: unknown — probes have not
-// answered yet, or clamd is off). The health probes refresh it; a CLI run queries clamd itself.
-var clamavStreamMax atomic.Int64
+// streamProbes remembers INSTREAM probe verdicts keyed by the probed byte size. clamd 1.x does not
+// report its StreamMaxLength over the protocol (the old STATS line is gone), so the api's health
+// probes and a CLI run learn the answer directly: stream the limit's worth of bytes and see whether
+// clamd cuts it with "size limit exceeded". Verdicts are cached per value — a probe runs once per
+// new limit value, not per tick.
+var streamProbes sync.Map // int64 (bytes) -> bool (true: clamd rejected the stream)
 
-// SetClamavStreamMax records clamd's StreamMaxLength in bytes (0 = unknown).
-func SetClamavStreamMax(n int64) { clamavStreamMax.Store(n) }
+// SetStreamProbe records whether clamd rejected an n-byte INSTREAM probe.
+func SetStreamProbe(n int64, rejected bool) { streamProbes.Store(n, rejected) }
 
-// ClamavStreamMax returns the cached StreamMaxLength (0 = unknown).
-func ClamavStreamMax() int64 { return clamavStreamMax.Load() }
+// StreamProbed says whether that byte size has already been probed.
+func StreamProbed(n int64) bool {
+	_, ok := streamProbes.Load(n)
+	return ok
+}
 
-// streamWarn is the Row's human-readable clash with clamd's StreamMaxLength. Only the limits whose
-// streams clamd scans whole belong here — attachment_bytes is a per-workspace quota and the scan is
-// per file, so it does not clash with the stream cap.
-// StreamWarn is exported for the probes: the same clash the Row.Warn of a stream-scanned limit carries.
+// ResetStreamProbes drops cached verdicts (clamd went away or got reconfigured).
+func ResetStreamProbes() {
+	streamProbes.Range(func(k, _ any) bool {
+		streamProbes.Delete(k)
+		return true
+	})
+}
+
+// StreamWarn is the Row's human-readable clash with clamd's StreamMaxLength, answered by the cached
+// probe verdict for exactly this value. Only the limits whose streams clamd scans whole belong here
+// — attachment_bytes is a per-workspace quota and the scan is per file, so it cannot clash.
 func StreamWarn(key string, value int64) string {
 	if key != "upload_bytes" && key != "git_bytes" {
 		return ""
 	}
-	max := clamavStreamMax.Load()
-	if max <= 0 || value <= max {
-		return ""
+	if rejected, ok := streamProbes.Load(value); ok && rejected.(bool) {
+		return fmt.Sprintf("clamd отвергает потоки по %s на скане: uploads до этого размера проходят api и умирают на вируспроверке — поднимите CLAMD_CONF_StreamMaxLength (или опустите лимит)", HumanBytes(value))
 	}
-	return fmt.Sprintf("выше StreamMaxLength clamd (%s): поток больше лимита упадёт на скане вирусов", HumanBytes(max))
+	return ""
 }
 
 // HumanBytes renders a byte count the way admins speak about these limits (25M, 1G).

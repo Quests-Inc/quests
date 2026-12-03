@@ -65,37 +65,40 @@ func TestRestartBudgetsReportAppliedValues(t *testing.T) {
 
 func TestStreamWarn(t *testing.T) {
 	old := Path()
-	t.Cleanup(func() { mu.Lock(); filename = old; mu.Unlock(); SetClamavStreamMax(0) })
+	t.Cleanup(func() { mu.Lock(); filename = old; mu.Unlock(); ResetStreamProbes() })
 	Configure(t.TempDir())
-	SetClamavStreamMax(200 << 20)
-	rows, err := List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rows["upload_bytes"].Warn != "" {
-		t.Fatalf("default 25M is under the 200M stream cap: %q", rows["upload_bytes"].Warn)
-	}
 	big := int64(300 << 20)
 	if err := Change("upload_bytes", &big); err != nil {
 		t.Fatal(err)
 	}
-	rows, err = List()
+	// No verdict for the value yet: no warn (the probes run against the live clamd).
+	rows, err := List()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows["upload_bytes"].Warn == "" {
-		t.Fatal("300M upload with a 200M stream cap must warn")
+	if rows["upload_bytes"].Warn != "" || rows["git_bytes"].Warn != "" {
+		t.Fatalf("unprobed values must not warn: %q / %q", rows["upload_bytes"].Warn, rows["git_bytes"].Warn)
 	}
-	if rows["git_bytes"].Warn == "" { // the 1G default is above the 200M stream cap
-		t.Fatalf("git_bytes %d must warn too: %q", rows["git_bytes"].Value, rows["git_bytes"].Warn)
+	SetStreamProbe(big, true) // clamd rejected a 300M stream
+	SetStreamProbe(1<<30, false)
+	rows, _ = List()
+	if rows["upload_bytes"].Warn == "" {
+		t.Fatal("a rejected probe must warn")
+	}
+	if rows["git_bytes"].Warn != "" { // the 1G probe passed
+		t.Fatalf("a passing probe must not warn: %q", rows["git_bytes"].Warn)
 	}
 	if rows["attachment_bytes"].Warn != "" {
 		t.Fatalf("the workspace quota is scanned per file, it must not warn: %q", rows["attachment_bytes"].Warn)
 	}
-	SetClamavStreamMax(0)
+	SetStreamProbe(big, false)
 	rows, _ = List()
 	if rows["upload_bytes"].Warn != "" {
-		t.Fatalf("unknown stream cap must not warn: %q", rows["upload_bytes"].Warn)
+		t.Fatalf("a passing probe clears the warn: %q", rows["upload_bytes"].Warn)
+	}
+	ResetStreamProbes()
+	if StreamProbed(big) {
+		t.Fatal("reset must drop verdicts")
 	}
 }
 

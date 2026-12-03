@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeClamd speaks the server half of the protocol: read the command, drain
@@ -181,46 +182,114 @@ func TestParseVerdict(t *testing.T) {
 	}
 }
 
-func TestStreamMaxLength(t *testing.T) {
-	stats := "PONG\nMaxThreads: 10\nMaxQueue: 100\nStreamMaxLength: 209715200 (MB: 200)\nSolibs: 0\n"
-	c := New(fakeClamd(t, stats))
-	n, err := c.StreamMaxLength(context.Background())
+// fakeClamdLimiting enforces an INSTREAM size limit the way clamd does: once the cumulative size
+// passes it, the reply is the size-limit error and the connection closes.
+func fakeClamdLimiting(t *testing.T, limit int64) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("StreamMaxLength: %v", err)
+		t.Fatalf("listen: %v", err)
 	}
-	if n != 200<<20 {
-		t.Fatalf("StreamMaxLength = %d, want %d", n, 200<<20)
-	}
-}
-
-func TestParseStreamMaxLength(t *testing.T) {
-	for stats, want := range map[string]int64{
-		"StreamMaxLength: 26214400 (MB: 25)\n": 25 << 20,
-		"StreamMaxLength: 1048576\n":           1 << 20,
-	} {
-		n, err := parseStreamMaxLength(stats)
-		if err != nil || n != want {
-			t.Errorf("parse %q: %d, %v; want %d", stats, n, err, want)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				cmd, err := readUntilNUL(c)
+				if err != nil || !strings.Contains(cmd, "INSTREAM") {
+					return
+				}
+				var hdr [4]byte
+				var total int64
+				for {
+					if _, err := io.ReadFull(c, hdr[:]); err != nil {
+						return // the probe gave up mid-stream: no verdict, no scan
+					}
+					size := binary.BigEndian.Uint32(hdr[:])
+					if size == 0 {
+						_, _ = c.Write([]byte("stream: OK\x00"))
+						return
+					}
+					if _, err := io.CopyN(io.Discard, c, int64(size)); err != nil {
+						return
+					}
+					total += int64(size)
+					if total > limit {
+						_, _ = c.Write([]byte("INSTREAM size limit exceeded. ERROR\x00"))
+						return
+					}
+				}
+			}(conn)
 		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestStreamOverLimit(t *testing.T) {
+	addr := fakeClamdLimiting(t, 1<<20)
+	c := New(addr)
+	over, err := c.StreamOverLimit(context.Background(), 4<<20)
+	if err != nil || !over {
+		t.Fatalf("4M into a 1M limit: over=%v err=%v", over, err)
 	}
-	if _, err := parseStreamMaxLength("PONG\nMaxThreads: 1\n"); !errors.Is(err, ErrUnavailable) {
-		t.Errorf("missing line: %v", err)
+	over, err = c.StreamOverLimit(context.Background(), 1<<20)
+	if err != nil || over {
+		t.Fatalf("exactly the limit fits: over=%v err=%v", over, err)
+	}
+	over, err = c.StreamOverLimit(context.Background(), 1<<10)
+	if err != nil || over {
+		t.Fatalf("small stream fits: over=%v err=%v", over, err)
 	}
 }
 
-func TestStreamMaxLengthUnavailable(t *testing.T) {
-	// Nothing listens there: the failure must stay ErrUnavailable, not a number.
+// A silent clamd that never replies must not hang the probe: all bytes went through, no rejection.
+func TestStreamOverLimitSilentClamd(t *testing.T) {
+	c := New(fakeClamd(t, "never reached"))
+	over, err := c.StreamOverLimit(context.Background(), 1<<10)
+	if err != nil || over {
+		t.Fatalf("pass verdict: over=%v err=%v", over, err)
+	}
+}
+
+func TestStreamOverLimitUnavailable(t *testing.T) {
 	c := New("127.0.0.1:1")
-	if _, err := c.StreamMaxLength(context.Background()); !errors.Is(err, ErrUnavailable) {
+	if _, err := c.StreamOverLimit(context.Background(), 1<<10); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("dead clamd: %v", err)
 	}
 }
 
-func TestParseStreamMaxLengthGarbage(t *testing.T) {
-	if _, err := parseStreamMaxLength("StreamMaxLength: potato\n"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("garbage value: %v", err)
+// A clamd that hangs up mid-stream without a verdict is ambiguous: the probe must error out,
+// never answer "fits" (a silent failure would mask a real warn).
+func TestStreamOverLimitSilentHangupIsError(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
 	}
-	if _, err := parseStreamMaxLength("StreamMaxLength: -5\n"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("negative value: %v", err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		cmd, err := readUntilNUL(conn)
+		if err != nil || !strings.Contains(cmd, "INSTREAM") {
+			return
+		}
+		var hdr [4]byte
+		if _, err := io.ReadFull(conn, hdr[:]); err != nil { // one chunk is enough
+			return
+		}
+		_, _ = io.CopyN(io.Discard, conn, int64(binary.BigEndian.Uint32(hdr[:])))
+		// no verdict, just hang up (deferred Close)
+	}()
+	c := New(ln.Addr().String())
+	c.Timeout = 3 * time.Second
+	if _, err := c.StreamOverLimit(context.Background(), 16<<20); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("hangup without a verdict: %v", err)
 	}
 }

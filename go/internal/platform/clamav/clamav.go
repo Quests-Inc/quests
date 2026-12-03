@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -68,39 +67,113 @@ func (c *Client) Ping(ctx context.Context) error {
 	return nil
 }
 
-// StreamMaxLength asks clamd's STATS for the INSTREAM size limit — the same number clamdtop
-// shows. A stream larger than it fails the scan ("INSTREAM size limit exceeded"), whatever the
-// api's own upload limit allows, so the api keeps this number next to its byte limits.
-func (c *Client) StreamMaxLength(ctx context.Context) (int64, error) {
+// StreamOverLimit streams n bytes at INSTREAM and reports whether clamd cut the stream by its
+// StreamMaxLength. clamd 1.x does not report the limit over the protocol (the STATS output lost
+// the StreamMaxLength line), but it rejects a stream as soon as the cumulative size passes the
+// limit — early, mid-write — so a rejection costs nothing beyond the limit itself. The terminator
+// is never sent, so a pass is one write of n bytes and clamd aborts instead of scanning; callers
+// cache the verdict per value (limits.SetStreamProbe) rather than probing on every tick.
+func (c *Client) StreamOverLimit(ctx context.Context, n int64) (bool, error) {
 	conn, err := c.dial(ctx)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer conn.Close()
-	if _, err := conn.Write([]byte("zSTATS\x00")); err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	if _, err := conn.Write([]byte("zINSTREAM\x00")); err != nil {
+		return false, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	resp, err := readResponse(conn)
-	if err != nil {
-		return 0, err
+	chunk := make([]byte, chunkSize)
+	var hdr [4]byte
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(chunk)))
+	var sent int64
+	for sent < n {
+		// An early rejection arrives while we are still writing; peek between chunks.
+		if over, answered, perr := peekVerdict(conn); answered || perr != nil {
+			if perr != nil {
+				return false, perr
+			}
+			return over, nil
+		}
+		m := len(chunk)
+		if int64(m) > n-sent {
+			m = int(n - sent)
+			binary.BigEndian.PutUint32(hdr[:], uint32(m))
+		}
+		if _, err := conn.Write(hdr[:]); err != nil {
+			// clamd closed on us mid-stream: read whatever verdict it left before hanging up.
+			return drainVerdict(conn)
+		}
+		if _, err := conn.Write(chunk[:m]); err != nil {
+			return drainVerdict(conn)
+		}
+		sent += int64(m)
 	}
-	return parseStreamMaxLength(resp)
+	// All n bytes went through without a rejection: the limit is at or above n.
+	return false, nil
 }
 
-// parseStreamMaxLength reads "StreamMaxLength: 104857600 (MB: 100)" out of STATS output.
-func parseStreamMaxLength(stats string) (int64, error) {
-	for _, line := range strings.Split(stats, "\n") {
-		fields := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "StreamMaxLength:"))
-		if !strings.HasPrefix(strings.TrimSpace(line), "StreamMaxLength:") || len(fields) == 0 {
-			continue
-		}
-		n, err := strconv.ParseInt(fields[0], 10, 64)
-		if err != nil || n <= 0 {
-			break
-		}
-		return n, nil
+// peekVerdict makes one non-blocking read attempt for a rejection reply ("" deadline means read
+// returns immediately when nothing has arrived yet). answered=false, err=nil: nothing yet.
+func peekVerdict(conn net.Conn) (over, answered bool, err error) {
+	_ = conn.SetReadDeadline(time.Now())
+	reply, ok := tryReadReply(conn)
+	_ = conn.SetReadDeadline(time.Time{})
+	if !ok {
+		return false, false, nil
 	}
-	return 0, fmt.Errorf("%w: STATS has no StreamMaxLength", ErrUnavailable)
+	return classifyVerdict(reply)
+}
+
+// drainVerdict waits briefly for the reply that made the write fail, then reports what it says.
+// A hangup without a verdict is ambiguous — an error, never a pass (a silent failure must not
+// read as "fits under the limit").
+func drainVerdict(conn net.Conn) (bool, error) {
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	reply, _ := tryReadReply(conn)
+	over, answered, err := classifyVerdict(reply)
+	if !answered {
+		if err == nil {
+			err = fmt.Errorf("%w: connection closed without a verdict", ErrUnavailable)
+		}
+		return false, err
+	}
+	return over, nil
+}
+
+// tryReadReply accumulates until the NUL terminator, EOF or the (expired) deadline; ok=false when
+// the deadline hit with no complete reply.
+func tryReadReply(conn net.Conn) (string, bool) {
+	var sb strings.Builder
+	buf := make([]byte, 1)
+	for sb.Len() < 4096 {
+		n, err := conn.Read(buf)
+		if n > 0 {
+			if buf[0] == 0 {
+				return sb.String(), true
+			}
+			sb.WriteByte(buf[0])
+		}
+		if err != nil {
+			return sb.String(), false
+		}
+	}
+	return sb.String(), false
+}
+
+// classifyVerdict maps a reply onto the probe verdict: only the size-limit rejection means
+// "over the limit"; anything else is a scanner failure, never a size answer.
+func classifyVerdict(reply string) (over, answered bool, err error) {
+	if reply == "" {
+		return false, false, nil
+	}
+	_, perr := parseVerdict(reply)
+	if errors.Is(perr, ErrStreamLimit) {
+		return true, true, nil
+	}
+	if perr != nil {
+		return false, true, fmt.Errorf("%w: probe reply %q", ErrUnavailable, reply)
+	}
+	return false, true, fmt.Errorf("%w: unexpected probe reply %q", ErrUnavailable, reply)
 }
 
 // Scan streams r to clamd and reports the verdict. An error means the file was
