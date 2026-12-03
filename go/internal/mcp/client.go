@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,7 @@ type Client struct {
 
 	mu         sync.RWMutex
 	loaded     bool
+	loadErr    error // why the last listing attempt failed ("" once loaded); a later call retries
 	workspaces []Workspace
 	active     *Workspace // nil: the token's own workspace (no header sent)
 }
@@ -61,6 +63,9 @@ func (e *Err) Error() string {
 
 // loadWorkspaces fills the list once and makes the first workspace active.
 // A token that cannot list workspaces (auth off, a workspace-less token) simply works without the header.
+// A listing that failed for a transient reason (the API unreachable, a 5xx) is not remembered: the next
+// call tries again — otherwise the whole process would silently act in the token's home workspace
+// until restarted (2026-12-03: a note and a quest landed in the wrong workspace exactly this way).
 func (c *Client) loadWorkspaces(ctx context.Context) {
 	c.mu.RLock()
 	done := c.loaded
@@ -83,8 +88,19 @@ func (c *Client) loadWorkspaces(ctx context.Context) {
 			w := c.workspaces[0]
 			c.active = &w
 		}
+		c.loadErr = nil
+		c.loaded = true
+		return
 	}
-	c.loaded = true
+	var refused *Err
+	if errors.As(err, &refused) && (refused.Code == http.StatusUnauthorized || refused.Code == http.StatusForbidden) {
+		// The API answers the listing itself (auth off, a workspace-less token): retrying will not
+		// change anything, so this counts as loaded — requests go without the workspace header.
+		c.loadErr = nil
+		c.loaded = true
+		return
+	}
+	c.loadErr = err // transient: leave loaded unset, the next call retries the listing
 }
 
 // Workspaces returns the account's workspaces and the active one's name (empty if the token has none).
@@ -92,7 +108,7 @@ func (c *Client) Workspaces(ctx context.Context) ([]Workspace, string) {
 	c.loadWorkspaces(ctx)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return append([]Workspace(nil), c.workspaces...), c.activeNameLocked()
+	return append([]Workspace(nil), c.workspaces...), c.displayNameLocked()
 }
 
 // Workspace is the active workspace's name for tool results.
@@ -100,7 +116,7 @@ func (c *Client) Workspace(ctx context.Context) string {
 	c.loadWorkspaces(ctx)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.activeNameLocked()
+	return c.displayNameLocked()
 }
 
 func (c *Client) activeNameLocked() string {
@@ -108,6 +124,19 @@ func (c *Client) activeNameLocked() string {
 		return ""
 	}
 	return c.active.Name
+}
+
+// displayNameLocked is the workspace name tool answers show. When no workspace is active because the
+// listing failed, it says so — a bare empty string would hide that every call lands in the token's own
+// workspace.
+func (c *Client) displayNameLocked() string {
+	if name := c.activeNameLocked(); name != "" {
+		return name
+	}
+	if c.loadErr != nil {
+		return "⚠ no workspace selected: the workspace list failed (" + c.loadErr.Error() + "); calls act in the token's own workspace"
+	}
+	return ""
 }
 
 // Switch makes the workspace with that name (or numeric id) active and returns the previous and the new name.
@@ -129,6 +158,10 @@ func (c *Client) Switch(ctx context.Context, name string) (prev, cur string, err
 		names := make([]string, 0, len(c.workspaces))
 		for _, w := range c.workspaces {
 			names = append(names, w.Name)
+		}
+		if c.loadErr != nil {
+			return prev, prev, &Err{http.StatusNotFound, fmt.Sprintf("the workspace list failed to load (%s); known: %s — try again shortly",
+				c.loadErr.Error(), strings.Join(names, ", "))}
 		}
 		return prev, prev, &Err{http.StatusNotFound, fmt.Sprintf("unknown workspace %q; known: %s", name, strings.Join(names, ", "))}
 	}

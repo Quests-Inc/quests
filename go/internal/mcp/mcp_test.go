@@ -788,3 +788,82 @@ func TestFollowQuestCreatesReplacesAndRemovesMirror(t *testing.T) {
 		t.Fatal(f.seen)
 	}
 }
+
+// The first GET /api/workspaces failing (the API briefly unreachable) used to be cached forever: the
+// process then worked without the workspace header until restarted, silently acting in the token's own
+// workspace (2026-12-03: a note and a quest landed in the wrong workspace this way).
+func TestWorkspaceListRetriesAfterFailure(t *testing.T) {
+	f := &fakeAPI{
+		routes: map[string]string{"GET /api/quests": `{"items":[],"total":0,"truncated":false}`},
+		fail:   map[string]int{"GET /api/workspaces": 500},
+	}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s, call(1, "list_quests", `{}`))
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, "no workspace selected") || !strings.Contains(text, "500") {
+		t.Fatalf("warning missing while the list is unknown: %s (isError=%v)", text, isErr)
+	}
+	resps = rpc(t, s, call(2, "switch_workspace", `{"name":"Тестовое"}`))
+	if text, isErr := result(t, resps[0]); !isErr || !strings.Contains(text, "failed to load") {
+		t.Fatalf("switch during failure: %q (isError=%v)", text, isErr)
+	}
+	f.mu.Lock()
+	delete(f.fail, "GET /api/workspaces")
+	f.mu.Unlock()
+	resps = rpc(t, s, call(3, "list_quests", `{}`))
+	if text, _ := result(t, resps[0]); !strings.Contains(text, `"workspace":"Основное"`) {
+		t.Fatalf("after recovery: %s", text)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var quests []int
+	for i, k := range f.seen {
+		if strings.HasPrefix(k, "GET /api/quests?") {
+			quests = append(quests, i)
+		}
+	}
+	if len(quests) != 2 {
+		t.Fatalf("requests: %v", f.seen)
+	}
+	if got := f.hdrs[quests[0]].Get(WorkspaceHeader); got != "" {
+		t.Fatalf("header while the list is unknown: %q", got)
+	}
+	if got := f.hdrs[quests[1]].Get(WorkspaceHeader); got != "1" {
+		t.Fatalf("header after recovery: %q", got)
+	}
+	var loads int
+	for _, k := range f.seen {
+		if strings.HasPrefix(k, "GET /api/workspaces?") {
+			loads++
+		}
+	}
+	if loads != 4 { // two failing calls list twice each (the call and its answer's workspace line), then the successful one
+		t.Fatalf("workspace list attempts: %d (%v)", loads, f.seen)
+	}
+}
+
+// A refusal to list workspaces (auth off, a workspace-less token) is definitive: it is cached, and the
+// following calls do not retry the listing.
+func TestWorkspaceListDeniedIsPermanent(t *testing.T) {
+	f := &fakeAPI{
+		routes: map[string]string{"GET /api/quests": `{"items":[],"total":0,"truncated":false}`},
+		fail:   map[string]int{"GET /api/workspaces": 403},
+	}
+	s, _ := newTestServer(t, f)
+	rpc(t, s, call(1, "list_quests", `{}`), call(2, "list_quests", `{}`))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var loads int
+	for _, k := range f.seen {
+		if strings.HasPrefix(k, "GET /api/workspaces?") {
+			loads++
+		}
+	}
+	if loads != 1 {
+		t.Fatalf("a denied listing must not retry: %d attempts (%v)", loads, f.seen)
+	}
+	for i, k := range f.seen {
+		if strings.HasPrefix(k, "GET /api/quests?") && f.hdrs[i].Get(WorkspaceHeader) != "" {
+			t.Fatalf("header without a list: %q", f.hdrs[i].Get(WorkspaceHeader))
+		}
+	}
+}
