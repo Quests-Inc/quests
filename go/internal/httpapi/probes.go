@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"time"
+
+	"github.com/quests-inc/quests/go/internal/platform/limits"
 )
 
 const probeInterval = 15 * time.Second
@@ -50,13 +53,31 @@ func (s *Server) probeWebDAV(ctx context.Context) {
 func (s *Server) probeClamAV(ctx context.Context) {
 	if s.ClamAV == nil || !s.ClamAV.Configured() {
 		s.Health.SetProbe("clamav", "disabled", "not configured")
+		limits.SetClamavStreamMax(0)
 		return
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	if err := s.ClamAV.Ping(pctx); err != nil {
 		s.Health.SetProbe("clamav", "offline", err.Error())
+		limits.SetClamavStreamMax(0)
 		return
 	}
-	s.Health.SetProbe("clamav", "ok", "")
+	// StreamMaxLength rides along with the ping: when a byte limit the admin raised is above it,
+	// uploads up to that limit pass the api and then die at the scan — say so instead of failing silently.
+	detail, status := "", "ok"
+	if max, err := s.ClamAV.StreamMaxLength(pctx); err == nil && max > 0 {
+		limits.SetClamavStreamMax(max)
+		for _, key := range []string{"upload_bytes", "git_bytes"} {
+			if clash := limits.StreamWarn(key, limits.Get(key)); clash != "" {
+				status = "warn"
+				detail = fmt.Sprintf("StreamMaxLength %s: %s", limits.HumanBytes(max), clash)
+				break
+			}
+		}
+		if status == "ok" {
+			detail = fmt.Sprintf("StreamMaxLength %s", limits.HumanBytes(max))
+		}
+	}
+	s.Health.SetProbe("clamav", status, detail)
 }

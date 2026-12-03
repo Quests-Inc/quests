@@ -108,7 +108,7 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 	res, err := h.ClamAV.Scan(r.Context(), bytes.NewReader(raw))
 	if err != nil {
 		// Unknown is not clean: refuse instead of storing an unscanned file.
-		writeErr(w, 503, "virus scan unavailable: "+err.Error())
+		scanFailed(w, err)
 		return
 	}
 	if res.Infected {

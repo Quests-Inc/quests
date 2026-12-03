@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -47,6 +48,7 @@ type Row struct {
 	Spec
 	Value  int64  `json:"value"`
 	Source string `json:"source"`
+	Warn   string `json:"warn,omitempty"`
 }
 
 var mu sync.RWMutex
@@ -124,9 +126,48 @@ func List() (map[string]Row, error) {
 				r.Source = "env"
 			}
 		}
+		r.Warn = StreamWarn(k, r.Value)
 		rows[k] = r
 	}
 	return rows, nil
+}
+
+// clamavStreamMax is the INSTREAM size limit clamd currently reports (0: unknown — probes have not
+// answered yet, or clamd is off). The health probes refresh it; a CLI run queries clamd itself.
+var clamavStreamMax atomic.Int64
+
+// SetClamavStreamMax records clamd's StreamMaxLength in bytes (0 = unknown).
+func SetClamavStreamMax(n int64) { clamavStreamMax.Store(n) }
+
+// ClamavStreamMax returns the cached StreamMaxLength (0 = unknown).
+func ClamavStreamMax() int64 { return clamavStreamMax.Load() }
+
+// streamWarn is the Row's human-readable clash with clamd's StreamMaxLength. Only the limits whose
+// streams clamd scans whole belong here — attachment_bytes is a per-workspace quota and the scan is
+// per file, so it does not clash with the stream cap.
+// StreamWarn is exported for the probes: the same clash the Row.Warn of a stream-scanned limit carries.
+func StreamWarn(key string, value int64) string {
+	if key != "upload_bytes" && key != "git_bytes" {
+		return ""
+	}
+	max := clamavStreamMax.Load()
+	if max <= 0 || value <= max {
+		return ""
+	}
+	return fmt.Sprintf("выше StreamMaxLength clamd (%s): поток больше лимита упадёт на скане вирусов", HumanBytes(max))
+}
+
+// HumanBytes renders a byte count the way admins speak about these limits (25M, 1G).
+func HumanBytes(n int64) string {
+	switch {
+	case n >= 1<<30 && n%(1<<30) == 0:
+		return fmt.Sprintf("%dG", n>>30)
+	case n >= 1<<20 && n%(1<<20) == 0:
+		return fmt.Sprintf("%dM", n>>20)
+	case n >= 1<<10 && n%(1<<10) == 0:
+		return fmt.Sprintf("%dK", n>>10)
+	}
+	return fmt.Sprintf("%dB", n)
 }
 func Get(key string) int64 {
 	rows, err := List()

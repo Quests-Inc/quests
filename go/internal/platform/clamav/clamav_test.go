@@ -107,7 +107,7 @@ func TestScanErrorReplyIsNotClean(t *testing.T) {
 	// never as Infected:false — otherwise an unscanned file reads as clean.
 	c := New(fakeClamd(t, "INSTREAM size limit exceeded. ERROR"))
 	_, err := c.Scan(context.Background(), strings.NewReader("too big"))
-	if !errors.Is(err, ErrUnavailable) {
+	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrStreamLimit) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 }
@@ -178,5 +178,32 @@ func TestParseVerdict(t *testing.T) {
 		if res.Infected != tt.infected || res.Signature != tt.sig {
 			t.Errorf("%q: got %+v, want infected=%v sig=%q", tt.reply, res, tt.infected, tt.sig)
 		}
+	}
+}
+
+func TestStreamMaxLength(t *testing.T) {
+	stats := "PONG\nMaxThreads: 10\nMaxQueue: 100\nStreamMaxLength: 209715200 (MB: 200)\nSolibs: 0\n"
+	c := New(fakeClamd(t, stats))
+	n, err := c.StreamMaxLength(context.Background())
+	if err != nil {
+		t.Fatalf("StreamMaxLength: %v", err)
+	}
+	if n != 200<<20 {
+		t.Fatalf("StreamMaxLength = %d, want %d", n, 200<<20)
+	}
+}
+
+func TestParseStreamMaxLength(t *testing.T) {
+	for stats, want := range map[string]int64{
+		"StreamMaxLength: 26214400 (MB: 25)\n": 25 << 20,
+		"StreamMaxLength: 1048576\n":           1 << 20,
+	} {
+		n, err := parseStreamMaxLength(stats)
+		if err != nil || n != want {
+			t.Errorf("parse %q: %d, %v; want %d", stats, n, err, want)
+		}
+	}
+	if _, err := parseStreamMaxLength("PONG\nMaxThreads: 1\n"); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("missing line: %v", err)
 	}
 }

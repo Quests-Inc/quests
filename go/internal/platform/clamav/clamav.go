@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,10 @@ import (
 // ErrUnavailable means clamd could not be reached or spoke unexpectedly.
 // Callers must treat it as "not scanned", never as "clean".
 var ErrUnavailable = errors.New("clamav: unavailable")
+
+// ErrStreamLimit marks the INSTREAM size-limit verdict: the api let the upload through, but clamd's
+// StreamMaxLength cut the scan. Callers turn it into a clear 413 instead of a generic scan failure.
+var ErrStreamLimit = errors.New("stream larger than StreamMaxLength")
 
 // chunkSize stays well under clamd's default StreamMaxLength per-chunk limits.
 const chunkSize = 64 << 10
@@ -61,6 +66,41 @@ func (c *Client) Ping(ctx context.Context) error {
 		return fmt.Errorf("%w: unexpected ping reply %q", ErrUnavailable, resp)
 	}
 	return nil
+}
+
+// StreamMaxLength asks clamd's STATS for the INSTREAM size limit — the same number clamdtop
+// shows. A stream larger than it fails the scan ("INSTREAM size limit exceeded"), whatever the
+// api's own upload limit allows, so the api keeps this number next to its byte limits.
+func (c *Client) StreamMaxLength(ctx context.Context) (int64, error) {
+	conn, err := c.dial(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("zSTATS\x00")); err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	resp, err := readResponse(conn)
+	if err != nil {
+		return 0, err
+	}
+	return parseStreamMaxLength(resp)
+}
+
+// parseStreamMaxLength reads "StreamMaxLength: 104857600 (MB: 100)" out of STATS output.
+func parseStreamMaxLength(stats string) (int64, error) {
+	for _, line := range strings.Split(stats, "\n") {
+		fields := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "StreamMaxLength:"))
+		if !strings.HasPrefix(strings.TrimSpace(line), "StreamMaxLength:") || len(fields) == 0 {
+			continue
+		}
+		n, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil || n <= 0 {
+			break
+		}
+		return n, nil
+	}
+	return 0, fmt.Errorf("%w: STATS has no StreamMaxLength", ErrUnavailable)
 }
 
 // Scan streams r to clamd and reports the verdict. An error means the file was
@@ -158,6 +198,8 @@ func parseVerdict(resp string) (Result, error) {
 	switch {
 	case resp == "":
 		return Result{}, fmt.Errorf("%w: empty reply", ErrUnavailable)
+	case strings.Contains(resp, "size limit exceeded"):
+		return Result{}, fmt.Errorf("%w: %s (%w)", ErrUnavailable, resp, ErrStreamLimit)
 	case strings.HasSuffix(resp, "ERROR"):
 		return Result{}, fmt.Errorf("%w: %s", ErrUnavailable, resp)
 	case strings.HasSuffix(resp, "OK"):
