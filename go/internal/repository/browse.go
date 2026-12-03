@@ -58,7 +58,11 @@ func (h *Handler) browse(w http.ResponseWriter, r *http.Request) {
 	view := View{CloneURL: h.cloneURL(r.Context(), repo), Branch: branch, Branches: []string{}, Commits: []Commit{}, Tree: []Entry{}}
 	if repo.Kind != "local" {
 		err = h.remoteView(r, repo, branch, path, &view)
-		if err == nil && !view.Empty {
+		// The tree must render fast: branches, commits and the directory itself ride the first
+		// response. The per-entry last-commit column is the least important part and costs one
+		// provider call per entry — it arrives with the follow-up ?entries=1 request, after the
+		// tree is already on screen. Local repos keep it inline: one git process for all entries.
+		if err == nil && !view.Empty && r.URL.Query().Get("entries") == "1" {
 			h.remoteEntryCommits(r, repo, &view)
 		}
 	} else {

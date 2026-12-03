@@ -1,15 +1,29 @@
 <script lang="ts">
- import {browseRepository,type Repository,type RepositoryView} from '@/shared/api/repositories.ts'
+ import {browseRepository,browseRepositoryEntries,type Repository,type RepositoryView} from '@/shared/api/repositories.ts'
  import {untrack} from 'svelte'
  import {ago} from '@/shared/lib/time.ts'
  import FileKindIcon from '@/shared/ui/FileKindIcon.svelte'
  import Icon from '@/shared/ui/Icon.svelte'
  import {copyText} from '@/shared/lib/clipboard.ts'
  let {repo}:{repo:Repository}=$props()
- let branch=$state(''),commit=$state(''),path=$state(''),data=$state<RepositoryView|null>(null),error=$state(''),loading=$state(false),revision=$state(0),force=$state(false),key=$state('')
+ let branch=$state(''),commit=$state(''),path=$state(''),data=$state<RepositoryView|null>(null),error=$state(''),loading=$state(false),timesLoading=$state(false),revision=$state(0),force=$state(false),key=$state('')
  $effect(()=>{const next=`${repo.id}:${repo.url}:${repo.branch}`;if(key!==next){key=next;branch=repo.branch;commit='';path='';data=null}})
  $effect(()=>{const id=repo.id,b=branch,p=path,c=commit;void revision;const refresh=untrack(()=>force);untrack(()=>{force=false});if(!b)return;const abort=new AbortController();loading=true;error=''
- void browseRepository(id,b,p,abort.signal,c,refresh).then(result=>{if(!abort.signal.aborted)data=result}).catch(e=>{if(!abort.signal.aborted)error=e.message||String(e)}).finally(()=>{if(!abort.signal.aborted)loading=false});return()=>abort.abort()})
+ void browseRepository(id,b,p,abort.signal,c,refresh).then(result=>{
+  if(abort.signal.aborted)return
+  data=result
+  // Файлы и коммиты уже на экране; времена последнего коммита по записям — самое медленное
+  // (вызов провайдеру на каждую запись), поэтому едут вторым запросом после рендера.
+  if(repo.kind!=='local'&&!result.empty) loadTimes(id,b,p,c,refresh,abort.signal)
+ }).catch(e=>{if(!abort.signal.aborted)error=e.message||String(e)}).finally(()=>{if(!abort.signal.aborted)loading=false});return()=>abort.abort()})
+ function loadTimes(id:number,b:string,p:string,c:string,refresh:boolean,sig:AbortSignal){
+  timesLoading=true
+  void browseRepositoryEntries(id,b,p,c,refresh).then(res=>{
+   if(sig.aborted||!data)return
+   const times=new Map(res.tree.map(e=>[e.path,e.last_commit]))
+   data={...data,tree:data.tree.map(e=>{const last=times.get(e.path);return last?{...e,last_commit:last}:e})}
+  }).catch(()=>{}).finally(()=>{if(!sig.aborted)timesLoading=false})
+ }
  const entries=$derived([...(data?.tree??[])].sort((a,b)=>Number(b.kind==='directory')-Number(a.kind==='directory')||a.name.localeCompare(b.name)))
  const clone=$derived(data?.clone_url?.startsWith('/')?`${location.origin}${data.clone_url}`:data?.clone_url||repo.url)
  const prefixCommand=$derived(clone?`git config --global url."${clone.slice(0,clone.lastIndexOf('/')+1)}".insteadOf "q:"`:'')
@@ -29,8 +43,8 @@
    <nav aria-label="Путь в репозитории"><button type="button" onclick={()=>path=''}>Корень</button>{#if path}<span> / {path}</span><button type="button" onclick={()=>path=path.split('/').slice(0,-1).join('/')}>↑ Выше</button>{/if}<code>{data.selected_commit?.slice(0,8)}</code></nav>
    <ul class="repo-tree">{#each entries as entry (entry.path)}<li>
     <span class="repo-entry">{#if entry.kind==='directory'}<button type="button" onclick={()=>path=entry.path}><Icon name="folder" size={17}/><span>{entry.name}/</span></button>{:else}<span class="repo-file"><FileKindIcon att={{filename:entry.name}} size={17}/><span>{entry.name}{entry.kind==='symlink'?' ↗':''}</span></span>{/if}</span>
-    <span class="repo-message" title={entry.last_commit?.title??'История недоступна'}>{entry.last_commit?.title??'—'}</span>
-    {#if entry.last_commit}<time datetime={entry.last_commit.date} title={`${entry.last_commit.author} · ${new Date(entry.last_commit.date).toLocaleString()}`}>{ago(entry.last_commit.date)}</time>{:else}<span class="repo-date">—</span>{/if}
+    <span class="repo-message" title={entry.last_commit?.title??(timesLoading?'Уточняю историю…':'История недоступна')}>{entry.last_commit?.title??(timesLoading?'…':'—')}</span>
+    {#if entry.last_commit}<time datetime={entry.last_commit.date} title={`${entry.last_commit.author} · ${new Date(entry.last_commit.date).toLocaleString()}`}>{ago(entry.last_commit.date)}</time>{:else}<span class="repo-date">{timesLoading?'…':'—'}</span>{/if}
    </li>{/each}</ul>
   {/if}
  {/if}

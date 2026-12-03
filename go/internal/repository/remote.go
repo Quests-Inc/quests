@@ -288,13 +288,16 @@ func escapeParts(path string) []string {
 // Host APIs expose path history separately. Bound concurrent requests and total
 // latency; missing metadata must not make the directory itself unavailable.
 func (h *Handler) remoteEntryCommits(r *http.Request, repo Record, view *View) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	// One provider call per entry, and GitHub's path-filtered commits are slow on their side.
+	// More slots in flight is the only lever here; the egress client's own per-workspace
+	// concurrency still gates what actually goes out.
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	r = r.WithContext(ctx)
 	u, _ := url.Parse(repo.URL)
 	project := strings.Trim(strings.TrimSuffix(u.Path, ".git"), "/")
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 2)
+	slots := make(chan struct{}, 4)
 
 	for i := range view.Tree {
 		select {

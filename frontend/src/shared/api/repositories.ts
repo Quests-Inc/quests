@@ -33,17 +33,20 @@ export type RepositoryView = {
 type Catalog = { items: Repository[]; quota_bytes: number }
 let catalog: Promise<Catalog> | undefined
 const views = new Map<string, Promise<RepositoryView>>()
+const entryViews = new Map<string, Promise<RepositoryView>>()
 let generation = 0
 let catalogUntil = 0
 export function resetRepositorySession() {
   generation++
   catalog = undefined
   views.clear()
+  entryViews.clear()
   repositoryRefs.labels = {}
 }
 export function invalidateRepository(id: number) {
   catalog = undefined
   for (const key of views.keys()) if (key.startsWith(`${id}:`)) views.delete(key)
+  for (const key of entryViews.keys()) if (key.startsWith(`${id}:`)) entryViews.delete(key)
 }
 export function listRepositories() {
   if (!catalog || Date.now() > catalogUntil) {
@@ -111,4 +114,27 @@ export async function browseRepository(
   const result = await pending
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   return result
+}
+
+/**
+ * The per-entry last-commit column is the slowest part of a remote browse (one provider call per
+ * entry), so it travels separately: the tree renders from browseRepository, then this fills in the
+ * times. Same shape as RepositoryView; only tree[].last_commit matters here.
+ */
+export async function browseRepositoryEntries(id: number, branch: string, path: string, commit = '', refresh = false) {
+  if (refresh) invalidateRepository(id)
+  const key = `${id}:${JSON.stringify([branch, path, commit])}`
+  let pending = entryViews.get(key)
+  if (!pending) {
+    pending = request<RepositoryView>(
+      `/api/repositories/${id}/browse?branch=${encodeURIComponent(branch)}&path=${encodeURIComponent(path)}&commit=${encodeURIComponent(commit)}&entries=1`
+    )
+    if (entryViews.size >= 128) entryViews.delete(entryViews.keys().next().value!)
+    entryViews.set(key, pending)
+    const current = pending
+    void pending.catch(() => {
+      if (entryViews.get(key) === current) entryViews.delete(key)
+    })
+  }
+  return pending
 }
