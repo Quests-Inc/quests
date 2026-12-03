@@ -788,3 +788,49 @@ func TestFollowQuestCreatesReplacesAndRemovesMirror(t *testing.T) {
 		t.Fatal(f.seen)
 	}
 }
+
+func TestRepositoryTools(t *testing.T) {
+	f := &fakeAPI{routes: map[string]string{
+		"GET /api/repositories":     `{"items":[{"id":8,"slug":"oevm-77","title":"Курсовая ОЭВМ №77","kind":"local","url":"","branch":"main","has_token":false,"clone_url":"/git/osn/oevm-77.git","bytes":1234,"links":[{"kind":"quest","id":9}]},{"id":12,"slug":"new-local","title":"Новая","kind":"local","branch":"main","clone_url":"/git/osn/new-local.git"}],"quota_bytes":1073741824}`,
+		"POST /api/repositories":    `{"id":12}`,
+		"PATCH /api/repositories/8": `{"ok":true}`,
+	}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s, call(1, "repo_list", `{}`))
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, `"clone_path":"/git/osn/oevm-77.git"`) || !strings.Contains(text, `"total":2`) || !strings.Contains(text, "new-local") {
+		t.Fatalf("repo_list: %s", text)
+	}
+	resps = rpc(t, s, call(2, "repo_create", `{"title":"Новая","slug":"new-local"}`))
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, `"id":12`) || !strings.Contains(text, "/git/osn/new-local.git") || !strings.Contains(text, "basic auth") {
+		t.Fatalf("repo_create: %s (isError=%v)", text, isErr)
+	}
+	resps = rpc(t, s, call(3, "repo_create", `{"title":"x","kind":"github"}`))
+	if text, isErr := result(t, resps[0]); !isErr || !strings.Contains(text, "422: url required") {
+		t.Fatalf("github without url: %s (isError=%v)", text, isErr)
+	}
+	resps = rpc(t, s, call(4, "repo_update", `{"id":8,"branch":"trunk"}`))
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, `"ok":true`) {
+		t.Fatalf("repo_update: %s (isError=%v)", text, isErr)
+	}
+	if text, isErr := result(t, rpc(t, s, call(5, "repo_update", `{"id":8}`))[0]); !isErr || !strings.Contains(text, "provide at least one field") {
+		t.Fatalf("empty update: %s", text)
+	}
+	var patchSeen bool
+	for _, k := range f.seen {
+		if strings.HasPrefix(k, "PATCH /api/repositories/8?") {
+			patchSeen = true
+		}
+	}
+	if !patchSeen {
+		t.Fatalf("requests: %v", f.seen)
+	}
+}
+
+func TestRepoCreateSlugTaken(t *testing.T) {
+	f := &fakeAPI{fail: map[string]int{"POST /api/repositories": 409}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s, call(1, "repo_create", `{"title":"x"}`))
+	if text, isErr := result(t, resps[0]); !isErr || !strings.HasPrefix(text, "409:") {
+		t.Fatalf("taken slug: %s (isError=%v)", text, isErr)
+	}
+}

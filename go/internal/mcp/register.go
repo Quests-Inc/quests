@@ -20,7 +20,7 @@ func New(c *Client, version string) *Server {
 	s := NewServer("quests", version, Instructions())
 	for _, group := range [][]Tool{
 		calendarTools(c), workspaceTools(c), questTools(c), stepTools(c), questlineTools(c), noteTools(c),
-		templateTools(c), scriptTools(c), hookTools(c), tagTools(c), secretTools(c), valueTools(c), runnerTools(c), graphTools(c), assetTools(c),
+		templateTools(c), scriptTools(c), hookTools(c), tagTools(c), secretTools(c), valueTools(c), runnerTools(c), graphTools(c), assetTools(c), repositoryTools(c),
 	} {
 		s.Add(group...)
 	}

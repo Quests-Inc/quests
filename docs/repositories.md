@@ -115,3 +115,24 @@ for the branches/commits/tree API endpoints. Private repositories work when the
 token has access (including required organization approval). Repository tree and
 history are shared with the workspace's members; this token is not a per-member
 provider authorization.
+
+## MCP tools
+
+The `quests` MCP server exposes the catalog as three tools, so an agent can work
+with repositories without raw API calls. The tools carry metadata only — actual
+clone/push stays ordinary git, driven by the agent itself.
+
+- `repo_list` — the workspace catalog: id, slug, title, kind, default branch,
+  size, clone path, links, and the workspace quota.
+- `repo_create` — create a repository (owner-only): a local bare repo, or a
+  github/gitlab mirror with an optional read-token; can also link it to a
+  quest/questline/note in the same call. The answer includes the absolute clone
+  path and the push recipe. A taken slug answers 409 with the API's message.
+- `repo_update` — change title, slug (the named clone path changes with it),
+  default branch, the provider URL, or replace/remove the provider read-token
+  (an empty string removes it).
+
+There is deliberately no `repo_delete`: the HTTP API has no delete endpoint
+either. The push recipe for local repositories: push to the clone path with
+basic auth — your account login as the username and a token of that workspace
+as the password; push is owner-only.
