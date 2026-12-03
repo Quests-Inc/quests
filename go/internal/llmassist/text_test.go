@@ -1,6 +1,10 @@
 package llmassist
 
 import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -64,5 +68,77 @@ func TestLimitWords(t *testing.T) {
 	}
 	if !strings.Contains(ContinueSystem(3), "3 слов") || !strings.Contains(ContinueSystem(1), "1 слова") {
 		t.Fatalf("prompt: %q %q", ContinueSystem(3), ContinueSystem(1))
+	}
+}
+
+func TestCompleteSkipsReasoningForEveryProvider(t *testing.T) {
+	old := httpDo
+	var got map[string]any
+	httpDo = func(_ *http.Client, r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatalf("body: %v", err)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"мукой"}}]}`)),
+			Header:     make(http.Header),
+		}, nil
+	}
+	t.Cleanup(func() { httpDo = old })
+
+	for _, provider := range []string{"custom", "groq", "openai"} {
+		got = nil
+		out, err := Complete(context.Background(), Settings{
+			Provider: provider, APIKey: "k", BaseURL: "https://example.com/v1", Model: "m",
+		}, "sys", "Тесто замешивают вместе с", 0, 12)
+		if err != nil || out != "мукой" {
+			t.Fatalf("%s: %v %q", provider, err, out)
+		}
+		if got["reasoning_effort"] != "none" || got["think"] != false {
+			t.Fatalf("%s payload: effort=%#v think=%#v", provider, got["reasoning_effort"], got["think"])
+		}
+	}
+}
+
+func TestCompleteDropsReasoningSwitchWhenProviderRejectsIt(t *testing.T) {
+	old := httpDo
+	var calls []map[string]any
+	httpDo = func(_ *http.Client, r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("body: %v", err)
+		}
+		calls = append(calls, body)
+		if len(calls) == 1 {
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"unsupported parameter: reasoning_effort"}}`)),
+				Header:     make(http.Header),
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"мукой"}}]}`)),
+			Header:     make(http.Header),
+		}, nil
+	}
+	t.Cleanup(func() { httpDo = old })
+
+	out, err := Complete(context.Background(), Settings{
+		Provider: "groq", APIKey: "k", BaseURL: "https://example.com/v1", Model: "m",
+	}, "sys", "text", 0, 12)
+	if err != nil || out != "мукой" {
+		t.Fatalf("complete: %v %q", err, out)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("calls: %d", len(calls))
+	}
+	if _, ok := calls[1]["reasoning_effort"]; ok {
+		t.Fatalf("retry still sets reasoning_effort")
+	}
+	if _, ok := calls[1]["think"]; ok {
+		t.Fatalf("retry still sets think")
 	}
 }

@@ -18,6 +18,9 @@ const (
 )
 
 // Complete asks the chat model for one short plain-text answer.
+// This is the text role (continuation, summary, facts): reasoning stays off for every
+// provider. A model that does not think ignores the switch; one that rejects it is asked again
+// without the switch.
 func Complete(ctx context.Context, settings Settings, system, user string, temperature float64, maxTokens int) (string, error) {
 	if settings.APIKey == "" && !settings.Local {
 		return "", llmErrf("нужен ключ LLM: задайте провайдера и ключ в «Настройки → Ассистент»")
@@ -34,7 +37,7 @@ func Complete(ctx context.Context, settings Settings, system, user string, tempe
 	}
 	endpoint := settings.BaseURL + "/chat/completions"
 	if settings.Local {
-		// The OpenAI route on Ollama spends max_tokens on reasoning and returns an empty content.
+		// Native Ollama route. Its OpenAI route would spend max_tokens on reasoning.
 		endpoint = localChatURL(settings.BaseURL)
 		payload["stream"] = false
 		payload["think"] = false
@@ -42,14 +45,42 @@ func Complete(ctx context.Context, settings Settings, system, user string, tempe
 	} else {
 		payload["temperature"] = temperature
 		payload["max_tokens"] = maxTokens
+		// "think" is the native flag; the OpenAI route ignores it and honors reasoning_effort.
+		payload["think"] = false
+		payload["reasoning_effort"] = "none"
 	}
+	for attempt := 0; attempt < 2; attempt++ {
+		raw, status, err := postChat(ctx, settings, endpoint, payload)
+		if err != nil {
+			return "", err
+		}
+		if status < 400 {
+			return chatContent(raw)
+		}
+		if attempt == 0 && status == http.StatusBadRequest && rejectsReasoningSwitch(raw) {
+			delete(payload, "think")
+			delete(payload, "reasoning_effort")
+			continue
+		}
+		detail := string(raw)
+		if settings.Untrusted || settings.Local {
+			detail = ""
+		} else if len(detail) > 400 {
+			detail = detail[:400]
+		}
+		return "", llmErrf("провайдер ответил HTTP %d %s", status, detail)
+	}
+	return "", llmErrf("пустой ответ провайдера")
+}
+
+func postChat(ctx context.Context, settings Settings, endpoint string, payload map[string]any) ([]byte, int, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", err
+		return nil, 0, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -59,22 +90,22 @@ func Complete(ctx context.Context, settings Settings, system, user string, tempe
 	req.Header.Set("User-Agent", "quests-bot/1.0")
 	resp, err := do(settings, req)
 	if err != nil {
-		return "", llmErrf("не удалось связаться с провайдером: %v", err)
+		return nil, 0, llmErrf("не удалось связаться с провайдером: %v", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		return nil, 0, err
 	}
-	if resp.StatusCode >= 400 {
-		detail := string(raw)
-		if settings.Untrusted || settings.Local {
-			detail = ""
-		} else if len(detail) > 400 {
-			detail = detail[:400]
-		}
-		return "", llmErrf("провайдер ответил HTTP %d %s", resp.StatusCode, detail)
-	}
+	return raw, resp.StatusCode, nil
+}
+
+func rejectsReasoningSwitch(raw []byte) bool {
+	low := strings.ToLower(string(raw))
+	return strings.Contains(low, "reasoning_effort") || strings.Contains(low, "think")
+}
+
+func chatContent(raw []byte) (string, error) {
 	var parsed struct {
 		Choices []struct {
 			Message struct {
