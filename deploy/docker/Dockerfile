@@ -84,16 +84,31 @@ RUN apt-get update \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install -y --no-install-recommends postgresql-client-17 git \
     && rm -rf /var/lib/apt/lists/*
+# The markup workers (line roles, punctuation, emphasis) run in-process one-line JSON workers
+# (tools/*/serve.py) that import torch and transformers — Debian's bare python3 is not enough.
+# CPU wheels only (tiny-model inference); the versions are the ones the bench venv validated.
+# PEP 668: Debian's system python needs --break-system-packages for a bare pip install.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --break-system-packages --no-cache-dir torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --break-system-packages --no-cache-dir transformers==5.25.0
 COPY --from=go-build /out/quests-server /usr/local/bin/quests-server
 COPY --from=go-build /out/quests /usr/local/bin/quests
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 COPY models /app/models
+COPY tools/mdlabel/serve.py /app/tools/mdlabel/serve.py
+COPY tools/rupunct/serve.py /app/tools/rupunct/serve.py
+COPY tools/emphasis/serve.py /app/tools/emphasis/serve.py
 # `quests` (the Go CLI) is on PATH for the operator's hook scripts.
 WORKDIR /app
 ENV QUESTS_HOST=0.0.0.0 \
     QUESTS_PORT=8765 \
     QUESTS_ROOT=/app \
-    QUESTS_DATA_DIR=/app/data
+    QUESTS_DATA_DIR=/app/data \
+    QUESTS_MDLABEL_PY=/usr/bin/python3 \
+    QUESTS_RUPUNCT_PY=/usr/bin/python3 \
+    QUESTS_EMPHASIS_PY=/usr/bin/python3
 EXPOSE 8765
 RUN mkdir -p /app/data
 VOLUME ["/app/data"]
