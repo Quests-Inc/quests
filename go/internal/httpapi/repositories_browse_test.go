@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/quests-inc/quests/go/internal/platform/egress"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -74,15 +75,25 @@ func TestBrowseEntriesAreASeparateRequest(t *testing.T) {
 	handler.Register(mux)
 	server := httptest.NewServer(s.withWorkspace(mux))
 	defer server.Close()
+	// Requests must go through THIS mux: it carries the handler with the fake egress.
+	// s.Handler() would rebuild the wiring with the server's own (nil) client.
 	call := func(method, path, body string, want int) map[string]any {
 		t.Helper()
-		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
-		if w.Code != want {
-			t.Fatalf("%s %s = %d %s", method, path, w.Code, w.Body.String())
+		req, err := http.NewRequest(method, server.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != want {
+			raw, _ := io.ReadAll(resp.Body)
+			t.Fatalf("%s %s = %d %s", method, path, resp.StatusCode, raw)
 		}
 		var out map[string]any
-		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return out
 	}
 	made := call("POST", "/api/repositories", `{"title":"Slow times","kind":"github","url":"https://github.com/team/repo"}`, 201)
