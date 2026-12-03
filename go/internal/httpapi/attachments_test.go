@@ -414,12 +414,28 @@ func TestAttachmentInfectedRejected(t *testing.T) {
 func TestAttachmentScannerDownIs503(t *testing.T) {
 	dav := newFakeDAV()
 	t.Cleanup(dav.Close)
-	clam := fakeClamd(t, "INSTREAM size limit exceeded. ERROR")
+	clam := fakeClamd(t, "engine ERROR: unexpected failure")
 	s := newAttachmentServer(t, dav.URL, clam, 0)
 	qid := seedQuest(t, s)
 	w := postFile(t, s.Handler(), fmt.Sprintf("/api/quests/%d/attachments", qid), "a.txt", "", []byte("ok"))
 	if w.Code != 503 {
 		t.Fatalf("status = %d want 503 body %s", w.Code, w.Body.String())
+	}
+}
+
+// The api let the upload through, but clamd's StreamMaxLength cut the scan: a limit clash, not an outage.
+func TestAttachmentPastClamdStreamLimitIs413(t *testing.T) {
+	dav := newFakeDAV()
+	t.Cleanup(dav.Close)
+	clam := fakeClamd(t, "INSTREAM size limit exceeded. ERROR")
+	s := newAttachmentServer(t, dav.URL, clam, 0)
+	qid := seedQuest(t, s)
+	w := postFile(t, s.Handler(), fmt.Sprintf("/api/quests/%d/attachments", qid), "a.txt", "", []byte("ok"))
+	if w.Code != 413 {
+		t.Fatalf("status = %d want 413 body %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "StreamMaxLength") || !strings.Contains(w.Body.String(), "CLAMD_CONF_StreamMaxLength") {
+		t.Fatalf("body should name the knob: %s", w.Body.String())
 	}
 }
 
