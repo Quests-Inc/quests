@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"github.com/quests-inc/quests/go/internal/platform/egress"
@@ -56,7 +57,13 @@ func (f *fakeBrowseEgress) snapshot() []string {
 func TestBrowseEntriesAreASeparateRequest(t *testing.T) {
 	s := newAttachmentServer(t, "", "", 0)
 	s.DataDir = t.TempDir()
-	if err := s.Store.Execution.SetEgressGrant(context.Background(), 1, true); err != nil {
+	// The API role cannot grant itself outgoing HTTP: the administrator does it as the database owner.
+	owner, err := sql.Open("pgx", s.Store.DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	if _, err := owner.Exec(`INSERT INTO egress_grant (workspace_id, enabled, updated_at) VALUES (1, 1, now())`); err != nil {
 		t.Fatal(err)
 	}
 	eg := &fakeBrowseEgress{}
