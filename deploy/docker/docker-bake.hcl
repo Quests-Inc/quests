@@ -39,6 +39,23 @@ target "api" {
   tags     = ["${API_IMAGE}:${TAG}"]
 }
 
+# The markup workers' python base, published separately (quest=630): PYTAG changes only when the
+# hashed api-python block in the Dockerfile changes, so the ~1.3 GB layer keeps its digest across
+# releases. Releases set PYTHON_IMAGE and PYTAG and pass PYTHON_BASE to the api target.
+variable "PYTHON_IMAGE" {
+  default = "quests-api-python"
+}
+
+variable "PYTAG" {
+  default = "local"
+}
+
+target "api-python" {
+  inherits = ["_common"]
+  target   = "api-python"
+  tags     = ["${PYTHON_IMAGE}:${PYTAG}"]
+}
+
 target "bot" {
   inherits = ["_common"]
   target   = "bot"

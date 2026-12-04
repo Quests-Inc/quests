@@ -69,10 +69,31 @@ COPY src ./src
 # Core only (dotenv/tzdata) for the bot and STT images below.
 RUN uv sync --locked --no-dev
 
+# >>> api-python: the markup workers' python (line roles, punctuation, emphasis run in-process
+# one-line JSON workers tools/*/serve.py that import torch and transformers). Published as its own
+# image (see release-plan.sh and release.yml): the layer is ~1.3 GB and release pulls stay small only
+# if its digest does not churn between releases. release-plan.sh hashes THIS BLOCK to decide whether
+# the base needs a rebuild; do not move the markers. CPU wheels only; PyTorch's index rides as an
+# EXTRA index (--index-url would displace PyPI and torch's own dependencies stop resolving); PEP 668
+# needs --break-system-packages for Debian's system python. --no-compile drops the bytecode from the
+# layer; the first worker start compiles into the container's own layer instead.
+FROM debian:bookworm-slim AS api-python
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --break-system-packages --no-cache-dir --no-compile torch==2.15.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu \
+    && pip install --break-system-packages --no-cache-dir --no-compile transformers==5.25.0 \
+    && apt-get purge -y python3-pip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+# <<< api-python
+
 # --- API runtime: Go server + SPA. The server migrates its own schema (embedded migrations), PDF export is
 # in-process Go (go/internal/pdfdoc), and the server executes no user shell: check/emit/hook Code run on
 # runners (quests-runner). Trusted sinks may dial HTTP/unix; pg_dump is for backups. ---
-FROM debian:bookworm-slim AS api
+# PYTHON_BASE defaults to the local api-python stage above (dev and CI build everything in one graph);
+# releases pin the published base image so the fat python layers keep their digests across releases
+# (quest=630). Dropping pip above is safe: runtime imports need python3, not pip.
+ARG PYTHON_BASE=api-python
+FROM ${PYTHON_BASE} AS api
 LABEL org.opencontainers.image.source="https://github.com/Quests-Inc/quests"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates tzdata poppler-utils \
@@ -84,16 +105,6 @@ RUN apt-get update \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install -y --no-install-recommends postgresql-client-17 git \
     && rm -rf /var/lib/apt/lists/*
-# The markup workers (line roles, punctuation, emphasis) run in-process one-line JSON workers
-# (tools/*/serve.py) that import torch and transformers — Debian's bare python3 is not enough.
-# CPU wheels only (tiny-model inference); the versions are the ones the bench venv validated.
-# PyTorch's index rides as an EXTRA index: with --index-url it would displace PyPI and torch's
-# own dependencies stop resolving. PEP 668: Debian's system python needs --break-system-packages.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-pip \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip install --break-system-packages --no-cache-dir torch==2.15.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu \
-    && pip install --break-system-packages --no-cache-dir transformers==5.25.0
 COPY --from=go-build /out/quests-server /usr/local/bin/quests-server
 COPY --from=go-build /out/quests /usr/local/bin/quests
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
