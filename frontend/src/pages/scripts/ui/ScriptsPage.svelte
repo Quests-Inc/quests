@@ -1,5 +1,7 @@
 <script lang="ts">
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
+  import QuickCards from '@/shared/ui/QuickCards.svelte'
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import { untrack } from 'svelte'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
@@ -19,6 +21,7 @@
   import VersionsModal from './VersionsModal.svelte'
   import TryModal from './TryModal.svelte'
   import { openTarget } from '@/shared/lib/openTarget.ts'
+  import { ago } from '@/shared/lib/time.ts'
   import CodeNodeModal from './CodeNodeModal.svelte'
   import Inspector from './Inspector.svelte'
   import NodeMetaModal from './NodeMetaModal.svelte'
@@ -51,6 +54,13 @@
   const remoteSearch = createEntitySearch(() => search.trim() ? {q:search,types:['script']} : null, {all:true})
   const shown = $derived(remoteSearch.select(scriptsList.items,'script'))
   const groups = $derived(groupScripts(shown, PURPOSES, PURPOSE_NONE))
+  /** «Недавно изменённые» on the empty intro: newest first, a row per card. */
+  const recentScripts = $derived(
+    [...scriptsList.items]
+      .sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))
+      .slice(0, 8)
+      .map((s) => ({ id: s.id, title: s.title, icon: 'terminal', meta: s.updated_at ? ago(s.updated_at) : '' }))
+  )
   function fold(key: string) {
     const next = new Set(folded)
     if (!next.delete(key)) next.add(key)
@@ -312,7 +322,15 @@
           {/if}
         </section>
       {:else}
-        <p class="empty">{search.trim() ? 'Ничего не найдено' : 'Скриптов пока нет. «+» создаёт пустой.'}</p>
+        {#if search.trim()}
+          <EmptyState variant="inline" title="Ничего не найдено" />
+        {:else}
+          <EmptyState variant="inline" title="Скриптов пока нет. «+» создаёт пустой.">
+            {#snippet children()}
+              <button type="button" class="btn btn--accent" onclick={() => void createEmpty()}>Создать скрипт</button>
+            {/snippet}
+          </EmptyState>
+        {/if}
       {/each}
     </div>
     <SidebarPicked count={grp.multi.size} onClear={() => grp.multi.clear()} />
@@ -321,13 +339,17 @@
 
   <section class="scripts__main formscope">
     {#if selectedId == null}
-      <div class="scripts__empty">
-        <h2>Скрипты</h2>
-        <p class="explain">
-          Скрипт — это схема из нод: источник читает шаг или заметку, нода кода выполняется на раннере, разбор проверяет ответ,
-          приёмник записывает результат. Выберите скрипт слева или создайте новый: пустое поле, куда ноды и целые графы добавляются правым кликом.
-        </p>
-      </div>
+      <EmptyState
+        variant="panel"
+        title="Скрипты"
+        hint="Скрипт — это схема из нод: источник читает шаг или заметку, нода кода выполняется на раннере, разбор проверяет ответ, приёмник записывает результат. Выберите скрипт слева или создайте новый: пустое поле, куда ноды и целые графы добавляются правым кликом."
+      >
+        {#snippet children()}
+          {#if recentScripts.length}
+            <QuickCards items={recentScripts} onSelect={(id) => pick(Number(id))} label="Недавно изменённые" />
+          {/if}
+        {/snippet}
+      </EmptyState>
     {:else}
       <div class="scripts__bar">
       <input type="text" class="scripts__title" bind:value={ed.title} aria-label="Название скрипта" />
@@ -573,14 +595,6 @@
     gap: 0.6rem;
     padding: 1rem 1.25rem 1.25rem;
     overflow: hidden;
-  }
-  .scripts__empty {
-    max-width: 52rem;
-    display: grid;
-    gap: 0.8rem;
-  }
-  .scripts__empty h2 {
-    margin: 0;
   }
   .scripts__bar {
     display: flex;

@@ -2,6 +2,7 @@
   import { tick } from 'svelte'
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import SearchState from './SearchState.svelte'
+  import EmptyState from './EmptyState.svelte'
   import { filterMenuItems } from '@/shared/lib/menuSearch.ts'
 
   type CtxItem = {
@@ -252,7 +253,7 @@
         {#if searchedBranch}<SearchState pending={menuSearch.pending} error={menuSearch.error} />{/if}
       {/if}
       {#if b.search && !shown.length}
-        <div class="ctx-menu__empty">Ничего не найдено</div>
+        <EmptyState variant="inline" title="Ничего не найдено" />
       {/if}
       {#if b.grid}
         <div class="ctx-grid" style:grid-template-columns="repeat({gridSize}, 0.85rem)">
@@ -294,12 +295,6 @@
     background: var(--color-bg, #121212);
     color: inherit;
     font: inherit;
-  }
-
-  .ctx-menu__empty {
-    padding: 0.4rem 0.6rem;
-    color: var(--color-fg-muted, #9a9a9a);
-    font-size: var(--text-sm, 0.875rem);
   }
 
   .ctx-menu {

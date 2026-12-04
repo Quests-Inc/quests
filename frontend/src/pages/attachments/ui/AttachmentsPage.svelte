@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import PageLayout from '@/shared/ui/PageLayout.svelte'
   import PageToolbar from '@/shared/ui/PageToolbar.svelte'
   import OptionPills from '@/shared/ui/OptionPills.svelte'
@@ -338,9 +339,13 @@
   <div class="attpage__split">
     <div class="attpage__list" class:attpage__list--cards={view === 'cards'}>
       {#if attachments.length === 0}
-        <p class="empty">Вложений пока нет — их вешают на квесты, квестлайны и заметки.</p>
+        <EmptyState variant="panel" title="Вложений пока нет" hint="Их вешают на квесты, квестлайны и заметки." />
       {:else if filtered.length === 0}
-        <p class="empty">Ничего не найдено</p>
+        <EmptyState variant="panel" title="Ничего не найдено">
+          {#snippet children()}
+            <button type="button" class="btn btn--ghost" onclick={() => (search = '')}>Сбросить</button>
+          {/snippet}
+        </EmptyState>
       {:else if grouped}
         {#each groups as g (g.key)}
           {@const isFolded = foldedGroups.has(String(g.key))}
@@ -577,11 +582,6 @@
     overflow: auto;
     padding: 0.35rem 0 1rem;
     min-height: 0;
-  }
-
-  .empty {
-    margin: 1.5rem 1rem;
-    color: var(--color-fg-muted, #9a9a9a);
   }
 
   .attpage__group {

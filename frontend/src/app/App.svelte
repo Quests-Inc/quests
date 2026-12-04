@@ -140,6 +140,7 @@
   let refLabels = $derived(buildRefLabels({ notes, quests, questlines, templates: templateStore.list, attachments: allAttachments, events: calendarEvents }))
   bindRefRegistries(() => ({ notes, quests, questlines, events: calendarEvents, labels: refLabels }))
   const rememberNotes = () => { if (noteHold.complete) nav.setKnownNotes(noteCatalog.list.map((n) => n.id)) }
+  $effect(() => { if (quests.length || notes.length) nav.setKnownCenters(quests.map((q) => q.id), notes.map((n) => n.id)) }) // MRU cleanup once catalogs are loaded.
   async function load({ silent = false } = {}) {
     if (!silent) loading = true
     if (!silent) error = ''
@@ -733,7 +734,7 @@
       onStepEditInput={(v) => (desk.stepEditValue = v)}
       onDeleteAnimDone={desk.del.animDone}
       consumeRemoteEdit={desk.consumeRemoteEdit}
-      onRef={onJournalRef}
+      onRef={onJournalRef} onCreate={() => desk.openCreate()}
     />
   {/if}
   </div>
@@ -750,7 +751,7 @@
         rootNonce={nav.graphVisit}
         {questlines} labels={refLabels}
         onCenter={onGraphCenter}
-        onOpen={onGraphOpen}
+        onOpen={onGraphOpen} centerHistory={nav.recentCenters}
       />
     </div>
     </div>

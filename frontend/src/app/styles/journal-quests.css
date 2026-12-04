@@ -429,8 +429,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.empty,
-.detail__empty {
+.empty {
   padding: var(--space-5, 1.5rem);
   color: var(--color-fg-muted, #9a9a9a);
   font-family: var(--font-ui, sans-serif);
@@ -438,10 +437,6 @@
   min-height: 0;
   display: grid;
   place-items: center;
-}
-
-.detail__empty {
-  height: 100%;
 }
 
 /* Quests picked with Ctrl/Shift-click: a tinted row and an accent bar on the left. Hover is deliberately

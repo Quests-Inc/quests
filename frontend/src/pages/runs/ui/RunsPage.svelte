@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { sidebars, SIDEBAR_ONE_PANE } from '@/shared/lib/sidebar.svelte.ts'
   import Icon from '@/shared/ui/Icon.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import Picker from '@/shared/ui/Picker.svelte'
   import OptionPills from '@/shared/ui/OptionPills.svelte'
   import FilterChip from '@/shared/ui/FilterChip.svelte'
@@ -217,7 +218,9 @@
             </button>
           </li>
         {:else}
-          <li class="runs__empty">{loading ? 'Загрузка…' : error || 'Запусков нет. Они хранятся не меньше трёх дней и не меньше 50 последних на каждый источник.'}</li>
+          <li class="runs__empty">
+            <EmptyState variant="inline" title={loading ? 'Загрузка…' : error || 'Запусков нет. Они хранятся не меньше трёх дней и не меньше 50 последних на каждый источник.'} />
+          </li>
         {/each}
         {#if more}
           <li><button type="button" class="btn btn--ghost runs__more" disabled={loading} onclick={() => void load(true)}>Ещё</button></li>
@@ -228,13 +231,11 @@
 
   <section class="runs__main">
     {#if selected == null}
-      <div class="runs__intro">
-        <h2>Запуски</h2>
-        <p class="explain">
-          Каждый запуск скрипта: проверка шага или заметки, эмит шаблона, хук, вставка в тексте и проверка из редактора. Выберите
-          запуск слева: видно, какая нода сработала, что ушло по каждому выходу и что ответил раннер.
-        </p>
-      </div>
+      <EmptyState
+        variant="panel"
+        title="Запуски"
+        hint="Каждый запуск скрипта: проверка шага или заметки, эмит шаблона, хук, вставка в тексте и проверка из редактора. Выберите запуск слева: видно, какая нода сработала, что ушло по каждому выходу и что ответил раннер."
+      />
     {:else if detailError}
       <p class="runs__error" role="alert">{detailError}</p>
     {:else if !detail}
@@ -419,9 +420,6 @@
   .runs__main {
     overflow: auto;
     padding: 1rem 1.25rem;
-  }
-  .runs__intro {
-    max-width: 40rem;
   }
   .runs__error {
     color: var(--color-danger, #b54a3a);

@@ -4,6 +4,7 @@
   import { entityMatches, rankIdentity } from '@/shared/lib/entitySearch.ts'
   import { tick } from 'svelte'
   import Icon from './Icon.svelte'
+  import EmptyState from './EmptyState.svelte'
   import { placePopover, watchPopover } from '@/shared/lib/popover.ts'
 
   /**
@@ -178,7 +179,7 @@
           </button>
         </li>
       {:else}
-        <li class="picker__empty">Ничего не найдено</li>
+        <li><EmptyState variant="inline" title="Ничего не найдено" /></li>
       {/each}
     </ul>
   </div>
@@ -302,11 +303,5 @@
 
   .picker__opt--on {
     color: var(--color-accent, #c9a227);
-  }
-
-  .picker__empty {
-    padding: 0.4rem 0.5rem;
-    font-size: var(--text-xs, 0.75rem);
-    color: var(--color-fg-subtle, #6e6e6e);
   }
 </style>

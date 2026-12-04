@@ -9,6 +9,7 @@
   import { statusWord } from '@/shared/lib/questStatus.ts'
   import { isListSelectAll } from '@/shared/lib/listKeys.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import SidebarTools from '@/shared/ui/SidebarTools.svelte'
   import SidebarPicked from '@/shared/ui/SidebarPicked.svelte'
   import {
@@ -62,6 +63,7 @@
     onScopeQuestline,
     labels = {},
     onRef,
+    onCreate,
   }: {
     searchPending?: boolean,
     searchError?: string,
@@ -106,6 +108,7 @@
     onScopeQuestline: (id: number | null) => void,
     labels?: Record<string, string>,
     onRef?: (kind: string, id: number) => void,
+    onCreate?: () => void,
   } = $props()
 
   /** The picker chooses a category and, optionally, one of its questlines in one go. */
@@ -323,11 +326,17 @@
     {:else if loading}
       <p class="empty">Загрузка…</p>
     {:else if quests.length === 0}
-      <p class="empty">Квестов нет</p>
+      <EmptyState variant="inline" title="Квестов нет" icon="list">
+        {#snippet children()}
+          {#if onCreate}
+            <button type="button" class="btn" onclick={() => onCreate?.()}>Создать квест</button>
+          {/if}
+        {/snippet}
+      </EmptyState>
     {:else if matchedQuests.length === 0}
-      <p class="empty">Ничего не найдено</p>
+      <EmptyState variant="inline" title="Ничего не найдено" icon="search" />
     {:else if listedQuests.length === 0}
-      <p class="empty">Нет активных — покажите завершённые кнопкой с глазом рядом с разделом</p>
+      <EmptyState variant="inline" title="Нет активных — покажите завершённые кнопкой с глазом рядом с разделом" icon="eye" />
     {:else}
       {#snippet categoryBody(g: any)}
         {#if g.lines.length === 0}

@@ -8,6 +8,8 @@ import { TAB_ORDER, type View } from '@/shared/lib/viewTabs.ts'
 
 export { TAB_ORDER, type View }
 export type GraphRoot = { type: 'quest' | 'note' | 'questline' | 'event' | 'attachment' | null; id: number | null }
+/** Недавний центр карты (для карточек пустого состояния вкладки «Карта»). */
+export type RecentCenter = { kind: 'quest' | 'note'; id: number }
 
 const validId = (id: unknown) => {
   const n = Number(id)
@@ -26,6 +28,8 @@ export function createNavigation(deps: {
   let noteEntries = $state<number[]>([])
   let noteHistoryIndex = $state(-1)
   let recentNotes = $state<number[]>([])
+  let recentCenters = $state<RecentCenter[]>([])
+  let centersHydrated = false
   /** Ids the catalog has listed. Null until the first successful load, so a note opened from the address is not dropped early. */
   let knownNoteIds: Set<number> | null = null
   /** Opened and rejected (404/403), even if a stale catalog row is still around. */
@@ -76,6 +80,8 @@ export function createNavigation(deps: {
     confirmedNotes.delete(id)
     knownNoteIds?.delete(id)
     dropFromRecent(id)
+    if (recentCenters.some((c) => c.kind === 'note' && c.id === id))
+      persistCenters(recentCenters.filter((c) => !(c.kind === 'note' && c.id === id)))
     if (selectedNoteId === id) {
       danglingMissing = true
       if (noteHistory[noteHistoryIndex] === id) {
@@ -100,6 +106,39 @@ export function createNavigation(deps: {
     if (next.length !== recentNotes.length) persistRecent(next)
     if (selectedNoteId != null && isMissing(selectedNoteId)) noteMissing(selectedNoteId)
   }
+  function persistCenters(items: RecentCenter[]) {
+    recentCenters = items
+    sessionStorage.setItem('questsRecentCenters', JSON.stringify({ scope: navigationScope(), items }))
+  }
+  /** sessionStorage survives reloads; hydrate once per session and only for the current workspace. */
+  function hydrateCenters() {
+    if (centersHydrated) return
+    centersHydrated = true
+    let saved: { scope?: string; items?: RecentCenter[] } = {}
+    try {
+      saved = JSON.parse(sessionStorage.getItem('questsRecentCenters') ?? '{}')
+    } catch {
+      /* ignore invalid session */
+    }
+    if (saved.scope === navigationScope() && Array.isArray(saved.items))
+      recentCenters = saved.items.filter(
+        (c) => !!c && (c.kind === 'quest' || c.kind === 'note') && Number.isInteger(c.id) && c.id > 0
+      )
+  }
+  function visitRecentCenter(kind: RecentCenter['kind'], id: number) {
+    const n = validId(id)
+    if (n == null || (kind === 'note' && isMissing(n))) return
+    hydrateCenters()
+    persistCenters([{ kind, id: n }, ...recentCenters.filter((c) => !(c.kind === kind && c.id === n))].slice(0, 8))
+  }
+  /** Catalog ids: centers whose quest/note is gone leave the MRU. */
+  function setKnownCenters(questIds: number[], noteIds: number[]) {
+    hydrateCenters()
+    const quests = new Set(questIds)
+    const notes = new Set(noteIds)
+    const next = recentCenters.filter((c) => (c.kind === 'quest' ? quests : notes).has(c.id))
+    if (next.length !== recentCenters.length) persistCenters(next)
+  }
   let entry = 0
   function routeState() {
     return {
@@ -112,6 +151,7 @@ export function createNavigation(deps: {
   function restoreNoteHistory() {
     if (history.state?.questsScope && history.state.questsScope !== navigationScope()) {
       recentNotes = []
+      recentCenters = []
       noteHistory = []
       noteEntries = []
       noteHistoryIndex = -1
@@ -292,6 +332,8 @@ export function createNavigation(deps: {
   /** (null, null) — карту очистили. */
   function onGraphCenter(type: GraphRoot['type'], id: number | string | null) {
     graphRoot = id == null ? { type: null, id: null } : { type, id: Number(id) }
+    // Every real centre (toolbar, cards, restored layout) feeds the recent-centres MRU.
+    if ((type === 'quest' || type === 'note') && id != null) visitRecentCenter(type, Number(id))
     replaceSearch(searchFor('graph'))
   }
 
@@ -404,7 +446,7 @@ export function createNavigation(deps: {
     }
   }
 
-  return {
+  const api = {
     get view() {
       return view
     },
@@ -447,6 +489,12 @@ export function createNavigation(deps: {
     get recentNotes() {
       return recentNotes
     },
+    get recentCenters() {
+      hydrateCenters()
+      return recentCenters
+    },
+    visitRecentCenter,
+    setKnownCenters,
     get noteHistory() {
       return noteHistory
     },
@@ -473,4 +521,5 @@ export function createNavigation(deps: {
     clearQuest,
     openRef,
   }
+  return api
 }

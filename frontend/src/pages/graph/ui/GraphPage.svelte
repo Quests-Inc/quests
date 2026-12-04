@@ -46,6 +46,7 @@
     labels = {},
     onCenter,
     onOpen,
+    centerHistory = [],
   }: {
     active?: boolean
     rootType?: 'quest' | 'note' | 'questline' | 'event' | 'attachment' | null
@@ -56,6 +57,8 @@
     labels?: Record<string, string>
     onCenter?: (type: string | null, id: number | null) => void
     onOpen?: (kind: string, id: number) => void
+    /** MRU of map centres, recorded by the navigation; resolved against the catalogs for empty-state cards. */
+    centerHistory?: { kind: 'quest' | 'note'; id: number }[]
   } = $props()
 
   let quests = $derived(questCatalog.list)
@@ -311,6 +314,28 @@
   }, { rememberActive: true })
 
   $effect(() => { if (!new URL(location.href).searchParams.has('rasterbench')) layouts.track() })
+
+  /** Empty-state cards: saved layouts and recent centres resolved against the catalogs. */
+  let layoutCards = $derived(layouts.items.filter((i) => !i.temporary).map((i) => ({ id: i.id, title: i.title })))
+  let centerCards = $derived.by(() => {
+    const questById = new Map(quests.map((q) => [q.id, q]))
+    const noteById = new Map(notes.map((n) => [n.id, n]))
+    return (centerHistory ?? []).flatMap((c) => {
+      const item = c.kind === 'quest' ? questById.get(c.id) : noteById.get(c.id)
+      const title = item?.title?.trim()
+      if (!title) return []
+      const color = c.kind === 'quest'
+        ? (questById.get(c.id) as { category_color?: string } | undefined)?.category_color ?? null
+        : (noteById.get(c.id) as { color?: string } | undefined)?.color ?? null
+      return [{ id: `${c.kind}:${c.id}`, title, color, meta: c.kind === 'quest' ? 'Квест' : 'Заметка' }]
+    })
+  })
+  /** A quick card opens the entity as the map centre — the same path as the toolbar root search. */
+  function openCenterCard(cardId: string | number) {
+    const [kind, raw] = String(cardId).split(':')
+    const id = Number(raw)
+    if ((kind === 'quest' || kind === 'note') && Number.isInteger(id) && id > 0) void query.chooseRoot({ type: kind, id })
+  }
   /**
    * Same camera glide as prepareAddition / placeEntity (`stage.focusNode`).
    * Folded attachments live under cluster:<owner> — expand that ball, then queue focus
@@ -606,6 +631,10 @@
     onTogglePan={() => (panMode = !panMode)}
     onClear={clearMap}
     onRecenter={() => selected && recenter(selected)}
+    {layoutCards}
+    {centerCards}
+    onSelectLayout={(id) => void layouts.open(id)}
+    onSelectCenter={openCenterCard}
   >
     {#if draft.ops.length}
       <GraphDraftLog

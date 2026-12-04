@@ -6,6 +6,7 @@
  import SidebarLayout from '@/shared/ui/SidebarLayout.svelte'
  import SidebarTools from '@/shared/ui/SidebarTools.svelte'
  import Icon from '@/shared/ui/Icon.svelte'
+ import EmptyState from '@/shared/ui/EmptyState.svelte'
  import {sidebars,SIDEBAR_ONE_PANE} from '@/shared/lib/sidebar.svelte.ts'
  import {replaceSearch} from '@/shared/lib/urlSearch.ts'
  import {untrack,onMount} from 'svelte'
@@ -63,7 +64,7 @@
    <SidebarTools bind:value={search} label="Поиск репозиториев" placeholder="Название, адрес или ID" createLabel="Новый репозиторий" onCreate={openCreate}>
     <div class="repo-summary"><span>{shown.length} из {repos.length}</span><span>Git: {Math.round(repos.reduce((sum,r)=>sum+r.bytes,0)/1048576)} / {Math.round(quota/1048576)} МБ</span></div>
    </SidebarTools>
-   <div class="repo-list">{#if error}<p role="alert" class="repo-empty repo-error">{error}</p>{:else if !loaded}<p class="repo-empty hint" role="status">Загрузка репозиториев…</p>{:else if !shown.length}<p class="repo-empty hint">Репозитории не найдены.</p>{/if}
+   <div class="repo-list">{#if error}<p role="alert" class="repo-empty repo-error">{error}</p>{:else if !loaded}<p class="repo-empty hint" role="status">Загрузка репозиториев…</p>{:else if !shown.length}{#if search.trim()}<EmptyState variant="inline" title="Ничего не найдено" />{:else}<EmptyState variant="inline" title="Репозиториев пока нет" />{/if}{/if}
     {#each shown as repo (repo.id)}{@const view=previews[repo.id]}{@const last=view?.commits?.[0]}<button type="button" class="repo-row" class:repo-row--on={selected===repo.id} aria-current={selected===repo.id?'true':undefined} onclick={()=>selectRepo(repo.id)} oncontextmenu={e=>context(e,repo)}>
      <span class="repo-row__title">{repo.title}</span>
      <span class="repo-row__chips"><span class="repo-chip" style:--tag={SOURCE[repo.kind]?.color}>{SOURCE[repo.kind]?.label??repo.kind}</span>{#if repo.branch&&repo.branch!=='main'&&repo.branch!=='master'}<span class="repo-chip" title="Ветка по умолчанию">{repo.branch}</span>{/if}</span>
@@ -72,7 +73,7 @@
    </div>
   </aside>{/snippet}
   <section class="repo-detail" aria-label="Репозиторий">
-   {#if activeRepo}<header class="repo-detail__head"><h1 oncontextmenu={e=>context(e,activeRepo)}>{activeRepo.title}</h1><button type="button" class="repo-settings" title="Редактировать репозиторий" aria-label="Редактировать репозиторий" onclick={()=>openEdit(activeRepo)}><Icon name="edit" size={18}/></button></header><div class="repo-detail__body">{#key activeRepo}<RepositoryBrowser repo={activeRepo} initialPath={deepPath} onNavigate={()=>deepPath=''}/>{/key}</div>{:else}<p class="repo-empty hint">Выберите репозиторий для просмотра дерева.</p>{/if}
+   {#if activeRepo}<header class="repo-detail__head"><h1 oncontextmenu={e=>context(e,activeRepo)}>{activeRepo.title}</h1><button type="button" class="repo-settings" title="Редактировать репозиторий" aria-label="Редактировать репозиторий" onclick={()=>openEdit(activeRepo)}><Icon name="edit" size={18}/></button></header><div class="repo-detail__body">{#key activeRepo}<RepositoryBrowser repo={activeRepo} initialPath={deepPath} onNavigate={()=>deepPath=''}/>{/key}</div>{:else}<EmptyState variant="panel" title="Репозитории" hint="Выберите репозиторий для просмотра дерева." />{/if}
   </section>
  </SidebarLayout>
 {/if}

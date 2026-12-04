@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { deleteSecret, fetchWorkspaces, listSecrets, setSecret, type SecretSource } from '@/shared/api/client.ts'
   import Icon from '@/shared/ui/Icon.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
 
   let { owner, readonly = false }: { owner: { kind: string; id: number }; readonly?: boolean } = $props()
   const kinds: Record<string, string> = { workspace: 'пространство', note: 'заметка', quest: 'квест', step: 'шаг', template: 'шаблон', questline: 'квестлайн' }
@@ -85,7 +86,7 @@
           <button type="button" class="btn btn--ghost btn--icon" title="Удалить" aria-label="Удалить {row.key}" disabled={busy} onclick={() => void write(row.key)}><Icon name="delete" size={14} /></button>
         {/if}
       </li>
-    {:else}<li class="hint">Секретов пока нет.</li>{/each}
+    {:else}<li><EmptyState variant="inline" title="Секретов пока нет." /></li>{/each}
   </ul>
   {#if canWrite && !readonly}
     <div class="add-row" role="group" aria-label="Записать секрет">

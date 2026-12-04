@@ -4,6 +4,7 @@
  import {ago} from '@/shared/lib/time.ts'
  import FileKindIcon from '@/shared/ui/FileKindIcon.svelte'
  import Icon from '@/shared/ui/Icon.svelte'
+ import EmptyState from '@/shared/ui/EmptyState.svelte'
  import {copyText} from '@/shared/lib/clipboard.ts'
  let {repo,initialPath='',onNavigate}:{repo:Repository,initialPath?:string,onNavigate?:()=>void}=$props()
  let branch=$state(''),commit=$state(''),path=$state(''),data=$state<RepositoryView|null>(null),error=$state(''),loading=$state(false),timesLoading=$state(false),revision=$state(0),force=$state(false),key=$state(''),hit=$state(''),hitFresh=$state('auto')
@@ -45,7 +46,7 @@
  </div>
  {#if loading}<p role="status" class="hint">Загрузка дерева…</p>{:else if error}<p class="repo-error" role="alert">{error}</p>{:else if data}
   {#if data.limited}<p class="hint">Часть списка или истории недоступна.</p>{/if}
-  {#if data.empty}<p class="hint">Пустой репозиторий. Отправьте первый коммит из локального клона.</p>{:else}
+  {#if data.empty}<EmptyState variant="panel" title="Пустой репозиторий" hint="Отправьте первый коммит из локального клона." />{:else}
    <nav aria-label="Путь в репозитории"><button type="button" onclick={()=>path=''}>Корень</button>{#if path}<span> / {path}</span><button type="button" onclick={()=>path=path.split('/').slice(0,-1).join('/')}>↑ Выше</button>{/if}<code>{data.selected_commit?.slice(0,8)}</code></nav>
    <ul class="repo-tree">{#each entries as entry (entry.path)}<li data-entry={entry.path} class:repo-tree--hit={entry.path===hit}>
     <span class="repo-entry">{#if entry.kind==='directory'}<button type="button" onclick={()=>path=entry.path}><Icon name="folder" size={17}/><span>{entry.name}/</span></button>{:else}<span class="repo-file"><FileKindIcon att={{filename:entry.name}} size={17}/><span>{entry.name}{entry.kind==='symlink'?' ↗':''}</span></span>{/if}</span>

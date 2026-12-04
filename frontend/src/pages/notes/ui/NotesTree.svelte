@@ -12,6 +12,7 @@
   import FlagHints from '@/shared/ui/FlagHints.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
 
   type SearchHit = { id: number; title?: string; outdated?: boolean; outdated_reason?: string; where?: string; snippet?: string }
 
@@ -139,7 +140,7 @@
     <SearchState pending={searchPending} error={searchError} />
     {#if searchActive && searchHits}
       {#if searchHits.length === 0 && !searchPending && !searchError}
-        <p class="empty">Ничего не найдено</p>
+        <EmptyState title="Ничего не найдено" variant="inline" />
       {:else}
         <ul class="hits">
           {#each searchHits as h (h.id)}
@@ -154,9 +155,13 @@
         </ul>
       {/if}
     {:else if notes.length === 0}
-      <p class="empty">Пока пусто — это хранилище знания, не список дел.</p>
+      <EmptyState title="Пока пусто — это хранилище знания, не список дел." variant="inline">
+        {#snippet children()}
+          <button type="button" class="btn" onclick={onAdd}>Новая заметка</button>
+        {/snippet}
+      </EmptyState>
     {:else if roots.length === 0 && search}
-      <p class="empty">Ничего не найдено</p>
+      <EmptyState title="Ничего не найдено" variant="inline" />
     {:else}
       {#snippet tree(nodes: any[], depth: number)}
         {#each nodes as n (n.id)}
@@ -357,11 +362,6 @@
   .notes__hit-flag {
     margin-left: 0.35rem;
     vertical-align: middle;
-  }
-
-  .empty {
-    color: var(--color-fg-muted, #9a9a9a);
-    padding: 1rem;
   }
 
   .notes__fold--spacer {

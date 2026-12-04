@@ -133,7 +133,8 @@ export function createGraphGestures(deps: {
   }
   function onBgDown(e: PointerEvent) {
     deps.onInteract?.()
-    if ((e.target as Element).closest('[data-gkey]')) return
+    // The empty-state overlay is interactive UI, not map field: its buttons must keep their clicks.
+    if ((e.target as Element).closest('[data-gkey], .graph__empty')) return
     // Middle button always pans, also in selection mode.
     if (e.button === 1 || (e.button === 0 && deps.panMode?.())) {
       e.preventDefault()

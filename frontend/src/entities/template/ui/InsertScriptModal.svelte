@@ -5,6 +5,7 @@
   import ModalShell from '@/shared/ui/ModalShell.svelte'
   import ModalFoot from '@/shared/ui/ModalFoot.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   let { open, selectedId = 0, onClose, onInsert }: { open: boolean; selectedId?: number; onClose: () => void; onInsert: (text: string) => void } = $props()
   let scripts = $state<Script[]>([])
   let id = $state(0), arg = $state(''), auto = $state(false), hide = $state(false), set = $state(''), on = $state(''), error = $state('')
@@ -36,7 +37,7 @@
       </select>
     </label>
     {#if !scripts.length}
-      <p class="explain">Нет скриптов с назначением «Вставки в текст». Создайте такой в «Автоматике» → «Скрипты».</p>
+      <EmptyState variant="inline" title="Нет скриптов с назначением «Вставки в текст»." hint="Создайте такой в «Автоматике» → «Скрипты»." />
     {/if}
     <label class="field">
       <span class="label">Выражение</span>

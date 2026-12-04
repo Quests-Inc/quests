@@ -1,6 +1,7 @@
 <script lang="ts">
   import { deleteValue, getRunners, listValues, putValue } from '@/shared/api/client.ts'
   import RunnerPicker from '@/shared/ui/RunnerPicker.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import { hostKey, touchValues } from '@/shared/lib/valueLive.svelte.ts'
 
   /** The runner a text's code goes to when the link names none: the workspace value `runner`, a chain tried in turn. */
@@ -57,7 +58,7 @@
 <form class="default-runner-form" onsubmit={(e) => { e.preventDefault(); void save() }}>
   <fieldset disabled={readonly || busy}>
     <RunnerPicker bind:value={raw} {runners} label="Раннеры по умолчанию" />
-    {#if !runners.length}<p class="note">Нет зарегистрированных раннеров.</p>{/if}
+    {#if !runners.length}<EmptyState variant="inline" title="Нет зарегистрированных раннеров." />{/if}
   </fieldset>
   {#if !readonly}
     <button type="submit" class="btn" disabled={busy || raw.trim() === saved.trim()}>Сохранить</button>

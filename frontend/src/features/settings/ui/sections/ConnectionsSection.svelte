@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import SettingsBlock from './SettingsBlock.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import { fetchTokens, createToken, revokeToken } from '@/shared/api/client.ts'
   import { currentWorkspaceName } from '../../model/workspaceState.svelte.ts'
 
@@ -110,7 +111,7 @@
 
 <SettingsBlock title="Мои токены в этом пространстве">
   {#if tokens.length === 0}
-    <p class="note">Токенов пока нет.</p>
+    <EmptyState variant="inline" title="Токенов пока нет." />
   {:else}
     <ul class="tokens">
       {#each tokens as t (t.id)}
