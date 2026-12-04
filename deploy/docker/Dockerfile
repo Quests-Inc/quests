@@ -1,5 +1,10 @@
 # syntax=docker/dockerfile:1
 
+# PYTHON_BASE names what the api stage is built FROM: the local api-python stage by default (dev and
+# CI build everything in one graph); releases pin the published quests-api-python image so the fat
+# python layers keep their digests across releases (quest=630). Global scope: it feeds a FROM.
+ARG PYTHON_BASE=api-python
+
 # --- Frontend (Vite / Svelte) ---
 FROM oven/bun:1.4.2-debian AS frontend
 WORKDIR /src/frontend
@@ -92,7 +97,6 @@ RUN apt-get update \
 # PYTHON_BASE defaults to the local api-python stage above (dev and CI build everything in one graph);
 # releases pin the published base image so the fat python layers keep their digests across releases
 # (quest=630). Dropping pip above is safe: runtime imports need python3, not pip.
-ARG PYTHON_BASE=api-python
 FROM ${PYTHON_BASE} AS api
 LABEL org.opencontainers.image.source="https://github.com/Quests-Inc/quests"
 RUN apt-get update \
