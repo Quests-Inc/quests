@@ -52,7 +52,7 @@
     host?: { kind: string; id: number },
     /** The text reads the named values of `host` itself: load them here (a page that has its own value table passes `values`). */
     ownValues?: boolean,
-    onRef?: (kind: string, id: number) => void,
+    onRef?: (kind: string, id: number, path?: string) => void,
     typing?: boolean,
     /** When the linked entity is on the same map, a button after the link focuses it there. */
     mapJump?: MapJump | null,
@@ -541,7 +541,7 @@
       return
     }
     if (ref.fragment && ref.kind === 'note') setPendingFragment(ref.id, ref.fragment)
-    onRef?.(ref.kind, ref.id)
+    onRef?.(ref.kind, ref.id, ref.path)
   }
 </script>
 

@@ -153,8 +153,8 @@ test('openRef: разбор ссылок по видам', () => {
 
 test('repository reference opens the canonical entity URL and selects it in an already mounted sidebar', () => {
   const { nav } = make()
-  const opened: number[] = []
-  const handler = (event: Event) => opened.push((event as CustomEvent<number>).detail)
+  const opened: { id: number; path?: string }[] = []
+  const handler = (event: Event) => opened.push((event as CustomEvent<{ id: number; path?: string }>).detail)
   window.addEventListener('quests:repository', handler)
   try {
     nav.openRef('repo', 8)
@@ -162,7 +162,8 @@ test('repository reference opens the canonical entity URL and selects it in an a
     expect(url()).toBe('/?repo=8')
     nav.openRef('repo', 9)
     expect(url()).toBe('/?repo=9')
-    expect(opened).toEqual([8, 9])
+    expect(opened.map((o) => o.id)).toEqual([8, 9])
+    expect(opened.every((o) => o.path === undefined)).toBe(true)
   } finally {
     window.removeEventListener('quests:repository', handler)
   }

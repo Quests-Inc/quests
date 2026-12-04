@@ -17,7 +17,7 @@
     source?: string,
     class?: string,
     labels?: Record<string, string>,
-    onRef?: (kind: string, id: number) => void,
+    onRef?: (kind: string, id: number, path?: string) => void,
     typing?: boolean,
   } = $props()
 
@@ -42,7 +42,7 @@
     event.preventDefault()
     event.stopPropagation()
     if (ref.fragment && ref.kind === 'note') setPendingFragment(ref.id, ref.fragment)
-    onRef?.(ref.kind, ref.id)
+    onRef?.(ref.kind, ref.id, ref.path)
   }
 </script>
 

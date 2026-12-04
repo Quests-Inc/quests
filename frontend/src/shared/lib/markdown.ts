@@ -332,12 +332,17 @@ function linkifyRefs(
             ? `![${alt}](${attachmentImageSrc(id)} "audio")`
             : `![${alt}](${attachmentImageSrc(id)})`
         )
-        .replace(REF_LINK_RE, (full, noteKind, noteId, fragment, otherKind, otherId) => {
-          const kind = noteKind || otherKind
-          const id = noteId || otherId
+        .replace(REF_LINK_RE, (full, noteKind, noteId, fragment, repoKind, repoId, repoPath, otherKind, otherId) => {
+          const kind = noteKind || repoKind || otherKind
+          const id = noteId || repoId || otherId
           // A fragment link's text is the quoted piece, filled in later. The note title is not a second label.
-          const label = fragment ? full : labels[`${kind}:${id}`] || full
-          return `[${label}](${refHref(kind, Number(id))}${noteKind ? fragment || '' : ''})`
+          let label = fragment ? full : labels[`${kind}:${id}`] || full
+          let href = refHref(kind, Number(id)) + (noteKind ? fragment || '' : '')
+          if (kind === 'repo' && repoPath) {
+            label = (labels[`repo:${id}`] || `repo=${id}`) + repoPath
+            href += `&path=${encodeURIComponent(repoPath.slice(1))}`
+          }
+          return `[${label}](${href})`
         })
         .replace(/%%SCRIPT(\d+)%%/g, (_, n) => shielded.saved[Number(n)] ?? '')
         .replace(/%%HOLD(\d+)%%/g, (_, n) => held[Number(n)] ?? '')

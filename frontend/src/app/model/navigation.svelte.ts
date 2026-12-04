@@ -371,13 +371,13 @@ export function createNavigation(deps: {
     deps.revealList('journal')
   }
 
-  /** Открыть сущность по ссылке вида kind=id. */
-  function openRef(kind: string, id: number) {
+  /** Открыть сущность по ссылке вида kind=id (репозиторий — ещё и path внутри него). */
+  function openRef(kind: string, id: number, path?: string) {
     if (kind === 'repo') {
       slideTo('repositories')
-      replaceSearch({ repo: id })
+      replaceSearch(path ? { repo: id, path } : { repo: id })
       view = 'repositories'
-      window.dispatchEvent(new CustomEvent('quests:repository', { detail: id }))
+      window.dispatchEvent(new CustomEvent('quests:repository', { detail: { id, path } }))
       return
     }
     if (kind === 'note') return selectNote(id)

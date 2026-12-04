@@ -6,7 +6,16 @@ A repository belongs to a workspace. Quests, questlines and notes can link to it
 
 ## Local Git
 
-Repositories are bare directories under `data/repositories/WORKSPACE/ID.git`. Clone/push uses Git smart HTTP at `/api/repositories/ID/git`, implemented by the fixed `git http-backend` executable. The API image includes Git. Use the actual Quests account login as Basic-auth username and its API token **pinned to that workspace** as the password. The server rejects a username that differs from the token owner, or configure an Authorization: Bearer header in the client. Tokens are never included in the clone URL. Reads require membership; creation, linking, secret changes and push require a workspace owner. The bootstrap auth-off loopback stand uses its existing trusted mode.
+Repositories are bare directories under `data/repositories/WORKSPACE/ID.git`. Clone/push uses Git smart HTTP at `/api/repositories/ID/git`, implemented by the fixed `git http-backend` executable. The API image includes Git. Use the actual Quests account login as Basic-auth username and its API token **pinned to that workspace** as the password.
+
+Git itself can remember the credentials so the token is pasted once per machine:
+`git config --global credential.helper store` keeps them in `~/.git-credentials`
+(plaintext — only on a trusted workstation), and the first push fills the entry.
+Because every workspace has its own token, add
+`git config --global credential.useHttpPath true` so git stores one credential
+per repository path instead of per host. For an in-memory cache instead of a
+file: `git config --global credential.helper 'cache --timeout 14400'` (4 hours).
+The `q:` insteadOf prefix from the repository tab composes with both. The server rejects a username that differs from the token owner, or configure an Authorization: Bearer header in the client. Tokens are never included in the clone URL. Reads require membership; creation, linking, secret changes and push require a workspace owner. The bootstrap auth-off loopback stand uses its existing trusted mode.
 
 The default aggregate workspace quota is **1 GiB of bare-directory bytes**, independent of attachment revisions/quota. New repositories count toward it. A push runs against a private staged copy under a workspace lock. Only a successful response within quota replaces the current directory; rejected oversized pushes leave refs and bytes unchanged. Staging needs temporary disk headroom, potentially another repository-sized copy. This implementation assumes one API process owns the data directory.
 
