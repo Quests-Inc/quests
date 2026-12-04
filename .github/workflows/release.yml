@@ -86,6 +86,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # The buildx GHA cache backend reads with the job's token; without actions:read it silently
+      # degrades to write-only and every layer rebuild changes its digest (quest=630).
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,6 +99,7 @@ jobs:
           {
             echo "API_IMAGE=ghcr.io/${owner}/quests-api"
             echo "BOT_IMAGE=ghcr.io/${owner}/quests-bot"
+            echo "PYTHON_BASE_IMAGE=ghcr.io/${owner}/quests-api-python"
           } >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -115,6 +119,9 @@ jobs:
           out="$(bash deploy/docker/release-plan.sh "$VERSION" "$GITHUB_SHA")"
           prev="$(sed -n 's/^prev=//p' <<<"$out")"
           unchanged="$(sed -n 's/^unchanged=//p' <<<"$out")"
+          python_changed="$(sed -n 's/^python_changed=//p' <<<"$out")"
+          pybase="$(sed -n 's/^pybase=//p' <<<"$out")"
+          pybase_prev="$(sed -n 's/^pybase_prev=//p' <<<"$out")"
           targets="api"
           retag=""
           for img in bot; do
@@ -125,22 +132,53 @@ jobs:
               targets="$targets,$img"
             fi
           done
+          # The python base is rebuilt only when its hashed block changed; otherwise the new api image
+          # is built FROM the previous base tag and the server reuses those layers (quest=630).
+          python_base="reuse"
+          if [[ "$python_changed" == "true" ]]; then
+            echo "PYTHON_BASE=${PYTHON_BASE_IMAGE}:${pybase}" >> "$GITHUB_ENV"
+            echo "PYTAG=${pybase}" >> "$GITHUB_ENV"
+            python_base="build"
+          elif [[ -n "$pybase_prev" ]] && docker buildx imagetools inspect "${PYTHON_BASE_IMAGE}:${pybase_prev}" >/dev/null 2>&1; then
+            echo "PYTHON_BASE=${PYTHON_BASE_IMAGE}:${pybase_prev}" >> "$GITHUB_ENV"
+          else
+            # Doubt means rebuild: same policy as the images themselves.
+            echo "PYTHON_BASE=${PYTHON_BASE_IMAGE}:${pybase}" >> "$GITHUB_ENV"
+            echo "PYTAG=${pybase}" >> "$GITHUB_ENV"
+            python_base="build"
+          fi
           {
             echo "prev=$prev"
             echo "targets=$targets"
             echo "retag=$retag"
+            echo "python_base=$python_base"
           } >> "$GITHUB_OUTPUT"
-          echo "build: $targets; re-tag from ${prev:-none}: ${retag:-nothing}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "build: $targets; re-tag from ${prev:-none}: ${retag:-nothing}; python base: ${python_base} (${PYTHON_BASE:-unset})" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The python base goes first when it is rebuilt: the api build below pulls it by tag.
+      - uses: docker/bake-action@v6
+        if: steps.plan.outputs.python_base == 'build'
+        env:
+          PYTAG: ${{ env.PYTAG }}
+        with:
+          source: .
+          files: deploy/docker/docker-bake.hcl
+          targets: api-python
+          push: true
+          set: |
+            *.cache-from=type=gha,scope=quests
+            *.cache-to=type=gha,mode=max,scope=quests
       - uses: docker/bake-action@v6
         env:
           TAG: ${{ needs.meta.outputs.version }}
           VERSION: ${{ needs.meta.outputs.version }}
+          PYTHON_BASE: ${{ env.PYTHON_BASE }}
         with:
           source: .
           files: deploy/docker/docker-bake.hcl
           targets: ${{ steps.plan.outputs.targets }}
           push: true
           set: |
+            *.args.PYTHON_BASE=${{ env.PYTHON_BASE }}
             *.cache-from=type=gha,scope=quests
             *.cache-to=type=gha,mode=max,scope=quests
       - name: Re-tag unchanged images
