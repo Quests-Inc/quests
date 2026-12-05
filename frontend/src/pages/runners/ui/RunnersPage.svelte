@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import PageToolbar from '@/shared/ui/PageToolbar.svelte'
   import OptionPills from '@/shared/ui/OptionPills.svelte'
   import FlagHints from '@/shared/ui/FlagHints.svelte'
@@ -227,7 +228,7 @@
   {#if !loaded}
     <p class="hint runners__empty">Загрузка…</p>
   {:else if !groups.length}
-    <p class="hint runners__empty">{search ? 'Устройства и задания не найдены. Измените поиск или фильтры.' : 'Раннеров пока нет. Добавьте устройство кнопкой «+».'}</p>
+    <EmptyState variant="inline" title={search ? 'Устройства и задания не найдены. Измените поиск или фильтры.' : 'Раннеров пока нет. Добавьте устройство кнопкой «+».'} />
   {:else}
     {#each groups as deviceGroup (deviceGroup.label)}
       {@const r = deviceGroup.device}

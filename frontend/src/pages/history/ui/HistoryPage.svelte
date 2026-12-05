@@ -6,6 +6,7 @@
   import FlagHints from '@/shared/ui/FlagHints.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import DateInput from '@/shared/ui/DateInput.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import { getQuestLog, listTags } from '@/shared/api/client.ts'
   import { parseApiDate } from '@/shared/lib/time.ts'
   import { KINDS, detailOf } from '@/entities/history'
@@ -330,7 +331,17 @@
     {#if error}
       <p class="empty">{error}</p>
     {:else if rows.length === 0 && !loading}
-      <p class="empty">{filtersOn ? 'Ничего не найдено' : 'История пока пуста'}</p>
+      {#if filtersOn}
+        <EmptyState variant="panel" title="Ничего не найдено">
+          {#snippet children()}
+            <button type="button" class="btn btn--ghost" onclick={reset}>
+              <Icon name="close" size={12} /> Сбросить
+            </button>
+          {/snippet}
+        </EmptyState>
+      {:else}
+        <EmptyState variant="panel" title="История пока пуста" />
+      {/if}
     {:else}
       {#each groups as g (g.key)}
         <section class="hist__day">

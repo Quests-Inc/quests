@@ -5,6 +5,8 @@
   import {imagePixels} from '../model/imageQuality.ts'
   import { setFrameRank } from '@/shared/lib/frameTasks.ts'
   import { GraphMinimap, GraphTools, RASTER, tintOf, viewportBounds, boxInViewport, edgeInViewport, paintedRect, type GraphNoteEditing, type GraphZone } from '@/entities/graph'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
+  import QuickCards from '@/shared/ui/QuickCards.svelte'
   import type { Snippet } from 'svelte'
   import { createClusterFolds } from '../model/folds.svelte.ts'
   import { createGraphGestures } from '../model/gestures.svelte.ts'
@@ -56,12 +58,21 @@
     zoneDrawing = false,
     onZonesChange = () => {},
     onZoneFinish = () => {},
+    layoutCards = [],
+    centerCards = [],
+    onSelectLayout,
+    onSelectCenter,
     children,
   }: {
     zones?: GraphZone[]
     zoneDrawing?: boolean
     onZonesChange?: (zones: GraphZone[]) => void
     onZoneFinish?: () => void
+    /** Quick cards for the empty state: saved layouts and recent map centres. */
+    layoutCards?: { id: string | number; title: string }[]
+    centerCards?: { id: string | number; title: string; icon?: string | null; color?: string | null; meta?: string }[]
+    onSelectLayout?: (id: string | number) => void
+    onSelectCenter?: (id: string | number) => void
     textRevision?: number
     active?: boolean
     stage: Stage
@@ -204,7 +215,7 @@
   class:graph__stage--pan={panMode}
   data-swipe={stage.view?.nodes?.length ? undefined : 'free'}
   bind:this={stage.el}
-  onpointerdowncapture={(e) => { if (!(e.target as Element).closest('.zones, .zones__editor')) gest.onTouchDown(e) }}
+  onpointerdowncapture={(e) => { if (!(e.target as Element).closest('.zones, .zones__editor, .graph__empty')) gest.onTouchDown(e) }}
   onpointerdown={gest.onBgDown}
   onpointermove={gest.onMove}
   onpointerup={gest.onUp}
@@ -227,7 +238,16 @@
   {#if pendingScene}
     <p class="graph__msg" role="status">Загрузка карты…</p>
   {:else if !center.id && !stage.view?.nodes?.length && !zones.length}
-    <p class="graph__msg">Выберите квест или заметку в поиске выше — или откройте карту из карточки квеста. ПКМ по полю создаёт новые.</p>
+    <div class="graph__msg graph__empty">
+      <EmptyState variant="panel" title="Выберите, что показать на карте" hint="Найдите квест или заметку в поиске выше — или откройте карту из карточки квеста. ПКМ по полю создаёт новые.">
+        {#if layoutCards.length}
+          <QuickCards label="Сохранённые расклады" items={layoutCards} onSelect={(id) => onSelectLayout?.(id)} />
+        {/if}
+        {#if centerCards.length}
+          <QuickCards label="Недавние центры" items={centerCards} onSelect={(id) => onSelectCenter?.(id)} />
+        {/if}
+      </EmptyState>
+    </div>
   {:else if error}
     <p class="graph__msg">{error}</p>
   {/if}
@@ -396,6 +416,15 @@
     inset: 0;
     display: grid;
     place-items: center;
+  }
+
+  /* The empty-state overlay must leave the map field alive: only the cards take clicks. */
+  .graph__empty {
+    pointer-events: none;
+  }
+
+  .graph__empty :global(.qc__card) {
+    pointer-events: auto;
   }
 
   .graph__trunc {

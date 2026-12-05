@@ -44,6 +44,7 @@
     onDeleteAnimDone,
     consumeRemoteEdit,
     onRef,
+    onCreate,
   }: {
     loading: boolean
     categories?: { id: number; slug?: string; label: string; sort_order?: number; color?: string }[]
@@ -80,6 +81,7 @@
     onDeleteAnimDone: () => void
     consumeRemoteEdit: (questId: number | null) => boolean
     onRef?: (kind: string, id: number) => void
+    onCreate?: () => void
   } = $props()
 
   let quests = $derived(questCatalog.list)
@@ -246,6 +248,7 @@
     onToggleLine={toggleLine}
     {labels}
     {onRef}
+    {onCreate}
   />
   {/snippet}
   <QuestDetail
@@ -278,6 +281,7 @@
     }}
     {onStepContextMenu}
     onSelectQuest={onSelect}
+    {onCreate}
     {labels}
     {onRef}
     {notes}

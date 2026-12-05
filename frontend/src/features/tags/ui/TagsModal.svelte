@@ -4,6 +4,7 @@
   import ModalShell from '@/shared/ui/ModalShell.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import { untrack } from 'svelte'
 
   let { open = false, onClose }: { open: boolean, onClose: () => void } = $props()
@@ -223,7 +224,7 @@
             {/if}
           </li>
         {:else}
-          <li class="hint">Тегов пока нет.</li>
+          <li><EmptyState variant="inline" title="Тегов пока нет." /></li>
         {/each}
       </ul>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import PageLayout from '@/shared/ui/PageLayout.svelte'
   import PageToolbar from '@/shared/ui/PageToolbar.svelte'
   import OptionPills from '@/shared/ui/OptionPills.svelte'
@@ -145,9 +146,17 @@
     {#if !loaded}
       <p class="empty">Загрузка…</p>
     {:else if hooks.length === 0}
-      <p class="empty">Хуков пока нет. Добавьте первый кнопкой «+» или в карточке квеста или шага.</p>
+      <EmptyState variant="inline" title="Хуков пока нет" hint="Добавьте первый кнопкой «+» или в карточке квеста или шага.">
+        {#snippet children()}
+          <button type="button" class="btn btn--accent" onclick={() => openForm(null)}>Добавить хук</button>
+        {/snippet}
+      </EmptyState>
     {:else if filtered.length === 0}
-      <p class="empty">Ничего не найдено</p>
+      <EmptyState variant="inline" title="Ничего не найдено">
+        {#snippet children()}
+          <button type="button" class="btn btn--ghost" onclick={() => { search = ''; scope = 'all'; stateFilter = 'all' }}>Сбросить</button>
+        {/snippet}
+      </EmptyState>
     {:else}
       {#each filtered as h (h.id)}
         <article

@@ -641,7 +641,7 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
   {/snippet}
 
   <section class="notes__page" bind:this={pageEl} onscroll={scroll.onScroll}>
-    {#if !uiPreferences.hideNoteHistory && historyIds.length > 1}
+    {#if !uiPreferences.hideNoteHistory && historyIds.length > 1 && selectedId != null}
       <nav class="notes__visits" aria-label="История открытых заметок">
         {#each historyIds as id, i}
           {#if i > 0}<span class="notes__visit-separator" aria-hidden="true">/</span>{/if}
@@ -675,6 +675,7 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
       {questlines}
       {notes}
       {attachments}
+      recentIds={historyIds} onSelectNote={onSelect} onCreateNote={() => addNote(null)}
       onOpenNoteMenu={openNoteMenu}
       onTitleDblClick={titleEdit.start}
       onTitleBlur={titleEdit.commit}

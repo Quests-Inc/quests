@@ -23,6 +23,7 @@
   import ModalHead from '@/shared/ui/ModalHead.svelte'
   import ModalShell from '@/shared/ui/ModalShell.svelte'
   import NoteHead from './NoteHead.svelte'
+  import NoteEmpty from './NoteEmpty.svelte'
   import NoteLinks from './NoteLinks.svelte'
   import TextDraftBar from './TextDraftBar.svelte'
   import { createTextAssist } from '../model/textAssist.svelte.ts'
@@ -57,6 +58,9 @@
     questlines = [],
     notes = [],
     attachments = [],
+    recentIds = [],
+    onSelectNote,
+    onCreateNote,
     onOpenNoteMenu,
     onTitleDblClick,
     onTitleBlur,
@@ -98,8 +102,12 @@
     viewModes: readonly { id: string; label: string }[]
     quests?: { id: number; title?: string }[]
     questlines?: { id: number; title?: string }[]
-    notes?: { id: number; title?: string; is_sample?: boolean }[]
+    notes?: { id: number; title?: string; is_sample?: boolean; color?: string; icon?: string; icon_url?: string; updated_at?: string }[]
     attachments?: { id: number; title?: string; transcript?: string | null }[]
+    /** Most recently opened note ids (MRU), for the quick cards on the empty canvas. */
+    recentIds?: number[]
+    onSelectNote?: (id: number) => void
+    onCreateNote?: () => void
     onOpenNoteMenu: (e: MouseEvent, note: { id: number }) => void
     onTitleDblClick: () => void
     onTitleBlur: () => void
@@ -289,7 +297,7 @@
   <p class="notes__error">{ed.error}</p>
 {/if}
 {#if selectedId == null}
-  <p class="notes__empty">Выберите заметку или создайте новую</p>
+  <NoteEmpty {notes} {recentIds} {onSelectNote} {onCreateNote} />
 {:else if ed.loadedId !== selectedId}
   <section class="notes__loading" aria-busy={ed.loading}>
     <h1><RefText source={notes.find(n => n.id === selectedId)?.title ?? 'Заметка'} {labels} {onRef} /></h1>
@@ -570,11 +578,6 @@
   .notes__private-gate p {
     margin: 0;
     font-size: 0.9rem;
-  }
-
-  .notes__empty {
-    color: var(--color-fg-muted, #9a9a9a);
-    padding: 1rem;
   }
 
   .notes__error {

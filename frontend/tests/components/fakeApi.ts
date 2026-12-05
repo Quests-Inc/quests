@@ -216,6 +216,7 @@ export function installFakeApi(data = fixtureData(), opts: { authRequired?: bool
     if (p === '/api/runners' || p === '/api/runner-jobs') return json([])
     if (p === '/api/quest-log') return json([])
     if (p === '/api/graph-draft') return json({ ops: [], roots: [] })
+    if (p === '/api/graph-layouts') return json([])
     if (p === '/api/graph') {
       const graph = {
         root: 'quest:1',

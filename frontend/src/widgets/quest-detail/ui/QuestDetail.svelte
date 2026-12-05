@@ -13,7 +13,9 @@
   import { statusWord } from '@/shared/lib/questStatus.ts'
   import StepAutoChip from './StepAutoChip.svelte'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
-  import { formatLocal, localTimeZone } from '@/shared/lib/time.ts'
+  import { ago, formatLocal, localTimeZone } from '@/shared/lib/time.ts'
+  import QuestEmpty from './QuestEmpty.svelte'
+  import { recentQuestCards, upcomingQuestCards } from '../model/emptyCards.ts'
   import { eventPhrase } from '@/shared/lib/event.ts'
   import { parseRefs } from '@/shared/lib/refs.ts'
   import { OPEN_STATUSES, periodBadge, questTimer, quantifiedProgress, significanceLabel, statusColor, downloadQuestPdfSimple, downloadQuestPdf as downloadQuestPdfRich } from '@/entities/quest'
@@ -49,7 +51,7 @@
     onQuestTitleContextMenu,
     onLineHeadContextMenu,
     onStepContextMenu,
-    onSelectQuest,
+    onSelectQuest, onCreate,
     notes = [],
     labels = {},
     onRef,
@@ -79,7 +81,7 @@
     onQuestTitleContextMenu?: (event: MouseEvent, quest: any) => void,
     onLineHeadContextMenu?: (event: MouseEvent) => void,
     onStepContextMenu?: (event: MouseEvent, step: any) => void,
-    onSelectQuest?: (id: number) => void,
+    onSelectQuest?: (id: number) => void, onCreate?: () => void,
     notes?: any[],
     questlines?: any[],
     labels?: Record<string, string>,
@@ -171,6 +173,9 @@
     if (id == null || id === selected?.id) return
     onSelectQuest?.(id)
   }
+
+  // Quick cards under «Выберите квест слева» (model/emptyCards): one click opens a quest.
+  let upcomingCards = $derived(upcomingQuestCards(quests, nowMs)), recentCards = $derived(recentQuestCards(quests, nowMs))
 
   let detailEl = $state<HTMLElement | null>(null)
 
@@ -639,9 +644,7 @@
 
 <section class="detail" aria-live="polite" bind:this={detailEl}>
   {#if !selected}
-    <div class="detail__empty">
-      <p class="detail__empty-prompt">Выберите квест слева</p>
-    </div>
+    <QuestEmpty upcoming={upcomingCards} recent={recentCards} onSelect={selectLineQuest} {onCreate} />
   {:else if inQuestline}
     <div class="detail__line" style="--line-color: {lineMeta.color}">
       <div class="detail__line-wash" aria-hidden="true"></div>

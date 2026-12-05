@@ -3,6 +3,7 @@
   import SearchState from './SearchState.svelte'
   import { tick } from 'svelte'
   import Icon from './Icon.svelte'
+  import EmptyState from './EmptyState.svelte'
   import { watchPopover } from '@/shared/lib/popover.ts'
 
   type Cat = number | 'none' | null
@@ -305,7 +306,7 @@
             {#if category === sub.cat && questline === l.id}<span class="scope__mark" aria-hidden="true">✓</span>{/if}
           </button>
         {:else}
-          <p class="scope__empty">Ничего не найдено</p>
+          <EmptyState variant="inline" title="Ничего не найдено" />
         {/each}
       </div>
     </div>
@@ -425,10 +426,5 @@
   .scope__search:focus {
     outline: 1px solid var(--color-accent, #c9a227);
     outline-offset: 0;
-  }
-  .scope__empty {
-    margin: 0.5rem;
-    color: var(--color-fg-muted, #9a9a9a);
-    font-size: var(--text-sm, 0.875rem);
   }
 </style>

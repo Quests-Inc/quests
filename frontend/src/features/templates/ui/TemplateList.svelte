@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import type { TemplateRead } from '@/shared/api/automation.gen'
   import PageLayout from '@/shared/ui/PageLayout.svelte'
   import Picker from '@/shared/ui/Picker.svelte'
@@ -79,10 +80,17 @@
     {#if loading}
       <p class="hint">Загрузка…</p>
     {:else if templates.length === 0}
-      <p class="hint">Пока нет шаблонов — создайте первый.</p>
+      <EmptyState variant="inline" title="Пока нет шаблонов — создайте первый.">
+        {#snippet children()}
+          <button type="button" class="btn btn--accent" onclick={onCreate}>Создать шаблон</button>
+        {/snippet}
+      </EmptyState>
     {:else if shown.length === 0}
-      <p class="hint">Шаблоны не найдены. Измените поиск или фильтры.</p>
-      <button type="button" class="btn btn--ghost" onclick={() => { search = ''; statusFilter = 'all'; frequency = 'all' }}>Сбросить фильтры</button>
+      <EmptyState variant="inline" title="Шаблоны не найдены" hint="Измените поиск или фильтры.">
+        {#snippet children()}
+          <button type="button" class="btn btn--ghost" onclick={() => { search = ''; statusFilter = 'all'; frequency = 'all' }}>Сбросить фильтры</button>
+        {/snippet}
+      </EmptyState>
     {:else}
       <ul class="tpl-list">
         {#each shown as t (t.id)}

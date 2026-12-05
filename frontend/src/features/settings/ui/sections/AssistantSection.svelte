@@ -1,5 +1,6 @@
 <script lang="ts">
   import SettingsBlock from './SettingsBlock.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import Toggle from '@/shared/ui/Toggle.svelte'
   import { setTextSuggestOn, setTextSuggestWords, textSuggestOn, textSuggestWords } from '@/shared/model/textSuggest.svelte.ts'
@@ -221,7 +222,7 @@
                 />
               </label>
             {:else}
-              <p class="muted">Пока пусто.</p>
+              <EmptyState variant="inline" title="Пока пусто." />
             {/if}
           </details>
         </div>

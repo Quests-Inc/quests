@@ -6,6 +6,7 @@
   import { createEntitySearch, searchFilters, searchTypes } from '@/shared/lib/entitySearch.svelte.ts'
   import { parseQuery } from '@/shared/lib/searchFlags.ts'
   import SearchState from '@/shared/ui/SearchState.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import { ENTITY_SPEC } from '@/entities/quest'
   import { TYPES } from '@/entities/graph'
 
@@ -107,7 +108,7 @@
         </li>
       {:else}
         {#if query.trim() || parsed.active}
-          <li class="find__empty">Ничего не найдено</li>
+          <li><EmptyState variant="inline" title="Ничего не найдено" /></li>
         {/if}
       {/each}
     </ul>
@@ -161,9 +162,4 @@
     white-space: nowrap;
   }
 
-  .find__empty {
-    padding: 0.4rem 0.5rem;
-    color: var(--color-fg-muted, #9a9a9a);
-    font-size: var(--text-sm, 0.875rem);
-  }
 </style>

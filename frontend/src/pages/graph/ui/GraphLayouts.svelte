@@ -2,6 +2,7 @@
   import Icon from '@/shared/ui/Icon.svelte'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
   import SidebarTools from '@/shared/ui/SidebarTools.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import type { createGraphLayouts } from '../model/layouts.svelte.ts'
   let {layouts}: {layouts:ReturnType<typeof createGraphLayouts>}=$props()
   let title=$state('')
@@ -19,8 +20,10 @@
   <p class="glay__status" role="status">{active?.temporary?'Временный — пропадёт после перезагрузки':layouts.saving?'Сохраняется…':'Изменения сохраняются автоматически'}</p>
   {#if layouts.error}<p role="alert">{layouts.error}</p>{/if}
   {#if outside}<div class="glay__outside"><small>Открыт · вне фильтра</small>{@render row(outside)}</div>{/if}
-  {#if !layouts.loaded}<p>Загрузка…</p>{:else}
-    <div class="glay__list">{#each matched as l (l.id)}{@render row(l)}{:else}<p>Ничего не найдено</p>{/each}</div>
+  {#if !layouts.loaded}<p>Загрузка…</p>{:else if !layouts.items.some((i) => !i.temporary)}
+    <EmptyState variant="inline" title="Раскладов пока нет" hint="Сохраните текущий вид, чтобы он появился здесь" />
+  {:else}
+    <div class="glay__list">{#each matched as l (l.id)}{@render row(l)}{:else}<EmptyState variant="inline" title="Ничего не найдено" />{/each}</div>
   {/if}
 </aside>
 {#snippet row(l: (typeof layouts.items)[number])}

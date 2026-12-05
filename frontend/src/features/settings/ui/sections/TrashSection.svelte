@@ -3,6 +3,7 @@
   import SettingsBlock from './SettingsBlock.svelte'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
+  import EmptyState from '@/shared/ui/EmptyState.svelte'
   import { emptyTrash, listTrash, purgeFromTrash, restoreFromTrash, type TrashItem } from '@/shared/api/client.ts'
   import { formatLocal, parseApiDate } from '@/shared/lib/time.ts'
   import { toast } from '@/shared/lib/toasts.svelte.ts'
@@ -95,7 +96,7 @@
   {:else if error}
     <p class="err" role="alert">{error}</p>
   {:else if !items.length}
-    <p class="hint">Корзина пуста.</p>
+    <EmptyState variant="inline" title="Корзина пуста." />
   {:else}
     <ul class="trash">
       {#each items as t (t.kind + t.id)}
