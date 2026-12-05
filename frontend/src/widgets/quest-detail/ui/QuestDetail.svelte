@@ -51,7 +51,7 @@
     onQuestTitleContextMenu,
     onLineHeadContextMenu,
     onStepContextMenu,
-    onSelectQuest,
+    onSelectQuest, onCreate,
     notes = [],
     labels = {},
     onRef,
@@ -81,7 +81,7 @@
     onQuestTitleContextMenu?: (event: MouseEvent, quest: any) => void,
     onLineHeadContextMenu?: (event: MouseEvent) => void,
     onStepContextMenu?: (event: MouseEvent, step: any) => void,
-    onSelectQuest?: (id: number) => void,
+    onSelectQuest?: (id: number) => void, onCreate?: () => void,
     notes?: any[],
     questlines?: any[],
     labels?: Record<string, string>,
@@ -644,7 +644,7 @@
 
 <section class="detail" aria-live="polite" bind:this={detailEl}>
   {#if !selected}
-    <QuestEmpty upcoming={upcomingCards} recent={recentCards} onSelect={selectLineQuest} />
+    <QuestEmpty upcoming={upcomingCards} recent={recentCards} onSelect={selectLineQuest} {onCreate} />
   {:else if inQuestline}
     <div class="detail__line" style="--line-color: {lineMeta.color}">
       <div class="detail__line-wash" aria-hidden="true"></div>

@@ -326,7 +326,7 @@
     {:else if loading}
       <p class="empty">Загрузка…</p>
     {:else if quests.length === 0}
-      <EmptyState variant="inline" title="Квестов нет" icon="list">
+      <EmptyState variant="inline" center title="Квестов нет">
         {#snippet children()}
           {#if onCreate}
             <button type="button" class="btn" onclick={() => onCreate?.()}>Создать квест</button>

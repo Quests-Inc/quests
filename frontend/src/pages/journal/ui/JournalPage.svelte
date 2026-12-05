@@ -281,6 +281,7 @@
     }}
     {onStepContextMenu}
     onSelectQuest={onSelect}
+    {onCreate}
     {labels}
     {onRef}
     {notes}

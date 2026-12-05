@@ -17,17 +17,20 @@
     hint = '',
     icon = '',
     variant = 'panel',
+    center = false,
     children = null,
   }: {
     title: string,
     hint?: string,
     icon?: string,
     variant?: 'panel' | 'inline',
+    /** В inline-варианте — центрировать вместо выравнивания влево. */
+    center?: boolean,
     children?: import('svelte').Snippet | null,
   } = $props()
 </script>
 
-<div class="es" class:es--panel={variant === 'panel'} class:es--inline={variant === 'inline'} role="status">
+<div class="es" class:es--panel={variant === 'panel'} class:es--inline={variant === 'inline'} class:es--center={center} role="status">
   {#if icon}<span class="es__icon"><Icon name={icon} size={variant === 'panel' ? 28 : 16} /></span>{/if}
   <p class="es__title">{title}</p>
   {#if hint}<p class="es__hint">{hint}</p>{/if}
@@ -99,5 +102,14 @@
 
   .es--inline .es__actions {
     justify-content: start;
+  }
+
+  .es--inline.es--center {
+    justify-items: center;
+    text-align: center;
+  }
+
+  .es--inline.es--center .es__actions {
+    justify-content: center;
   }
 </style>
