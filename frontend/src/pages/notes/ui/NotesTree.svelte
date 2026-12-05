@@ -155,11 +155,7 @@
         </ul>
       {/if}
     {:else if notes.length === 0}
-      <EmptyState title="Пока пусто — это хранилище знания, не список дел." variant="inline">
-        {#snippet children()}
-          <button type="button" class="btn" onclick={onAdd}>Новая заметка</button>
-        {/snippet}
-      </EmptyState>
+      <EmptyState title="Заметок пока нет" variant="inline" center />
     {:else if roots.length === 0 && search}
       <EmptyState title="Ничего не найдено" variant="inline" />
     {:else}
