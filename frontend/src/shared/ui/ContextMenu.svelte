@@ -360,6 +360,8 @@
 
   .ctx-menu__label {
     min-width: 0;
+    /* Пункт с иконкой — три флекс-ребенка: подпись растёт и прижимается к иконке, галочка остаётся справа. */
+    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
