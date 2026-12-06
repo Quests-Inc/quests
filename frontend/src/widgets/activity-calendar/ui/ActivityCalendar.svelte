@@ -67,8 +67,8 @@
   }
 
   let dayMenuItems = $derived([
-    ...(onCreateEvent ? [{ id: 'create', label: 'Создать событие' }] : []),
-    ...(onOpenHistory ? [{ id: 'history', label: 'История дня' }] : []),
+    ...(onCreateEvent ? [{ id: 'create', label: 'Создать событие', icon: 'add' }] : []),
+    ...(onOpenHistory ? [{ id: 'history', label: 'История дня', icon: 'scroll' }] : []),
   ])
   const WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
   const HOUR_TICKS = [0, 6, 12, 18, 24]

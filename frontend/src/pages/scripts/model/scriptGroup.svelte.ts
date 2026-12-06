@@ -6,7 +6,7 @@ import { createMultiSelect } from '@/shared/lib/multiSelect.svelte.ts'
 import { toast } from '@/shared/lib/toasts.svelte.ts'
 import { toastTrashed } from '@/shared/lib/trashUndo.ts'
 
-type Item = { id: string; label?: string; sep?: boolean; danger?: boolean; children?: Item[] }
+type Item = { id: string; label?: string; icon?: string; sep?: boolean; danger?: boolean; children?: Item[] }
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function createScriptGroup(deps: {
@@ -62,11 +62,12 @@ export function createScriptGroup(deps: {
       {
         id: 'group-purpose',
         label: `Принадлежность (${ids.length})`,
+        icon: 'folder',
         children: [...PURPOSES, PURPOSE_NONE].map((p) => ({ id: `gp:${p.id}`, label: p.title })),
       },
-      { id: 'group-clear', label: 'Снять выделение' },
+      { id: 'group-clear', label: 'Снять выделение', icon: 'clear' },
       { id: 'sep-danger', sep: true },
-      { id: 'group-delete', label: `Удалить (${ids.length})…`, danger: true },
+      { id: 'group-delete', label: `Удалить (${ids.length})…`, icon: 'delete', danger: true },
     ]
   }
 

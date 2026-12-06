@@ -419,9 +419,9 @@
   let ctxItems = $derived.by(() => {
     const items = menu.items()
     const roots = targetTrees()
-    if (roots.length) items.push({ id: 'tree-settings', label: `Настройки деревьев (${roots.length})`, children: [
-      { id: 'tree-layout', label: 'Раскладка', children: Object.entries(LAYOUTS).map(([value, label]) => ({ id: `tree-layout:${value}`, label, checked: roots.every((key) => prefs.trees[key]?.layout === value) })) },
-      { id: 'tree-depth', label: 'Глубина', children: [1, 2, 3].map((value) => ({ id: `tree-depth:${value}`, label: String(value), checked: roots.every((key) => (prefs.trees[key]?.depth ?? 2) === value) })) },
+    if (roots.length) items.push({ id: 'tree-settings', label: `Настройки деревьев (${roots.length})`, icon: 'settings', children: [
+      { id: 'tree-layout', label: 'Раскладка', icon: 'layers', children: Object.entries(LAYOUTS).map(([value, label]) => ({ id: `tree-layout:${value}`, label, checked: roots.every((key) => prefs.trees[key]?.layout === value) })) },
+      { id: 'tree-depth', label: 'Глубина', icon: 'list', children: [1, 2, 3].map((value) => ({ id: `tree-depth:${value}`, label: String(value), checked: roots.every((key) => (prefs.trees[key]?.depth ?? 2) === value) })) },
     ] })
     return items
   })

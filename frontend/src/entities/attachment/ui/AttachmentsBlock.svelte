@@ -53,22 +53,23 @@
   let ctxItems = $derived.by(() => {
     const a = ctxAtt
     if (!a) return []
-    const items: { id: string, label?: string, sep?: boolean, danger?: boolean, disabled?: boolean }[] = [
-      { id: 'download', label: 'Скачать', disabled: a.available === false },
-      { id: 'new-version', label: 'Новая версия…' },
+    const items: { id: string, label?: string, icon?: string, sep?: boolean, danger?: boolean, disabled?: boolean }[] = [
+      { id: 'download', label: 'Скачать', icon: 'download', disabled: a.available === false },
+      { id: 'new-version', label: 'Новая версия…', icon: 'renew' },
     ]
     if ((a.revision_count || 1) > 1 || historyOpenId === a.id) {
       items.push({
         id: 'history',
         label: historyOpenId === a.id ? 'Скрыть историю' : 'История версий',
+        icon: 'scroll',
       })
     }
-    if (onOpenOwner) items.push({ id: 'open', label: 'Открыть владельца' })
+    if (onOpenOwner) items.push({ id: 'open', label: 'Открыть владельца', icon: 'folder' })
     items.push(
-      { id: 'copy-id', label: `Копировать attachment=${a.id}` },
-      { id: 'hide', label: 'Скрыть' },
+      { id: 'copy-id', label: `Копировать attachment=${a.id}`, icon: 'copy' },
+      { id: 'hide', label: 'Скрыть', icon: 'eye-off' },
       { id: 'sep-danger', sep: true },
-      { id: 'delete', label: 'Удалить…', danger: true },
+      { id: 'delete', label: 'Удалить…', icon: 'delete', danger: true },
     )
     return items
   })

@@ -54,8 +54,8 @@ test('меню поля: создать, загрузить, добавить н
 
 test('меню выделения, шара и линии', () => {
   expect(graphMenuItems(ctx({ group: true }), env({ pickedCount: 3 }))).toEqual([
-    { id: 'hide-picked', label: 'Убрать с карты (3)' },
-    { id: 'clear-picked', label: 'Снять выделение' },
+    { id: 'hide-picked', label: 'Убрать с карты (3)', icon: 'eye-off' },
+    { id: 'clear-picked', label: 'Снять выделение', icon: 'clear' },
   ])
   expect(ids(graphMenuItems(ctx({ cluster: { folded: true, key: null } }), env()))).toEqual(['cl-open', 'cl-disband'])
   expect(ids(graphMenuItems(ctx({ cluster: { folded: false, key: 'cluster:x' } }), env()))).toEqual([
