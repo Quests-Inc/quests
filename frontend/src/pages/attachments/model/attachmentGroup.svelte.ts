@@ -4,7 +4,7 @@ import { createMultiSelect } from '@/shared/lib/multiSelect.svelte.ts'
 import { toast } from '@/shared/lib/toasts.svelte.ts'
 
 type Att = { id: number; owner_id: number; hidden?: boolean } & Record<string, unknown>
-type MenuItem = { id: string; label?: string; sep?: boolean; danger?: boolean }
+type MenuItem = { id: string; label?: string; icon?: string; sep?: boolean; danger?: boolean }
 
 export function createAttachmentGroup(deps: {
   rows: () => Att[]
@@ -27,11 +27,15 @@ export function createAttachmentGroup(deps: {
     const list = of(ids)
     const allHidden = list.length > 0 && list.every((a) => a.hidden)
     return [
-      { id: 'group-download', label: `Скачать (${list.length})` },
-      { id: 'group-hide', label: allHidden ? `Вернуть (${list.length})` : `Скрыть (${list.length})` },
-      { id: 'group-clear', label: 'Снять выделение' },
+      { id: 'group-download', label: `Скачать (${list.length})`, icon: 'download' },
+      {
+        id: 'group-hide',
+        label: allHidden ? `Вернуть (${list.length})` : `Скрыть (${list.length})`,
+        icon: allHidden ? 'eye' : 'eye-off',
+      },
+      { id: 'group-clear', label: 'Снять выделение', icon: 'clear' },
       { id: 'sep-danger', sep: true },
-      { id: 'group-delete', label: `Удалить (${list.length})…`, danger: true },
+      { id: 'group-delete', label: `Удалить (${list.length})…`, icon: 'delete', danger: true },
     ]
   }
 

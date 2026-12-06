@@ -234,15 +234,15 @@
     if (!a) return []
     if (ctxGroup.length > 1) return grp.items(ctxGroup)
     return [
-      { id: 'copy-id', label: `Копировать attachment=${a.id}` },
-      { id: 'graph', label: 'Открыть на карте' },
+      { id: 'copy-id', label: `Копировать attachment=${a.id}`, icon: 'copy' },
+      { id: 'graph', label: 'Открыть на карте', icon: 'map' },
       { id: 'sep-ref', sep: true },
-      { id: 'download', label: 'Скачать' },
-      { id: 'new-version', label: 'Новая версия…' },
-      { id: 'hide', label: a.hidden ? 'Вернуть' : 'Скрыть' },
-      ...(ownerKind(a)==='workspace'?[]:[{ id: 'open', label: 'Открыть владельца' }]),
+      { id: 'download', label: 'Скачать', icon: 'download' },
+      { id: 'new-version', label: 'Новая версия…', icon: 'renew' },
+      { id: 'hide', label: a.hidden ? 'Вернуть' : 'Скрыть', icon: a.hidden ? 'eye' : 'eye-off' },
+      ...(ownerKind(a)==='workspace'?[]:[{ id: 'open', label: 'Открыть владельца', icon: 'folder' }]),
       { id: 'sep-danger', sep: true },
-      { id: 'delete', label: 'Удалить…', danger: true },
+      { id: 'delete', label: 'Удалить…', icon: 'delete', danger: true },
     ]
   })
 

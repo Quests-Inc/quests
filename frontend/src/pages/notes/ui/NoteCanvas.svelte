@@ -137,11 +137,11 @@
     const id = audioMenu?.id
     if (!id) return []
     const draft = transcripts[id] || ''
-    const items: { id: string; label: string; disabled?: boolean }[] = [
-      { id: 'recognize', label: draft ? 'Перераспознать' : 'Распознать', disabled: !sttSettings.enabled || transcribing.includes(id) },
+    const items: { id: string; label: string; icon?: string; disabled?: boolean }[] = [
+      { id: 'recognize', label: draft ? 'Перераспознать' : 'Распознать', icon: 'mic', disabled: !sttSettings.enabled || transcribing.includes(id) },
     ]
-    if (draft) items.push({ id: 'copy-tr', label: 'Копировать транскрипт' }, { id: 'to-text', label: 'Перенести в текст' })
-    items.push({ id: 'download', label: 'Скачать' })
+    if (draft) items.push({ id: 'copy-tr', label: 'Копировать транскрипт', icon: 'copy' }, { id: 'to-text', label: 'Перенести в текст', icon: 'document' })
+    items.push({ id: 'download', label: 'Скачать', icon: 'download' })
     return items
   })
   let savedCaret: { a: number; b: number } | null = null

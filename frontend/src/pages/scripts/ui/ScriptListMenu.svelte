@@ -41,18 +41,19 @@
 
   const current = $derived(scripts.find((s) => s.id === menu.id))
   const items = $derived(group.length > 1 ? groupItems : [
-    { id: 'copy-id', label: `Копировать script=${menu.id}` },
+    { id: 'copy-id', label: `Копировать script=${menu.id}`, icon: 'copy' },
     { id: 'sep-ref', sep: true },
-    { id: 'rename', label: 'Переименовать…' },
-    { id: 'duplicate', label: 'Дублировать' },
+    { id: 'rename', label: 'Переименовать…', icon: 'edit' },
+    { id: 'duplicate', label: 'Дублировать', icon: 'copy' },
     {
       id: 'purpose',
       label: 'Принадлежность',
+      icon: 'folder',
       children: [...PURPOSES, PURPOSE_NONE].map((p) => ({ id: `p:${p.id}`, label: p.title, checked: (current?.purpose ?? '') === p.id })),
     },
-    { id: 'bake', label: 'Запечь в кастомную ноду…' },
+    { id: 'bake', label: 'Запечь в кастомную ноду…', icon: 'layers' },
     { id: 'sep', sep: true },
-    { id: 'del', label: 'Удалить', danger: true },
+    { id: 'del', label: 'Удалить', icon: 'delete', danger: true },
   ])
 
   let renaming = $state<{ id: number; title: string } | null>(null)

@@ -48,6 +48,7 @@
     {
       id: 'add',
       label: 'Добавить ноду',
+      icon: 'add',
       children: KIND_ORDER.map((kind) => ({
         id: `g:${kind}`,
         label: KIND_TITLES[kind] ?? kind,
@@ -59,15 +60,17 @@
           {
             id: 'graph',
             label: 'Добавить граф',
+            icon: 'layers',
             children: [
               ...(samples.length
-                ? [{ id: 'gs', label: 'Образцы', children: samples.map((x) => ({ id: `ins:sample:${x.id}`, label: x.title })) }]
+                ? [{ id: 'gs', label: 'Образцы', icon: 'sample', children: samples.map((x) => ({ id: `ins:sample:${x.id}`, label: x.title })) }]
                 : []),
               ...(scripts.length
                 ? [
                     {
                       id: 'gk',
                       label: 'Скрипты',
+                      icon: 'terminal',
                       children: scripts.map((x) => ({ id: `ins:script:${x.id}`, entity:{kind:'script',id:x.id}, label: x.title })),
                       search: scripts.map((x) => ({ id: `ins:script:${x.id}`, entity:{kind:'script',id:x.id}, label: x.title })),
                     },
@@ -78,24 +81,24 @@
         ]
       : []),
     ...(onNewCode || (onBake && ed.picked.size > 1) ? [{ id: 'sep', sep: true }] : []),
-    ...(onNewCode ? [{ id: 'code', label: 'Новая нода из кода…' }] : []),
-    ...(onBake && ed.picked.size > 1 ? [{ id: 'bake', label: `Запечь выделенное (${ed.picked.size})…` }] : []),
+    ...(onNewCode ? [{ id: 'code', label: 'Новая нода из кода…', icon: 'terminal' }] : []),
+    ...(onBake && ed.picked.size > 1 ? [{ id: 'bake', label: `Запечь выделенное (${ed.picked.size})…`, icon: 'layers' }] : []),
     { id: 'sep-view', sep: true },
-    { id: 'select-mode', label: cv.selectMode ? 'Выйти из режима выделения' : 'Режим выделения' },
-    { id: 'fit', label: 'Вписать в экран' },
+    { id: 'select-mode', label: cv.selectMode ? 'Выйти из режима выделения' : 'Режим выделения', icon: 'select' },
+    { id: 'fit', label: 'Вписать в экран', icon: 'fit' },
   ])
 
   const nodeItems = $derived.by(() => {
     if (target.length > 1)
-      return [{ id: 'clear-picked', label: 'Снять выделение' }, { id: 'sep', sep: true }, { id: 'del', label: `Удалить выделенные (${target.length})`, danger: true }]
+      return [{ id: 'clear-picked', label: 'Снять выделение', icon: 'clear' }, { id: 'sep', sep: true }, { id: 'del', label: `Удалить выделенные (${target.length})`, icon: 'delete', danger: true }]
     const n = ed.graph.nodes.find((x) => x.id === menu.node)
     const custom = n ? customIdOf(n.type) != null : false
     return [
-      ...(custom && onEditCustom ? [{ id: 'edit', label: 'Править…' }] : []),
-      ...(custom ? [{ id: 'unfold', label: 'Развернуть в ноды' }] : []),
-      ...(onBake ? [{ id: 'bake1', label: 'Запечь в ноду…' }] : []),
+      ...(custom && onEditCustom ? [{ id: 'edit', label: 'Править…', icon: 'edit' }] : []),
+      ...(custom ? [{ id: 'unfold', label: 'Развернуть в ноды', icon: 'grid' }] : []),
+      ...(onBake ? [{ id: 'bake1', label: 'Запечь в ноду…', icon: 'layers' }] : []),
       ...(custom || onBake ? [{ id: 'sep', sep: true }] : []),
-      { id: 'del', label: 'Удалить', danger: true },
+      { id: 'del', label: 'Удалить', icon: 'delete', danger: true },
     ]
   })
   const menuItems = $derived(menu.node != null ? nodeItems : addItems)

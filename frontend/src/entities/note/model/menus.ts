@@ -5,6 +5,8 @@ export interface MenuItem {
   entity?: { kind: string; id: number }
   id: string
   label?: string
+  /** Имя иконки из Icon.svelte; рисуется слева от подписи. */
+  icon?: string
   sep?: boolean
   danger?: boolean
   checked?: boolean
@@ -154,45 +156,48 @@ export function noteMenuItems({
 }): MenuItem[] {
   if (noteId == null) return []
   return [
-    { id: 'copy-id', label: `Копировать note=${noteId}` },
-    { id: 'graph', label: 'Открыть на карте' },
+    { id: 'copy-id', label: `Копировать note=${noteId}`, icon: 'copy' },
+    { id: 'graph', label: 'Открыть на карте', icon: 'map' },
     { id: 'sep-copy', sep: true },
-    ...(searchActive ? [] : [{ id: 'rename', label: 'Переименовать' }]),
+    ...(searchActive ? [] : [{ id: 'rename', label: 'Переименовать', icon: 'edit' }]),
     {
       id: 'flags',
       label: 'Флаги',
+      icon: 'flag',
       children: [
-        { id: 'pin', label: note?.pinned ? 'Снять закреп' : 'Закрепить' },
-        { id: 'readme', label: note?.is_readme ? 'Снять «к прочтению»' : 'Пометить «к прочтению»' },
-        { id: 'private', label: note?.is_private ? 'Снять приватность' : 'Сделать приватной' },
-        { id: 'sample', label: note?.is_sample ? 'Снять «Образец»' : 'Сделать образцом' },
-        { id: 'category', label: note?.is_category ? 'Снять категорию' : 'Сделать категорией' },
-        { id: 'outdated', label: note?.outdated ? 'Снять «устарела»' : 'Пометить «устарела»' },
+        { id: 'pin', label: note?.pinned ? 'Снять закреп' : 'Закрепить', icon: 'pin' },
+        { id: 'readme', label: note?.is_readme ? 'Снять «к прочтению»' : 'Пометить «к прочтению»', icon: 'eye' },
+        { id: 'private', label: note?.is_private ? 'Снять приватность' : 'Сделать приватной', icon: 'lock' },
+        { id: 'sample', label: note?.is_sample ? 'Снять «Образец»' : 'Сделать образцом', icon: 'sample' },
+        { id: 'category', label: note?.is_category ? 'Снять категорию' : 'Сделать категорией', icon: 'folder' },
+        { id: 'outdated', label: note?.outdated ? 'Снять «устарела»' : 'Пометить «устарела»', icon: 'clock-alert' },
       ],
     },
-    { id: 'add-child', label: 'Добавить дочернюю' },
-    { id: 'duplicate', label: note?.is_sample ? 'Создать по образцу' : 'Дублировать' },
-    { id: 'move', label: 'Переместить', children: moveTargets, search: moveSearch },
+    { id: 'add-child', label: 'Добавить дочернюю', icon: 'add' },
+    { id: 'duplicate', label: note?.is_sample ? 'Создать по образцу' : 'Дублировать', icon: 'copy' },
+    { id: 'move', label: 'Переместить', icon: 'arrange', children: moveTargets, search: moveSearch },
     {
       id: 'export',
       label: 'Экспорт',
+      icon: 'download',
       children: [
-        { id: 'export-md', label: 'Markdown (.md)' },
+        { id: 'export-md', label: 'Markdown (.md)', icon: 'document' },
         {
           id: 'export-pdf-menu',
           label: exportBusy ? 'PDF…' : exportPresetName ? `PDF · ${exportPresetName}` : 'PDF',
+          icon: 'file-download',
           children: [
             { id: 'export-pdf', label: 'Только эта заметка', disabled: exportBusy },
             { id: 'export-pdf-book', label: 'Сшить вложенные заметки в книгу', disabled: exportBusy },
-            { id: 'export-pdf-settings', label: 'Настроить экспорт…', disabled: exportBusy },
+            { id: 'export-pdf-settings', label: 'Настроить экспорт…', disabled: exportBusy, icon: 'settings' },
           ],
         },
       ],
     },
     { id: 'sep-icon', sep: true },
-    { id: 'icon', label: 'Иконка' },
+    { id: 'icon', label: 'Иконка', icon: 'image-open' },
     { id: 'sep-danger', sep: true },
-    { id: 'delete', label: 'Удалить', danger: true },
+    { id: 'delete', label: 'Удалить', icon: 'delete', danger: true },
   ]
 }
 
@@ -231,11 +236,12 @@ export function noteGroupMenuItems({ rows, moveSearch }: { rows: Row[]; moveSear
     label: allHave(rows, f) ? off : on,
   })
   return [
-    { id: 'copy-ids', label: `Копировать ссылки (${rows.length})` },
+    { id: 'copy-ids', label: `Копировать ссылки (${rows.length})`, icon: 'copy' },
     { id: 'sep-copy', sep: true },
     {
       id: 'flags',
       label: 'Флаги',
+      icon: 'flag',
       children: [
         flag('pin', 'pinned', 'Закрепить', 'Снять закреп'),
         flag('readme', 'is_readme', 'Пометить «к прочтению»', 'Снять «к прочтению»'),
@@ -243,9 +249,15 @@ export function noteGroupMenuItems({ rows, moveSearch }: { rows: Row[]; moveSear
         flag('outdated', 'outdated', 'Пометить «устарела»', 'Снять «устарела»'),
       ],
     },
-    { id: 'move', label: 'Переместить', children: [{ id: 'move:root', label: 'Корень' }], search: moveSearch },
-    { id: 'export-md', label: 'Экспорт: Markdown одним файлом' },
+    {
+      id: 'move',
+      label: 'Переместить',
+      icon: 'arrange',
+      children: [{ id: 'move:root', label: 'Корень' }],
+      search: moveSearch,
+    },
+    { id: 'export-md', label: 'Экспорт: Markdown одним файлом', icon: 'download' },
     { id: 'sep-danger', sep: true },
-    { id: 'delete', label: `Удалить (${rows.length})`, danger: true },
+    { id: 'delete', label: `Удалить (${rows.length})`, icon: 'delete', danger: true },
   ]
 }

@@ -77,7 +77,7 @@
   </section>
  </SidebarLayout>
 {/if}
-<ContextMenu open={Boolean(menu)} x={menu?.x??0} y={menu?.y??0} items={[{id:'ref',label:`Копировать repo=${menu?.repo.id??''}`},{id:'edit',label:'Изменить'},{id:'source',label:'Копировать источник'},{id:'link',label:'Копировать ссылку'}]} onSelect={menuAction} onClose={()=>menu=null}/>
+<ContextMenu open={Boolean(menu)} x={menu?.x??0} y={menu?.y??0} items={[{id:'ref',label:`Копировать repo=${menu?.repo.id??''}`,icon:'copy'},{id:'edit',label:'Изменить',icon:'edit'},{id:'source',label:'Копировать источник',icon:'terminal'},{id:'link',label:'Копировать ссылку',icon:'attachment'}]} onSelect={menuAction} onClose={()=>menu=null}/>
 <ModalShell open={creating} onClose={()=>{if(!busy)creating=false}} closeDisabled={busy} labelledby="repo-create-title" maxWidth="38rem"><ModalHead id="repo-create-title" title={editingId===null?"Новый репозиторий":"Настройки репозитория"} onClose={()=>creating=false} closeDisabled={busy}/><form class="modal__form" onsubmit={create}>
  <label class="field"><span class="label">Название</span><input required bind:value={title} maxlength="200"/></label>
  <label class="field"><span class="label">Slug репозитория</span><input aria-label="Slug репозитория" required={editingId!==null} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="63" placeholder="Автоматически: repo-ID" bind:value={slug}/></label>
