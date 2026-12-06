@@ -7,6 +7,8 @@ export interface MenuItem {
   label?: string
   /** Имя иконки из Icon.svelte; рисуется слева от подписи. */
   icon?: string
+  /** Цвет иконки (css-цвет или var(--…)). */
+  color?: string
   sep?: boolean
   danger?: boolean
   checked?: boolean
@@ -167,10 +169,20 @@ export function noteMenuItems({
       children: [
         { id: 'pin', label: note?.pinned ? 'Снять закреп' : 'Закрепить', icon: 'pin' },
         { id: 'readme', label: note?.is_readme ? 'Снять «к прочтению»' : 'Пометить «к прочтению»', icon: 'eye' },
-        { id: 'private', label: note?.is_private ? 'Снять приватность' : 'Сделать приватной', icon: 'lock' },
+        {
+          id: 'private',
+          label: note?.is_private ? 'Снять приватность' : 'Сделать приватной',
+          icon: 'lock',
+          color: '#6a7ab8',
+        },
         { id: 'sample', label: note?.is_sample ? 'Снять «Образец»' : 'Сделать образцом', icon: 'sample' },
         { id: 'category', label: note?.is_category ? 'Снять категорию' : 'Сделать категорией', icon: 'folder' },
-        { id: 'outdated', label: note?.outdated ? 'Снять «устарела»' : 'Пометить «устарела»', icon: 'clock-alert' },
+        {
+          id: 'outdated',
+          label: note?.outdated ? 'Снять «устарела»' : 'Пометить «устарела»',
+          icon: 'clock-alert',
+          color: 'var(--color-status-expired, #c47a20)',
+        },
       ],
     },
     { id: 'add-child', label: 'Добавить дочернюю', icon: 'add' },
@@ -181,7 +193,7 @@ export function noteMenuItems({
       label: 'Экспорт',
       icon: 'download',
       children: [
-        { id: 'export-md', label: 'Markdown (.md)', icon: 'document' },
+        { id: 'export-md', label: 'Markdown (.md)', icon: 'document', color: '#6a7ab8' },
         {
           id: 'export-pdf-menu',
           label: exportBusy ? 'PDF…' : exportPresetName ? `PDF · ${exportPresetName}` : 'PDF',

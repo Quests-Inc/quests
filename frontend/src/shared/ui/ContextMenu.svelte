@@ -12,6 +12,8 @@
     label?: string,
     /** Имя иконки из Icon.svelte; рисуется слева от подписи. */
     icon?: string,
+    /** Цвет иконки (css-цвет или var(--…)); без него иконка наследует цвет пункта. */
+    color?: string,
     danger?: boolean,
     sep?: boolean,
     checked?: boolean,
@@ -206,7 +208,7 @@
         onclick={(e) => openBranch(item, e.currentTarget, depth)}
       >
         {#if hasIcons}
-          <span class="ctx-menu__icon">{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
+          <span class="ctx-menu__icon" style:--icon-color={item.color}>{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
         {/if}
         <span class="ctx-menu__label">{item.label}</span>
         <span class="ctx-menu__chev" aria-hidden="true">›</span>
@@ -224,7 +226,7 @@
         onclick={() => pick(item)}
       >
         {#if hasIcons}
-          <span class="ctx-menu__icon">{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
+          <span class="ctx-menu__icon" style:--icon-color={item.color}>{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
         {/if}
         <span class="ctx-menu__label">{item.label}</span>
         {#if item.checked}
@@ -387,12 +389,14 @@
     cursor: default;
   }
 
-  /* Слот под иконку: если в панели есть хоть одна иконка, место под неё держат все пункты — сетка не ломается. */
+  /* Слот под иконку: если в панели есть хоть одна иконка, место под неё держат все пункты — сетка не ломается.
+     Цвет приходит пунктом (--icon-color), иначе иконка наследует цвет пункта. */
   .ctx-menu__icon {
     display: inline-flex;
     justify-content: center;
     flex: none;
     width: 1rem;
+    color: var(--icon-color, inherit);
     opacity: 0.75;
   }
 

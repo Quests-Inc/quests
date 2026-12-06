@@ -8,6 +8,9 @@
   import checkmark from '@/assets/icons/checkmark.svg?raw'
   import chevronDown from '@/assets/icons/chevron-down.svg?raw'
   import chevronRight from '@/assets/icons/chevron-right.svg?raw'
+  import circle from '@/assets/icons/circle.svg?raw'
+  import crown from '@/assets/icons/crown.svg?raw'
+  import star from '@/assets/icons/star.svg?raw'
   import clockAlert from '@/assets/icons/clock-alert.svg?raw'
   import close from '@/assets/icons/close.svg?raw'
   import sample from '@/assets/icons/sample.svg?raw'
@@ -69,6 +72,9 @@
     checkmark,
     'chevron-down': chevronDown,
     'chevron-right': chevronRight,
+    circle,
+    crown,
+    star,
     clear: clearIcon,
     'clock-alert': clockAlert,
     close,

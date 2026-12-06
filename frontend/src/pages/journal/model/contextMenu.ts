@@ -7,6 +7,8 @@ export interface MenuItem {
   label?: string
   /** Имя иконки из Icon.svelte; рисуется слева от подписи. */
   icon?: string
+  /** Цвет иконки (css-цвет или var(--…)). */
+  color?: string
   sep?: boolean
   danger?: boolean
   checked?: boolean
@@ -23,19 +25,20 @@ function moveTargets(lines: { id: number; title: string }[]): MenuItem[] {
   ]
 }
 
-const STATUS_ICONS: Record<string, string> = {
-  active: 'play',
-  frozen: 'pause',
-  completed: 'check',
-  failed: 'close',
-  archived: 'download',
+const STATUS_ICONS: Record<string, { icon: string; color: string }> = {
+  active: { icon: 'play', color: 'var(--color-status-active, #7a9e3a)' },
+  expired: { icon: 'clock-alert', color: 'var(--color-status-expired, #c47a20)' },
+  frozen: { icon: 'pause', color: 'var(--color-status-frozen, #6a7ab8)' },
+  completed: { icon: 'check', color: 'var(--color-status-completed, #3a9a7a)' },
+  failed: { icon: 'close', color: 'var(--color-status-failed, #b54a3a)' },
+  archived: { icon: 'download', color: 'var(--color-status-archived, #9a9a9a)' },
 }
-const SIG_ICONS: Record<string, string> = {
-  insignificant: 'subtract',
-  common: 'check',
-  uncommon: 'target',
-  epic: 'flag',
-  legendary: 'scroll',
+const SIG_ICONS: Record<string, { icon: string; color: string }> = {
+  insignificant: { icon: 'subtract', color: 'var(--color-sig-insignificant, #9a9a9a)' },
+  common: { icon: 'circle', color: 'var(--color-sig-common, #c9a227)' },
+  uncommon: { icon: 'target', color: 'var(--color-sig-uncommon, #8ec07c)' },
+  epic: { icon: 'star', color: 'var(--color-sig-epic, #d3869b)' },
+  legendary: { icon: 'crown', color: 'var(--color-sig-legendary, #fe8019)' },
 }
 
 function statusItems(status?: string): MenuItem[] {
@@ -43,7 +46,8 @@ function statusItems(status?: string): MenuItem[] {
     id: `status:${s}`,
     label: QUEST_STATUS_LABELS[s] || s,
     checked: status ? s === status : undefined,
-    icon: STATUS_ICONS[s],
+    icon: STATUS_ICONS[s]?.icon,
+    color: STATUS_ICONS[s]?.color,
   }))
 }
 
@@ -52,7 +56,8 @@ function sigItems(significance?: string): MenuItem[] {
     id: `sig:${s.id}`,
     label: s.label,
     checked: significance ? s.id === significance : undefined,
-    icon: SIG_ICONS[s.id],
+    icon: SIG_ICONS[s.id]?.icon,
+    color: SIG_ICONS[s.id]?.color,
   }))
 }
 
@@ -125,7 +130,7 @@ export function contextMenuItems({
       { id: 'add', label: 'Добавить квест', icon: 'add' },
       { id: 'edit', label: 'Редактировать', icon: 'edit' },
       { id: 'icon', label: 'Иконка', icon: 'image-open' },
-      { id: 'secrets', label: 'Окружение', icon: 'key' },
+      { id: 'secrets', label: 'Окружение', icon: 'key', color: 'var(--color-accent, #c9a227)' },
       { id: 'sep-danger', sep: true },
       { id: 'delete', label: 'Удалить', icon: 'delete', danger: true },
     ]
@@ -166,15 +171,20 @@ export function contextMenuItems({
         icon: 'flag',
         children: sigItems(significance),
       },
-      { id: 'secrets', label: 'Окружение', icon: 'key' },
+      { id: 'secrets', label: 'Окружение', icon: 'key', color: 'var(--color-accent, #c9a227)' },
       {
         id: 'export',
         label: 'Экспорт',
         icon: 'download',
         children: [
-          { id: 'export-md', label: 'Markdown (.md)', icon: 'document' },
-          { id: 'export-pdf', label: exportPresetName ? `PDF · ${exportPresetName}` : 'PDF', icon: 'file-download' },
-          { id: 'export-pdf-simple', label: 'PDF (просто)', icon: 'file-download' },
+          { id: 'export-md', label: 'Markdown (.md)', icon: 'document', color: '#6a7ab8' },
+          {
+            id: 'export-pdf',
+            label: exportPresetName ? `PDF · ${exportPresetName}` : 'PDF',
+            icon: 'file-download',
+            color: '#d3869b',
+          },
+          { id: 'export-pdf-simple', label: 'PDF (просто)', icon: 'file-download', color: '#d3869b' },
           { id: 'export-pdf-settings', label: 'Настроить экспорт…', icon: 'settings' },
         ],
       },
@@ -191,9 +201,10 @@ export function contextMenuItems({
       id: string
       label?: string
       icon?: string
+      color?: string
       sep?: boolean
       danger?: boolean
-      children?: { id: string; label?: string; icon?: string; sep?: boolean }[]
+      children?: { id: string; label?: string; icon?: string; color?: string; sep?: boolean }[]
     }[] = [
       { id: 'copy-id', label: `Копировать step=${stepId}`, icon: 'copy' },
       { id: 'graph', label: 'Открыть на карте', icon: 'map' },
@@ -222,7 +233,7 @@ export function contextMenuItems({
       { id: 'sep-edit', sep: true },
       { id: 'edit', label: 'Редактировать', icon: 'edit' },
       { id: 'add-step', label: 'Добавить шаг', icon: 'add' },
-      { id: 'secrets', label: 'Окружение', icon: 'key' },
+      { id: 'secrets', label: 'Окружение', icon: 'key', color: 'var(--color-accent, #c9a227)' },
       { id: 'sep-danger', sep: true },
       { id: 'delete', label: 'Удалить шаг', icon: 'delete', danger: true }
     )
