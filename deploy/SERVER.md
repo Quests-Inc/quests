@@ -199,33 +199,42 @@ systemctl --user restart quests-telegram.service   # если включён
 
 ---
 
-## 7. Бэкапы БД / вложений и восстановление
+## 7. Бэкапы БД / вложений / репозиториев и восстановление
 
-Сервер сам раз в `QUESTS_BACKUP_INTERVAL_HOURS` часов (по умолчанию 24) снимает
-консистентный дамп PostgreSQL (`pg_dump --format=custom`, файл `quests-….dump`) в `<data>/backups/`,
-собирает рядом `quests-…-attachments.tar.zst` по путям из **этого** снимка
-(GET с WebDAV), и:
+Сервер сам раз в `QUESTS_BACKUP_INTERVAL_HOURS` часов (по умолчанию 24) собирает
+в `<data>/backups/` набор из четырёх артефактов с одним timestamp:
 
-1. если настроен WebDAV — заливает `.dump` в `/backups/` на том же WebDAV;
-2. если заданы `QUESTS_BACKUP_REMOTE_HOST` + `QUESTS_BACKUP_REMOTE_DIR` — пушит
-   пару (`.dump` + `.tar.zst`) по SFTP на ПК (ключ `QUESTS_BACKUP_REMOTE_KEY`,
-   порт `QUESTS_BACKUP_REMOTE_PORT`, по умолчанию 22).
+1. `quests-….dump` — консистентный дамп PostgreSQL (`pg_dump --format=custom`);
+2. `quests-…-attachments.tar.zst` — вложения по путям из **этого** снимка (GET с WebDAV);
+3. `quests-…-repositories.tar.zst` — bare git-репозитории фичи «Репозитории» (`data/repositories/`);
+4. `quests-…-data-files.tar.zst` — малые файлы инстанса: каталоги иконок
+   (`note-icons`, `questline-icons`, `event-icons`, `workspace-icons`) и корневые
+   `*.json` / `*.jsonl` (overlay, hooks, stt, telegram, limits…).
 
-Ротация — `QUESTS_BACKUP_KEEP` последних пар (по умолчанию 14), список в
-таблице `backuplog`. Если ПК выключен, локальные файлы остаются в
-`data/backups/`, `remote_uploaded=0`, следующий тик сначала дожимает pending.
-Статус — чип **backup** в `GET /api/health` (`webdav=` / `remote=`).
+**Не входят в бекапы (сохрани вручную): `data/secret.key` — мастер-ключ шифрования
+токенов/секретов; без него после переезда часть данных из дампа не читается. Он
+скопирован на ПК в `~/QuestsBackups/secret.key`. Также вне бекапов: `backup_ssh_key`
+(ключ пуша бекапов), живая БД `quests.db*`, `hf-cache`.**
+
+Загрузка бекапов в WebDAV не делается: он живёт на том же диске сервера, и копия
+там ничего не спасает. Каналы — локальная копия и пуш на ПК:
+
+- если заданы `QUESTS_BACKUP_REMOTE_HOST` + `QUESTS_BACKUP_REMOTE_DIR` — весь
+  набор по SFTP на ПК (ключ `QUESTS_BACKUP_REMOTE_KEY`, порт
+  `QUESTS_BACKUP_REMOTE_PORT`, по умолчанию 22).
+
+Ротация — `QUESTS_BACKUP_KEEP` последних наборов (по умолчанию 14), список в
+таблице `backuplog` (колонки `*_filename` / `*_size_bytes` по каждому артефакту).
+Если ПК выключен, локальные файлы остаются в `data/backups/`,
+`remote_uploaded=0`, следующий тик сначала дожимает pending.
+Статус — чип **backup** в `GET /api/health` (с суммой по архивам) и
+`quests-server backups` (там же видно все четыре артефакта строки).
 
 ### Восстановление БД
 
 ```bash
-# список на WebDAV
-curl -s -u "$QUESTS_WEBDAV_USER:$QUESTS_WEBDAV_PASS" \
-  -X PROPFIND -H "Depth: 1" "$QUESTS_WEBDAV_URL/backups/" | grep -o '<D:href>[^<]*'
-
-# скачать дамп
-curl -s -u "$QUESTS_WEBDAV_USER:$QUESTS_WEBDAV_PASS" \
-  -o quests-restore.dump "$QUESTS_WEBDAV_URL/backups/quests-20260927-030000-123456789.dump"
+# набор бекапов лежит на ПК в QUESTS_BACKUP_REMOTE_DIR
+ls ~/QuestsBackups/
 
 # восстановить в чистую БД (см. docs/postgres.md → Backups)
 docker compose stop api
@@ -235,13 +244,12 @@ docker compose exec -T postgres pg_restore -U quests --no-owner -d quests_restor
 docker compose start api
 ```
 
-Локальная копия последнего бэкапа лежит и на самом сервере в `data/backups/`.
+Локальная копия последнего набора лежит и на самом сервере в `data/backups/`.
 
-### Восстановление вложений с ПК
+### Восстановление вложений и файлов с ПК
 
-Пара на ПК: `{REMOTE_DIR}/quests-…​.dump` + `{REMOTE_DIR}/quests-…​-attachments.tar.zst`.
-После подмены БД распаковать архив в корень WebDAV с сохранением путей
-(`attachments/quest-N/…`):
+Набор на ПК: `{REMOTE_DIR}/quests-….dump` + три `.tar.zst` с тем же timestamp.
+После подмены БД:
 
 ```bash
 # с ПК или со staging сервера
@@ -250,7 +258,11 @@ tar -I zstd -xf quests-…-attachments.tar.zst -C /path/to/webdav/root
 ```
 
 Либо PUT каждый файл обратно через WebDAV API / `curl --upload-file`.
-Согласованность: брать `.db` и `.tar.zst` с **одним** timestamp.
+Согласованность: брать все артефакты с **одним** timestamp.
+
+- `repositories.tar.zst` распаковать в `data/` (внутри пути `repositories/<ws>/<id>.git`).
+- `data-files.tar.zst` распаковать в `data/` (иконки и json лягут на свои места).
+- `secret.key` взять с ПК (`~/QuestsBackups/secret.key`), положить в `data/`, `chmod 600`.
 
 ---
 

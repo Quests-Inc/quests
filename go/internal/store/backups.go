@@ -7,28 +7,37 @@ import (
 )
 
 // BackupRow is one row of backuplog — one attempted DB snapshot (+ optional
-// attachments archive), with upload flags for WebDAV and the remote PC sink.
+// attachments, repositories and data-files archives), with upload flags for
+// WebDAV and the remote PC sink.
 type BackupRow struct {
-	ID                   int64
-	Filename             string
-	SizeBytes            int64
-	CreatedAt            string // RFC3339 UTC, as stored
-	WebdavUploaded       bool
-	RemoteUploaded       bool
-	AttachmentsFilename  string
-	AttachmentsSizeBytes int64
-	Error                string
+	ID                    int64
+	Filename              string
+	SizeBytes             int64
+	CreatedAt             string // RFC3339 UTC, as stored
+	WebdavUploaded        bool
+	RemoteUploaded        bool
+	AttachmentsFilename   string
+	AttachmentsSizeBytes  int64
+	RepositoriesFilename  string
+	RepositoriesSizeBytes int64
+	DataFilesFilename     string
+	DataFilesSizeBytes    int64
+	Error                 string
 }
 
 // BackupInsert is the payload for a new backuplog row.
 type BackupInsert struct {
-	Filename             string
-	SizeBytes            int64
-	AttachmentsFilename  string
-	AttachmentsSizeBytes int64
-	WebdavUploaded       bool
-	RemoteUploaded       bool
-	Error                string
+	Filename              string
+	SizeBytes             int64
+	AttachmentsFilename   string
+	AttachmentsSizeBytes  int64
+	RepositoriesFilename  string
+	RepositoriesSizeBytes int64
+	DataFilesFilename     string
+	DataFilesSizeBytes    int64
+	WebdavUploaded        bool
+	RemoteUploaded        bool
+	Error                 string
 }
 
 // InsertBackupLog records an attempted snapshot (successful or not — Error
@@ -37,11 +46,15 @@ func (s *Store) InsertBackupLog(ctx context.Context, in BackupInsert) (int64, er
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO backuplog (
 			filename, size_bytes, created_at, webdav_uploaded, remote_uploaded,
-			attachments_filename, attachments_size_bytes, error
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			attachments_filename, attachments_size_bytes,
+			repositories_filename, repositories_size_bytes,
+			data_files_filename, data_files_size_bytes, error
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		in.Filename, in.SizeBytes, timeutil.ToDBUTC(timeutil.NowUTC()),
 		boolInt(in.WebdavUploaded), boolInt(in.RemoteUploaded),
 		nullStrVal(in.AttachmentsFilename), nullInt64(in.AttachmentsSizeBytes),
+		nullStrVal(in.RepositoriesFilename), nullInt64(in.RepositoriesSizeBytes),
+		nullStrVal(in.DataFilesFilename), nullInt64(in.DataFilesSizeBytes),
 		nullStrVal(in.Error),
 	)
 	if err != nil {
@@ -75,6 +88,8 @@ func (s *Store) ListBackupLogs(ctx context.Context) ([]BackupRow, error) {
 		SELECT id, filename, size_bytes, created_at,
 			webdav_uploaded, remote_uploaded,
 			COALESCE(attachments_filename, ''), COALESCE(attachments_size_bytes, 0),
+			COALESCE(repositories_filename, ''), COALESCE(repositories_size_bytes, 0),
+			COALESCE(data_files_filename, ''), COALESCE(data_files_size_bytes, 0),
 			COALESCE(error, '')
 		FROM backuplog ORDER BY created_at DESC, id DESC`)
 	if err != nil {
@@ -89,6 +104,8 @@ func (s *Store) ListBackupLogs(ctx context.Context) ([]BackupRow, error) {
 			&r.ID, &r.Filename, &r.SizeBytes, &r.CreatedAt,
 			&webdavUp, &remoteUp,
 			&r.AttachmentsFilename, &r.AttachmentsSizeBytes,
+			&r.RepositoriesFilename, &r.RepositoriesSizeBytes,
+			&r.DataFilesFilename, &r.DataFilesSizeBytes,
 			&r.Error,
 		); err != nil {
 			return nil, err

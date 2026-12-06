@@ -182,15 +182,14 @@ func TestRunBackupOncePrunesToKeep(t *testing.T) {
 	}
 }
 
-func TestRunBackupOnceUploadsAndPrunesWebdav(t *testing.T) {
+func TestRunBackupOncePrunesRemotePair(t *testing.T) {
 	st := openBackupDB(t)
 	dataDir := t.TempDir()
 	reg := health.New()
-	dav, _ := newFakeDAV(t)
-	wd := webdav.New(dav.URL, "", "")
+	remote := newMemRemote()
 
 	for i := 0; i < 3; i++ {
-		if err := RunBackupOnce(context.Background(), st, wd, dataDir, 2, noopRemote{}, reg); err != nil {
+		if err := RunBackupOnce(context.Background(), st, webdav.New("", "", ""), dataDir, 2, remote, reg); err != nil {
 			t.Fatalf("RunBackupOnce #%d: %v", i, err)
 		}
 	}
@@ -203,12 +202,12 @@ func TestRunBackupOnceUploadsAndPrunesWebdav(t *testing.T) {
 		t.Fatalf("want 2 rows after pruning to keep=2, got %d", len(rows))
 	}
 	for _, r := range rows {
-		if !r.WebdavUploaded {
-			t.Fatalf("row %d (%s) should be marked webdav_uploaded", r.ID, r.Filename)
+		if !r.RemoteUploaded {
+			t.Fatalf("row %d (%s) should be marked remote_uploaded", r.ID, r.Filename)
 		}
-		if r.AttachmentsFilename == "" {
-			t.Fatal("webdav configured → expect attachments archive name")
-		}
+	}
+	if remote.len() != 2 {
+		t.Fatalf("want 2 artifacts on remote after prune, got %d", remote.len())
 	}
 }
 
@@ -223,6 +222,19 @@ func TestRunBackupOnceArchivesAttachmentsAndRemote(t *testing.T) {
 	if _, err := st.DB.Exec(`
 		INSERT INTO attachment (owner_type, owner_id, filename, webdav_path, size_bytes, uploaded_at, scan_status, current_revision)
 		VALUES ('quest', 1, 'a.txt', 'attachments/quest-1/a.txt', 12, now(), 'clean', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	repos := filepath.Join(dataDir, "repositories", "1")
+	if err := os.MkdirAll(repos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repos, "HEAD"), []byte("ref: refs/heads/main"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "overlay.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "secret.key"), []byte("must-not-be-archived"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -247,6 +259,31 @@ func TestRunBackupOnceArchivesAttachmentsAndRemote(t *testing.T) {
 	}
 	if !remote.has(r.Filename) || !remote.has(r.AttachmentsFilename) {
 		t.Fatalf("remote missing pair: db=%v att=%v", remote.has(r.Filename), remote.has(r.AttachmentsFilename))
+	}
+	if r.RepositoriesFilename == "" || r.RepositoriesSizeBytes <= 0 {
+		t.Fatalf("repositories archive missing: %+v", r)
+	}
+	if r.DataFilesFilename == "" || r.DataFilesSizeBytes <= 0 {
+		t.Fatalf("data-files archive missing: %+v", r)
+	}
+	if !remote.has(r.RepositoriesFilename) || !remote.has(r.DataFilesFilename) {
+		t.Fatal("remote missing repositories/data-files archives")
+	}
+	// secret.key must not travel inside the data-files archive.
+	zr, err := os.ReadFile(filepath.Join(dataDir, backupSubdir, r.DataFilesFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(zr), "must-not-be-archived") {
+		t.Fatal("secret.key leaked into data-files archive")
+	}
+}
+
+func TestLocalArchiveName(t *testing.T) {
+	got := localArchiveName("quests-20260930-120000-123456789.dump", "repositories")
+	want := "quests-20260930-120000-123456789-repositories.tar.zst"
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
 	}
 }
 

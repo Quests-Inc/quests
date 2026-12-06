@@ -21,13 +21,13 @@ var dumpDatabase = pgDump
 // that gets backed up/restored as a unit.
 const backupSubdir = "backups"
 
-// webdavBackupDir is the directory on the WebDAV server backups upload to,
-// separate from the "attachments" tree that already lives there.
-const webdavBackupDir = "backups"
+// webdavBackupDir is kept only as the source directory of the live attachments
+// tree; backup artifacts themselves are no longer uploaded to WebDAV (same-disk
+// duplication). Local copies + the SFTP pair to the PC are the whole set.
 
-// RunBackupLoop periodically snapshots the DB (pg_dump), builds
-// an attachments archive from that snapshot, uploads to WebDAV / remote PC when
-// configured, and prunes old pairs. interval<=0 disables it entirely.
+// RunBackupLoop periodically snapshots the DB (pg_dump), builds the attachments /
+// repositories / data-files archives, uploads the set to the remote PC when
+// configured, and prunes old rows. interval<=0 disables it entirely.
 func RunBackupLoop(ctx context.Context, st *store.Store, wd *webdav.Client, dataDir string, interval time.Duration, keep int, remote BackupRemote, reg *health.Registry) {
 	if interval <= 0 {
 		log.Printf("backup: disabled (QUESTS_BACKUP_INTERVAL_HOURS=0)")
@@ -48,9 +48,10 @@ func RunBackupLoop(ctx context.Context, st *store.Store, wd *webdav.Client, data
 	}
 }
 
-// RunBackupOnce flushes pending remote uploads, takes one snapshot+archive,
-// uploads, and prunes down to `keep`. Failures at upload stages keep the local
-// copy and retry on the next tick.
+// RunBackupOnce flushes pending remote uploads, takes one snapshot + archives,
+// uploads, and prunes down to `keep`. Upload failures keep the local copies and
+// retry on the next tick. The WebDAV client is only read from (attachments are
+// archived out of the live WebDAV tree); backup artifacts never go to WebDAV.
 func RunBackupOnce(ctx context.Context, st *store.Store, wd *webdav.Client, dataDir string, keep int, remote RemoteStore, reg *health.Registry) error {
 	dir := filepath.Join(dataDir, backupSubdir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -63,7 +64,6 @@ func RunBackupOnce(ctx context.Context, st *store.Store, wd *webdav.Client, data
 	}
 
 	now := time.Now().UTC()
-	const mime = "application/octet-stream"
 	filename := fmt.Sprintf("quests-%s-%09d.dump", now.Format("20060102-150405"), now.Nanosecond())
 	localPath := filepath.Join(dir, filename)
 
@@ -80,10 +80,9 @@ func RunBackupOnce(ctx context.Context, st *store.Store, wd *webdav.Client, data
 		return fmt.Errorf("stat snapshot: %w", err)
 	}
 
-	attName := ""
-	var attSize int64
+	attName, attSize := "", int64(0)
 	if wd != nil && wd.Configured() {
-		attName = attachmentsArchiveName(filename)
+		attName = localArchiveName(filename, "attachments")
 		attPath := filepath.Join(dir, attName)
 		var sz int64
 		paths, archErr := listAllWebDAVPaths(ctx, st)
@@ -94,81 +93,75 @@ func RunBackupOnce(ctx context.Context, st *store.Store, wd *webdav.Client, data
 			log.Printf("backup: attachments archive %s: %v", attName, archErr)
 			_ = os.Remove(attPath)
 			attName = ""
-			attSize = 0
 		} else {
 			attSize = sz
 		}
 	}
 
+	repoName, repoSize := "", int64(0)
+	repoPath := filepath.Join(dir, localArchiveName(filename, "repositories"))
+	if sz, archErr := buildDirArchive(filepath.Join(dataDir, "repositories"), repoPath); archErr != nil {
+		log.Printf("backup: repositories archive: %v", archErr)
+		_ = os.Remove(repoPath)
+	} else if sz > 0 {
+		repoName, repoSize = filepath.Base(repoPath), sz
+	}
+
+	dataName, dataSize := "", int64(0)
+	dataPath := filepath.Join(dir, localArchiveName(filename, "data-files"))
+	if sz, archErr := buildDataFilesArchive(dataDir, dataPath); archErr != nil {
+		log.Printf("backup: data-files archive: %v", archErr)
+		_ = os.Remove(dataPath)
+	} else if sz > 0 {
+		dataName, dataSize = filepath.Base(dataPath), sz
+	}
+
 	id, err := st.InsertBackupLog(ctx, store.BackupInsert{
-		Filename:             filename,
-		SizeBytes:            info.Size(),
-		AttachmentsFilename:  attName,
-		AttachmentsSizeBytes: attSize,
+		Filename:              filename,
+		SizeBytes:             info.Size(),
+		AttachmentsFilename:   attName,
+		AttachmentsSizeBytes:  attSize,
+		RepositoriesFilename:  repoName,
+		RepositoriesSizeBytes: repoSize,
+		DataFilesFilename:     dataName,
+		DataFilesSizeBytes:    dataSize,
 	})
 	if err != nil {
 		return fmt.Errorf("record backuplog: %w", err)
 	}
 
-	webdavOK := uploadDBToWebDAV(ctx, st, wd, id, localPath, filename, mime, info.Size())
 	remoteOK := false
 	if remote != nil && remote.Configured() {
-		remoteOK = uploadPairToRemote(ctx, st, remote, id, dir, filename, attName)
+		remoteOK = uploadArtifactsToRemote(ctx, st, remote, id, dir, filename, attName, repoName, dataName)
 	}
 
-	detail := fmt.Sprintf("%s (%d bytes, webdav=%v, remote=%v, attachments=%d)",
-		filename, info.Size(), webdavOK, remoteOK, attSize)
+	detail := fmt.Sprintf("%s (%d bytes, remote=%v, attachments=%d, repositories=%d, data-files=%d)",
+		filename, info.Size(), remoteOK, attSize, repoSize, dataSize)
 	reg.SetProbe("backup", "ok", detail)
 
-	if err := pruneBackups(ctx, st, wd, remote, dir, keep); err != nil {
+	if err := pruneBackups(ctx, st, remote, dir, keep); err != nil {
 		log.Printf("backup: prune: %v", err)
 	}
 	return nil
 }
 
-func uploadDBToWebDAV(ctx context.Context, st *store.Store, wd *webdav.Client, id int64, localPath, filename, mime string, size int64) bool {
-	if wd == nil || !wd.Configured() {
-		return false
-	}
-	f, err := os.Open(localPath)
-	if err != nil {
-		log.Printf("backup: reopen %s for webdav: %v", filename, err)
-		return false
-	}
-	putErr := wd.Put(ctx, webdavBackupDir+"/"+filename, mime, f, size)
-	f.Close()
-	if putErr != nil {
-		log.Printf("backup: webdav upload %s: %v", filename, putErr)
-		return false
-	}
-	if err := st.MarkBackupWebdavUploaded(ctx, id); err != nil {
-		log.Printf("backup: mark webdav uploaded %s: %v", filename, err)
-		return false
-	}
-	return true
-}
-
-func uploadPairToRemote(ctx context.Context, st *store.Store, remote RemoteStore, id int64, dir, dbName, attName string) bool {
-	dbPath := filepath.Join(dir, dbName)
-	if _, err := os.Stat(dbPath); err != nil {
-		log.Printf("backup: remote missing local %s: %v", dbName, err)
-		return false
-	}
-	if err := remote.Upload(ctx, dbPath, dbName); err != nil {
-		log.Printf("backup: remote upload %s: %v", dbName, err)
-		return false
-	}
-	if attName != "" {
-		attPath := filepath.Join(dir, attName)
-		if _, err := os.Stat(attPath); err == nil {
-			if err := remote.Upload(ctx, attPath, attName); err != nil {
-				log.Printf("backup: remote upload %s: %v", attName, err)
-				return false
-			}
+func uploadArtifactsToRemote(ctx context.Context, st *store.Store, remote RemoteStore, id int64, dir string, names ...string) bool {
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		localPath := filepath.Join(dir, name)
+		if _, err := os.Stat(localPath); err != nil {
+			log.Printf("backup: remote missing local %s: %v", name, err)
+			return false
+		}
+		if err := remote.Upload(ctx, localPath, name); err != nil {
+			log.Printf("backup: remote upload %s: %v", name, err)
+			return false
 		}
 	}
 	if err := st.MarkBackupRemoteUploaded(ctx, id); err != nil {
-		log.Printf("backup: mark remote uploaded %s: %v", dbName, err)
+		log.Printf("backup: mark remote uploaded: %v", err)
 		return false
 	}
 	return true
@@ -186,15 +179,15 @@ func flushPendingRemote(ctx context.Context, st *store.Store, dir string, remote
 		if r.RemoteUploaded || r.Error != "" || r.Filename == "" {
 			continue
 		}
-		if uploadPairToRemote(ctx, st, remote, r.ID, dir, r.Filename, r.AttachmentsFilename) {
+		if uploadArtifactsToRemote(ctx, st, remote, r.ID, dir, r.Filename, r.AttachmentsFilename, r.RepositoriesFilename, r.DataFilesFilename) {
 			log.Printf("backup: flushed pending remote %s", r.Filename)
 		}
 	}
 }
 
-// pruneBackups keeps the `keep` most recent rows and removes the rest: local
-// db+archive, WebDAV db (if uploaded), remote pair (if uploaded), and the row.
-func pruneBackups(ctx context.Context, st *store.Store, wd *webdav.Client, remote RemoteStore, dir string, keep int) error {
+// pruneBackups keeps the `keep` most recent rows and removes the rest: the local
+// artifacts and the remote copies (if uploaded), then the row.
+func pruneBackups(ctx context.Context, st *store.Store, remote RemoteStore, dir string, keep int) error {
 	if keep <= 0 {
 		return nil
 	}
@@ -206,26 +199,21 @@ func pruneBackups(ctx context.Context, st *store.Store, wd *webdav.Client, remot
 		return nil
 	}
 	for _, r := range rows[keep:] {
-		if err := os.Remove(filepath.Join(dir, r.Filename)); err != nil && !os.IsNotExist(err) {
-			log.Printf("backup: prune local %s: %v", r.Filename, err)
-		}
-		if r.AttachmentsFilename != "" {
-			if err := os.Remove(filepath.Join(dir, r.AttachmentsFilename)); err != nil && !os.IsNotExist(err) {
-				log.Printf("backup: prune local %s: %v", r.AttachmentsFilename, err)
+		for _, name := range []string{r.Filename, r.AttachmentsFilename, r.RepositoriesFilename, r.DataFilesFilename} {
+			if name == "" {
+				continue
 			}
-		}
-		if r.WebdavUploaded && wd != nil && wd.Configured() {
-			if err := wd.Delete(ctx, webdavBackupDir+"/"+r.Filename); err != nil && err != webdav.ErrNotFound {
-				log.Printf("backup: prune webdav %s: %v", r.Filename, err)
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+				log.Printf("backup: prune local %s: %v", name, err)
 			}
 		}
 		if r.RemoteUploaded && remote != nil && remote.Configured() {
-			if err := remote.Remove(ctx, r.Filename); err != nil {
-				log.Printf("backup: prune remote %s: %v", r.Filename, err)
-			}
-			if r.AttachmentsFilename != "" {
-				if err := remote.Remove(ctx, r.AttachmentsFilename); err != nil {
-					log.Printf("backup: prune remote %s: %v", r.AttachmentsFilename, err)
+			for _, name := range []string{r.Filename, r.AttachmentsFilename, r.RepositoriesFilename, r.DataFilesFilename} {
+				if name == "" {
+					continue
+				}
+				if err := remote.Remove(ctx, name); err != nil {
+					log.Printf("backup: prune remote %s: %v", name, err)
 				}
 			}
 		}
