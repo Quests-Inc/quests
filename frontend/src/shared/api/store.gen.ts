@@ -5,7 +5,8 @@
 
 /**
  * BackupRow is one row of backuplog — one attempted DB snapshot (+ optional
- * attachments archive), with upload flags for WebDAV and the remote PC sink.
+ * attachments, repositories and data-files archives), with upload flags for
+ * WebDAV and the remote PC sink.
  */
 export interface BackupRow {
   ID: number /* int64 */;
@@ -16,6 +17,10 @@ export interface BackupRow {
   RemoteUploaded: boolean;
   AttachmentsFilename: string;
   AttachmentsSizeBytes: number /* int64 */;
+  RepositoriesFilename: string;
+  RepositoriesSizeBytes: number /* int64 */;
+  DataFilesFilename: string;
+  DataFilesSizeBytes: number /* int64 */;
   Error: string;
 }
 /**
@@ -26,6 +31,10 @@ export interface BackupInsert {
   SizeBytes: number /* int64 */;
   AttachmentsFilename: string;
   AttachmentsSizeBytes: number /* int64 */;
+  RepositoriesFilename: string;
+  RepositoriesSizeBytes: number /* int64 */;
+  DataFilesFilename: string;
+  DataFilesSizeBytes: number /* int64 */;
   WebdavUploaded: boolean;
   RemoteUploaded: boolean;
   Error: string;
