@@ -4,11 +4,14 @@
   import SearchState from './SearchState.svelte'
   import EmptyState from './EmptyState.svelte'
   import { filterMenuItems } from '@/shared/lib/menuSearch.ts'
+  import Icon from './Icon.svelte'
 
   type CtxItem = {
     entity?: {kind:string;id:number},
     id: string,
     label?: string,
+    /** Имя иконки из Icon.svelte; рисуется слева от подписи. */
+    icon?: string,
     danger?: boolean,
     sep?: boolean,
     checked?: boolean,
@@ -187,6 +190,7 @@
 </script>
 
 {#snippet rows(list: CtxItem[], depth: number)}
+  {@const hasIcons = list.some(i => i.icon)}
   {#each list as item (item.id)}
     {#if item.sep}
       <div class="ctx-menu__sep" role="separator"></div>
@@ -201,6 +205,9 @@
         onmouseenter={(e) => onRowEnter(item, e.currentTarget, depth)}
         onclick={(e) => openBranch(item, e.currentTarget, depth)}
       >
+        {#if hasIcons}
+          <span class="ctx-menu__icon">{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
+        {/if}
         <span class="ctx-menu__label">{item.label}</span>
         <span class="ctx-menu__chev" aria-hidden="true">›</span>
       </button>
@@ -216,6 +223,9 @@
         onmouseenter={(e) => onRowEnter(item, e.currentTarget, depth)}
         onclick={() => pick(item)}
       >
+        {#if hasIcons}
+          <span class="ctx-menu__icon">{#if item.icon}<Icon name={item.icon} size={14} />{/if}</span>
+        {/if}
         <span class="ctx-menu__label">{item.label}</span>
         {#if item.checked}
           <span class="ctx-menu__mark" aria-hidden="true">✓</span>
@@ -373,6 +383,15 @@
     opacity: 0.45;
     background: transparent;
     cursor: default;
+  }
+
+  /* Слот под иконку: если в панели есть хоть одна иконка, место под неё держат все пункты — сетка не ломается. */
+  .ctx-menu__icon {
+    display: inline-flex;
+    justify-content: center;
+    flex: none;
+    width: 1rem;
+    opacity: 0.75;
   }
 
   .ctx-menu__chev,
