@@ -1,6 +1,15 @@
 // Быстрые действия над квестом из меню и шапки: статус, отложить, значимость, выполнено, выгрузка.
-// Все, кроме выгрузки, идут по одному за раз (пока одно не закончилось, остальные игнорируются).
-import { downloadQuestMarkdown, downloadQuestPdf, downloadQuestPdfSimple } from '@/entities/quest'
+// Карточка меняется сразу. Запросы одного квеста идут очередью: сервер читает строку и пишет её целиком,
+// параллельные правки затирали бы друг друга. Разные квесты друг друга не ждут.
+import {
+  downloadQuestMarkdown,
+  downloadQuestPdf,
+  downloadQuestPdfSimple,
+  dropQuestPatch,
+  pushQuestPatch,
+  questCatalog,
+} from '@/entities/quest'
+import type { QuestRead } from '@/shared/api/journal.gen'
 import { QUEST_SIGNIFICANCES } from '@/shared/api/questConsts.ts'
 import { localTimeZone } from '@/shared/lib/time.ts'
 import { statusToastLabel, toast, toastDone, toastProgress } from '@/shared/lib/toasts.svelte.ts'
@@ -22,51 +31,84 @@ export function createQuestActions(deps: {
   setError: (message: string) => void
   refLabels: () => Record<string, string>
 }) {
-  let busy = $state(false)
   let pdfBusy = false
+  const tails = new Map<number, Promise<unknown>>()
 
-  async function guarded(task: () => Promise<void>) {
-    if (busy) return
-    busy = true
-    deps.setError('')
-    try {
-      await task()
-    } catch (e) {
-      const message = (e as Error)?.message || String(e)
-      deps.setError(message)
-      toast(message, { kind: 'error' })
-    } finally {
-      busy = false
-    }
+  function enqueue(id: number, task: () => Promise<unknown>) {
+    const prev = tails.get(id) ?? Promise.resolve()
+    const next = prev.then(task, task)
+    tails.set(id, next)
+    void next.finally(() => {
+      if (tails.get(id) === next) tails.delete(id)
+    })
+    return next
   }
 
-  /** Одно и то же действие над группой: один тост на всех, ошибки по одному не прерывают остальных. */
+  function shown<K extends keyof Quest>(id: number, key: K, fallback: Quest[K]) {
+    const quest = questCatalog.list.find((item) => item.id === id)
+    const value = quest?.[key as keyof QuestRead]
+    return (value ?? fallback) as Quest[K]
+  }
+
+  function runPatch(
+    quest: Quest,
+    patch: Record<string, unknown>,
+    opts: { select?: boolean } | undefined,
+    done: () => void
+  ) {
+    deps.setError('')
+    const token = pushQuestPatch(quest.id, patch as Partial<QuestRead>)
+    return enqueue(quest.id, async () => {
+      try {
+        const saved = await deps.updateQuest(quest.id, patch)
+        dropQuestPatch(quest.id, token)
+        deps.applyQuest(saved, opts)
+        done()
+      } catch (e) {
+        dropQuestPatch(quest.id, token)
+        const message = (e as Error)?.message || String(e)
+        deps.setError(message)
+        toast(message, { kind: 'error' })
+      }
+    })
+  }
+
+  /** Одно и то же действие над группой: карточки меняются сразу, один тост на всех. */
   async function many(
     quests: Quest[],
     patchOf: (q: Quest) => Record<string, unknown> | null,
     text: (n: number) => string
   ) {
-    await guarded(async () => {
-      let done = 0
-      let failed = 0
-      for (const q of quests) {
-        const patch = patchOf(q)
-        if (!patch) continue
-        try {
-          deps.applyQuest(await deps.updateQuest(q.id, patch), { select: false })
-          done += 1
-        } catch {
-          failed += 1
-        }
-      }
-      if (failed) toast(`${text(done)}, не удалось: ${failed}`, { kind: 'error' })
-      else if (done) toast(text(done), { kind: 'success' })
-    })
+    const jobs: Promise<boolean>[] = []
+    for (const q of quests) {
+      const patch = patchOf(q)
+      if (!patch) continue
+      const token = pushQuestPatch(q.id, patch as Partial<QuestRead>)
+      jobs.push(
+        enqueue(q.id, async () => {
+          try {
+            const saved = await deps.updateQuest(q.id, patch)
+            dropQuestPatch(q.id, token)
+            deps.applyQuest(saved, { select: false })
+            return true
+          } catch {
+            dropQuestPatch(q.id, token)
+            return false
+          }
+        }) as Promise<boolean>
+      )
+    }
+    if (!jobs.length) return
+    const results = await Promise.all(jobs)
+    const done = results.filter(Boolean).length
+    const failed = results.length - done
+    if (failed) toast(`${text(done)}, не удалось: ${failed}`, { kind: 'error' })
+    else if (done) toast(text(done), { kind: 'success' })
   }
 
   return {
     get busy() {
-      return busy
+      return false
     },
     patchStatusMany: (quests: Quest[], status: string) =>
       many(
@@ -99,46 +141,46 @@ export function createQuestActions(deps: {
         (n) => `Перенесено (${n})`
       ),
     async pin(quest: Quest, value: boolean) {
-      if (!quest) return
-      await guarded(async () => {
-        deps.applyQuest(await deps.updateQuest(quest.id, { pinned: value }), { select: false })
+      if (!quest || Boolean(shown(quest.id, 'pinned', quest.pinned)) === value) return
+      await runPatch(quest, { pinned: value }, { select: false }, () =>
         toast(value ? 'Закреплён' : 'Закреп снят', { kind: 'success' })
-      })
+      )
     },
     async patchStatus(quest: Quest, status: string) {
-      if (!quest) return
-      await guarded(async () => {
-        deps.applyQuest(await deps.updateQuest(quest.id, { status }))
+      if (!quest || shown(quest.id, 'status', quest.status) === status) return
+      await runPatch(quest, { status }, undefined, () =>
         toast(`Статус: ${statusToastLabel(status)}`, { kind: 'success' })
-      })
+      )
     },
     async ackFailure(quest: Quest) {
       if (!quest || !deps.ackFailure) return
-      await guarded(async () => {
-        deps.applyQuest(await deps.ackFailure!(quest.id), { select: false })
-        toast('Скрыт из провалов', { kind: 'success' })
+      deps.setError('')
+      await enqueue(quest.id, async () => {
+        try {
+          deps.applyQuest(await deps.ackFailure!(quest.id), { select: false })
+          toast('Скрыт из провалов', { kind: 'success' })
+        } catch (e) {
+          const message = (e as Error)?.message || String(e)
+          deps.setError(message)
+          toast(message, { kind: 'error' })
+        }
       })
     },
     async postpone(quest: Quest, minutes: number) {
       if (!quest) return
-      await guarded(async () => {
-        deps.applyQuest(await deps.updateQuest(quest.id, postponePatch(minutes)))
+      await runPatch(quest, postponePatch(minutes), undefined, () =>
         toast(`Отложен на ${minutes} мин`, { kind: 'success' })
-      })
+      )
     },
     async patchSignificance(quest: Quest, significance: string) {
-      if (!quest || significance === (quest.significance || 'common')) return
-      await guarded(async () => {
-        deps.applyQuest(await deps.updateQuest(quest.id, { significance }))
-        const label = QUEST_SIGNIFICANCES.find((s) => s.id === significance)?.label || significance
-        toast(`Значимость: ${label}`, { kind: 'success' })
-      })
+      if (!quest || significance === (shown(quest.id, 'significance', quest.significance) || 'common')) return
+      const label = QUEST_SIGNIFICANCES.find((s) => s.id === significance)?.label || significance
+      await runPatch(quest, { significance }, undefined, () => toast(`Значимость: ${label}`, { kind: 'success' }))
     },
     async toggleCompleted(quest: Quest | null) {
       if (!quest) return
-      await guarded(async () => {
-        const next = quest.status === 'completed' ? 'active' : 'completed'
-        deps.applyQuest(await deps.updateQuest(quest.id, { status: next }), { select: false })
+      const next = shown(quest.id, 'status', quest.status) === 'completed' ? 'active' : 'completed'
+      await runPatch(quest, { status: next }, { select: false }, () => {
         toast(next === 'completed' ? 'Отмечен выполненным' : 'Снова активен', { kind: 'success' })
       })
     },

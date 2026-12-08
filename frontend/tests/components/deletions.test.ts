@@ -38,41 +38,47 @@ const tick = async () => {
   }
 }
 
-test('квест: вопрос выбирает чужой квест; удаление ждёт анимацию и только потом идёт на сервер', async () => {
+test('квест: вопрос выбирает чужой квест; удаление сразу идёт на сервер и закрывает вопрос', async () => {
   const { d, log } = make()
   d.askQuest({ id: 5 })
   expect(d.questAsk).toBe(true)
   expect(log).toContainEqual(['select', 5])
-  const p = d.confirmQuest()
-  await tick()
-  expect(d.animActive).toBe(true)
-  expect(log.some((e) => e[0] === 'api.quest')).toBe(false)
-  d.animDone()
-  await p
+  await d.confirmQuest()
   expect(log).toContainEqual(['api.quest', 5])
   expect(log.at(-1)).toEqual(['deleted', 5])
   expect(d.questAsk).toBe(false)
-  expect(d.animActive).toBe(false)
   expect(d.questBusy).toBe(false)
+
+  let started = false
+  let release: () => void = () => {}
+  const held = make({
+    deleteQuest: () => {
+      started = true
+      return new Promise((resolve) => (release = () => resolve(undefined)))
+    },
+  })
+  held.d.askQuest()
+  const pending = held.d.confirmQuest()
+  await tick()
+  expect(held.d.questAsk).toBe(false)
+  expect(started).toBe(true)
+  expect(held.log.some((e) => e[0] === 'deleted')).toBe(false)
+  release()
+  await pending
+  expect(held.log).toContainEqual(['deleted', 1])
 })
 
-test('квест: ошибка сервера оставляет вопрос открытым и пишет ошибку; cancel во время работы игнорируется', async () => {
+test('квест: ошибка сервера закрывает вопрос и пишет ошибку', async () => {
   const { d, log } = make({
     deleteQuest: async () => {
       throw new Error('нет прав')
     },
   })
   d.askQuest()
-  const p = d.confirmQuest()
-  await tick()
-  d.cancelQuest()
-  expect(d.questAsk).toBe(true)
-  d.animDone()
-  await p
+  await d.confirmQuest()
   expect(log).toContainEqual(['error', 'нет прав'])
-  expect(d.questAsk).toBe(true)
-  d.cancelQuest()
   expect(d.questAsk).toBe(false)
+  expect(d.questBusy).toBe(false)
 })
 
 test('шаг: удаление перечитывает список и закрывает вопрос; отмена сбрасывает шаг', async () => {

@@ -1,6 +1,6 @@
 // Быстрые действия над заметкой из дерева и меню: перенос, закрепление, флаги, «устарела», подняться на уровень.
 // Каждое сохраняется сразу; если заметка открыта, форма редактора получает значение через `editor.patched`.
-import { isUnder, type NoteForm } from '@/entities/note'
+import { dropNotePatch, isUnder, pushNotePatch, type NoteForm } from '@/entities/note'
 import type { NoteListItem, NotePayload } from '@/shared/api/knowledge_http.gen.ts'
 type FlagField = 'is_readme' | 'is_private' | 'is_category'
 const FLAG_FORM = { is_readme: 'isReadme', is_private: 'isPrivate', is_category: 'isCategory' } as const
@@ -27,11 +27,16 @@ export function createNoteActions(deps: {
   /** `silent`: не перечитывать список после каждой (группа делает это один раз в конце); ошибка при этом летит наружу. */
   async function save(id: number, patch: Record<string, unknown>, form: Partial<NoteForm>, silent = false) {
     deps.editor.error = ''
+    const token = pushNotePatch(id, patch as Partial<NoteListItem>)
     try {
       const row = await deps.api.updateNote(id, patch)
       deps.editor.patched(id, row, form)
-      if (!silent) deps.onChanged()
+      if (!silent) {
+        await deps.onChanged()
+        dropNotePatch(id, token)
+      }
     } catch (e) {
+      dropNotePatch(id, token)
       deps.editor.error = messageOf(e)
       if (silent) throw e
     }
@@ -51,11 +56,16 @@ export function createNoteActions(deps: {
 
   async function setOutdated(id: number, next: boolean, silent = false) {
     deps.editor.error = ''
+    const token = pushNotePatch(id, { outdated: next })
     try {
       await deps.api.setNoteOutdated(id, next)
       if (id === deps.selectedId()) deps.editor.detail = await deps.api.getNote(id)
-      if (!silent) deps.onChanged()
+      if (!silent) {
+        await deps.onChanged()
+        dropNotePatch(id, token)
+      }
     } catch (e) {
+      dropNotePatch(id, token)
       deps.editor.error = messageOf(e)
       if (silent) throw e
     }

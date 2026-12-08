@@ -260,6 +260,11 @@
   color: var(--color-fg-muted, #9a9a9a);
 }
 
+.step__desc:has(textarea) {
+  width: 100%;
+  justify-self: stretch;
+}
+
 .dates {
   display: flex;
   flex-wrap: wrap;

@@ -3,7 +3,7 @@
 import type { NoteListItem } from '@/shared/api/knowledge_http.gen'
 import { listNotes } from '@/shared/api/notes.ts'
 
-import { clearNotes, noteCatalog, setNotes } from './catalog.svelte.ts'
+import { clearNotes, serverNotes, setNotes } from './catalog.svelte.ts'
 
 export const noteHold = $state({ complete: false, dirty: false })
 
@@ -12,12 +12,12 @@ let fullFlight: Promise<void> | null = null
 let watchedKey = ''
 
 function mergeNotes(rows: NoteListItem[]) {
-  const byId = new Map(noteCatalog.list.map((note) => [note.id, note]))
+  const byId = new Map(serverNotes().map((note) => [note.id, note]))
   for (const note of rows) {
     byId.set(note.id, note)
     loadedIds.add(note.id)
   }
-  noteCatalog.list = [...byId.values()]
+  setNotes([...byId.values()])
 }
 
 async function fetchIds(ids: number[], force: boolean) {

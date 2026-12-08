@@ -527,6 +527,22 @@
   box-shadow: var(--pill-shadow, none);
 }
 
+/* Inline edit owns the padding, so a double-click on the pill's edge still hits the text.
+   The questline description stays flat and keeps no pill padding. */
+.block--prose.block--inline:not(.detail__line-desc) {
+  padding: 0;
+}
+
+.block--prose.block--inline:not(.detail__line-desc) > .iprose {
+  padding: 0.7rem 1rem;
+  box-sizing: border-box;
+}
+
+/* Поле по умолчанию узкое (около 20 символов) и внутри fit-content схлопывает плашку. */
+.block--prose.block--inline:not(.detail__line-desc):has(textarea) {
+  width: 100%;
+}
+
 .block--prose:not(.detail__line-desc) .md > :first-child {
   margin-top: 0;
 }

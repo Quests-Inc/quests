@@ -325,9 +325,9 @@
         {#if search.trim()}
           <EmptyState variant="inline" title="Ничего не найдено" />
         {:else}
-          <EmptyState variant="inline" title="Скриптов пока нет. «+» создаёт пустой.">
-            {#snippet children()}
-              <button type="button" class="btn btn--accent" onclick={() => void createEmpty()}>Создать скрипт</button>
+          <EmptyState variant="inline">
+            {#snippet heading()}
+              Скриптов пока нет. <button type="button" class="es-link" onclick={() => void createEmpty()}>Создайте пустой</button>
             {/snippet}
           </EmptyState>
         {/if}
@@ -339,11 +339,10 @@
 
   <section class="scripts__main formscope">
     {#if selectedId == null}
-      <EmptyState
-        variant="panel"
-        title="Скрипты"
-        hint="Скрипт — это схема из нод: источник читает шаг или заметку, нода кода выполняется на раннере, разбор проверяет ответ, приёмник записывает результат. Выберите скрипт слева или создайте новый: пустое поле, куда ноды и целые графы добавляются правым кликом."
-      >
+      <EmptyState variant="panel" title="Скрипты">
+        {#snippet hintContent()}
+          Скрипт — это схема из нод: источник читает шаг или заметку, нода кода выполняется на раннере, разбор проверяет ответ, приёмник записывает результат. Выберите скрипт слева или <button type="button" class="es-link" onclick={() => void createEmpty()}>создайте новый</button>: пустое поле, куда ноды и целые графы добавляются правым кликом.
+        {/snippet}
         {#snippet children()}
           {#if recentScripts.length}
             <QuickCards items={recentScripts} onSelect={(id) => pick(Number(id))} label="Недавно изменённые" />

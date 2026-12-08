@@ -19,7 +19,6 @@
     kbStepId = null,
     statusBusy = false,
     deleting = false,
-    deleteAnimActive = false,
     stepBusyId = null,
     stepEditId = null,
     stepEditValue = '',
@@ -41,10 +40,10 @@
     onStepEditKeydown,
     onStepEditBlur,
     onStepEditInput,
-    onDeleteAnimDone,
     consumeRemoteEdit,
     onRef,
     onCreate,
+    onQuestlineChange,
   }: {
     loading: boolean
     categories?: { id: number; slug?: string; label: string; sort_order?: number; color?: string }[]
@@ -56,7 +55,6 @@
     kbStepId?: number | null
     statusBusy?: boolean
     deleting?: boolean
-    deleteAnimActive?: boolean
     stepBusyId?: number | null
     stepEditId?: number | null
     stepEditValue?: string
@@ -78,10 +76,10 @@
     onStepEditKeydown: (event: KeyboardEvent, step: { id: number }) => void
     onStepEditBlur: (step: { id: number }) => void
     onStepEditInput: (value: string) => void
-    onDeleteAnimDone: () => void
     consumeRemoteEdit: (questId: number | null) => boolean
     onRef?: (kind: string, id: number) => void
     onCreate?: () => void
+    onQuestlineChange?: (line: { id: number }) => void
   } = $props()
 
   let quests = $derived(questCatalog.list)
@@ -260,9 +258,7 @@
     {nowMs}
     {statusBusy}
     {deleting}
-    {deleteAnimActive}
     {consumeRemoteEdit}
-    {onDeleteAnimDone}
     {stepBusyId}
     {stepEditId}
     {stepEditValue}
@@ -286,5 +282,6 @@
     {onRef}
     {notes}
     {questlines}
+    {onQuestlineChange}
   />
 </SidebarLayout>

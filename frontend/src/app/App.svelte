@@ -121,7 +121,8 @@
   /** Bump to refresh the history feed after live events. */
   let historyNonce = $state(0)
   let categories = $state([])
-  let questlines: { id: number, title: string, category_id?: number | null, color?: string, icon?: string }[] = $state([])
+  let questlines: { id: number, title: string, description?: string, category_id?: number | null, color?: string, icon?: string }[] = $state([])
+  function onQuestlineChange(line: { id: number }) { questlines = questlines.map((item) => (item.id === line.id ? { ...item, ...line } : item)) }
   let calendarEvents: { id: number, title?: string, description?: string, color?: string, icon?: string, icon_url?: string | null, all_day?: boolean, starts_at?: string }[] = $state([])
   let secretsOpen = $state(false)
   /** entity the secrets modal opens on (context menu → «Секреты»), or null */
@@ -703,6 +704,7 @@
       {loading}
       {categories}
       {questlines}
+      {onQuestlineChange}
       selectedId={nav.selectedId}
       {selected}
       {nowMs}
@@ -710,7 +712,6 @@
       kbStepId={desk.kbStepId}
       statusBusy={desk.statusBusy}
       deleting={desk.del.questBusy}
-      deleteAnimActive={desk.del.animActive}
       stepBusyId={desk.stepBusyId}
       stepEditId={desk.stepEditId}
       stepEditValue={desk.stepEditValue}
@@ -732,7 +733,6 @@
       onStepEditKeydown={desk.onStepEditKeydown}
       onStepEditBlur={desk.onStepEditBlur}
       onStepEditInput={(v) => (desk.stepEditValue = v)}
-      onDeleteAnimDone={desk.del.animDone}
       consumeRemoteEdit={desk.consumeRemoteEdit}
       onRef={onJournalRef} onCreate={() => desk.openCreate()}
     />

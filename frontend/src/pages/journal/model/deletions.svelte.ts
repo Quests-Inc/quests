@@ -1,5 +1,5 @@
-// Удаления в журнале с подтверждением: квест (с анимацией ухода), шаг и квестлайн.
-// У каждого — «спросили», «занято» и результат; список после удаления перечитывается.
+// Удаления в журнале с подтверждением: квест, шаг и квестлайн.
+// Квест пропадает из списка сразу, запрос уходит следом; диалог не ждёт анимацию.
 import { toast } from '@/shared/lib/toasts.svelte.ts'
 
 type Step = { questId: number; stepId: number; title: string }
@@ -11,8 +11,14 @@ export function createDeletions(deps: {
   lineId: () => number | null
   clearLine: () => void
   reload: () => Promise<unknown> | unknown
+  /** Квест спрятан на экране, запрос ещё не завершился. */
+  onQuestHiding?: (id: number) => void
+  /** Запрос не прошёл: вернуть квест на экран. */
+  onQuestRestore?: (id: number) => void
   /** Квест удалён: выбор снимается, список перечитывается. */
   onQuestDeleted: (id: number) => void
+  /** Несколько квестов спрятаны сразу. */
+  onQuestsHiding?: (ids: number[]) => void
   /** Несколько квестов удалены разом: выбор снимается, список перечитывается, один тост с отменой. */
   onQuestsDeleted: (ids: number[]) => void
   setError: (message: string) => void
@@ -24,8 +30,6 @@ export function createDeletions(deps: {
 }) {
   let questAsk = $state(false)
   let questBusy = $state(false)
-  let animActive = $state(false)
-  let animResolve: (() => void) | null = null
 
   let manyIds = $state<number[]>([])
   let manyBusy = $state(false)
@@ -50,30 +54,22 @@ export function createDeletions(deps: {
     if (q.id !== deps.selected()?.id) deps.selectQuest(q.id)
     questAsk = true
   }
-  /** Страница сообщает, что анимация ухода карточки закончилась. */
-  function animDone() {
-    animResolve?.()
-    animResolve = null
-  }
   async function confirmQuest() {
     const q = deps.selected()
     if (!q || questBusy) return
+    const id = q.id
     questBusy = true
+    questAsk = false
     deps.setError('')
+    deps.onQuestHiding?.(id)
     try {
-      animActive = true
-      await new Promise<void>((resolve) => {
-        animResolve = resolve
-      })
-      animActive = false
-      await deps.api.deleteQuest(q.id)
-      questAsk = false
-      deps.onQuestDeleted(q.id)
+      await deps.api.deleteQuest(id)
+      deps.onQuestDeleted(id)
     } catch (e) {
+      deps.onQuestRestore?.(id)
       fail(e)
     } finally {
       questBusy = false
-      animActive = false
     }
   }
   function cancelQuest() {
@@ -86,19 +82,24 @@ export function createDeletions(deps: {
   }
   async function confirmMany() {
     if (!manyIds.length || manyBusy) return
+    const ids = [...manyIds]
+    manyIds = []
     manyBusy = true
     deps.setError('')
+    deps.onQuestsHiding?.(ids)
     const done: number[] = []
     let failed = 0
-    for (const id of manyIds) {
-      try {
-        await deps.api.deleteQuest(id)
-        done.push(id)
-      } catch {
-        failed += 1
-      }
-    }
-    manyIds = []
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          await deps.api.deleteQuest(id)
+          done.push(id)
+        } catch {
+          failed += 1
+          deps.onQuestRestore?.(id)
+        }
+      })
+    )
     manyBusy = false
     if (done.length) deps.onQuestsDeleted(done)
     if (failed) fail(new Error(`Не удалось удалить: ${failed}`))
@@ -166,9 +167,6 @@ export function createDeletions(deps: {
     get questBusy() {
       return questBusy
     },
-    get animActive() {
-      return animActive
-    },
     get manyIds() {
       return manyIds
     },
@@ -194,7 +192,6 @@ export function createDeletions(deps: {
     askMany,
     confirmMany,
     cancelMany,
-    animDone,
     confirmQuest,
     cancelQuest,
     askStep,

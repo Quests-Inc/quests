@@ -4,7 +4,7 @@
 import type { QuestRead } from '@/shared/api/journal.gen'
 import { countQuests, listQuests } from '@/shared/api/quests.ts'
 
-import { clearQuests, questCatalog, setQuests } from './catalog.svelte.ts'
+import { clearQuests, serverQuests, setQuests } from './catalog.svelte.ts'
 import { applyQuestSlice } from './questSlices.ts'
 
 export type QuestSlice = { key: string; status?: string; failureInbox?: boolean }
@@ -65,7 +65,7 @@ async function fetchSlice(slice: QuestSlice, force: boolean) {
   const run = (async () => {
     const rows = await listQuests({ status: slice.status, failureInbox: slice.failureInbox })
     await enqueue((): void => {
-      const applied = applyQuestSlice(questCatalog.list, loaded, slice.key, rows)
+      const applied = applyQuestSlice(serverQuests(), loaded, slice.key, rows)
       commit(applied.list, applied.held)
       if (slice.key === 'frozen') {
         questHold.frozenLoaded = true
@@ -107,7 +107,7 @@ export async function refreshQuests(selectedId?: number | null) {
   const drops = [...loaded.keys()].filter((key) => !want.has(key) && !key.startsWith('ids:'))
   if (drops.length) {
     await enqueue((): void => {
-      let list = questCatalog.list
+      let list = serverQuests()
       let held: Map<string, Set<number>> = loaded
       for (const key of drops) {
         const applied = applyQuestSlice(list, held, key, [])
@@ -127,7 +127,7 @@ export async function refreshQuests(selectedId?: number | null) {
 /** Догрузить карточки, которых ещё нет (поиск, прямая ссылка). */
 export async function ensureQuestIds(ids: number[], opts: { force?: boolean } = {}) {
   const unique = [...new Set(ids.filter((id) => id > 0))]
-  const need = opts.force ? unique : unique.filter((id) => !questCatalog.list.some((quest) => quest.id === id))
+  const need = opts.force ? unique : unique.filter((id) => !serverQuests().some((quest) => quest.id === id))
   if (!need.length) return
   const rows: QuestRead[] = []
   for (let i = 0; i < need.length; i += 100) {
@@ -135,7 +135,7 @@ export async function ensureQuestIds(ids: number[], opts: { force?: boolean } = 
   }
   const key = `ids:${[...need].sort((a, b) => a - b).join(',')}`
   await enqueue((): void => {
-    const applied = applyQuestSlice(questCatalog.list, loaded, key, rows)
+    const applied = applyQuestSlice(serverQuests(), loaded, key, rows)
     if (opts.force) {
       const got = new Set(rows.map((row) => row.id))
       for (const id of need) {

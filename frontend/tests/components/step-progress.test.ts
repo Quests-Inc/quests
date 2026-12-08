@@ -70,18 +70,24 @@ test('клавиши и потеря фокуса: Enter сохраняет вв
   expect(calls).toEqual([[1, 10, { progress_current: 3 }]])
 })
 
-test('ошибка сервера уходит в страницу; пока идёт запрос, второй не стартует', async () => {
+test('ошибка сервера уходит в страницу; другой квест не ждёт очередь', async () => {
   const failing = make(async () => {
     throw new Error('нет связи')
   })
   await failing.sp.set(quests[0].steps[0], 2, 1)
   expect(failing.errors).toEqual(['', 'нет связи'])
-  let release: () => void = () => {}
-  const slow = make(() => new Promise((r) => (release = () => r({ id: 1 }))))
+  const pending: (() => void)[] = []
+  const slow = make(() => new Promise((r) => pending.push(() => r({ id: 1 }))))
   const first = slow.sp.set(quests[0].steps[0], 2, 1)
-  expect(slow.sp.busyId).toBe(10)
-  await slow.sp.set(quests[1].steps[0], 1, 2)
-  expect(slow.calls).toHaveLength(1)
-  release()
+  await Promise.resolve()
+  const second = slow.sp.set(quests[1].steps[0], 1, 2)
+  await Promise.resolve()
+  expect(slow.calls).toEqual([
+    [1, 10, { progress_current: 2 }],
+    [2, 20, { progress_current: 1 }],
+  ])
+  pending.forEach((release) => release())
   await first
+  await second
+  expect(slow.sp.busyId).toBeNull()
 })

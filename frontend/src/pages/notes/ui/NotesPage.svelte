@@ -19,11 +19,12 @@
   import { createNoteGroup } from '../model/noteGroup.svelte.ts'
   import { createNoteEditor } from '../model/noteEditor.svelte.ts'
   import { createNoteRename } from '../model/noteRename.svelte.ts'
+  import { noteEscapeHotkey } from '../model/noteEscape.ts'
   import { createViewMode, VIEW_MODE_OPTIONS } from '../model/viewMode.svelte.ts'
   import { createNoteExport } from '../model/noteExport.svelte.ts'
   import { createTreeDnd } from '../model/treeDnd.svelte.ts'
   import { flattenAttachmentIndex, attachmentCatalog } from '@/entities/attachment'
-  import { NOTE_SPEC, moveSearchItems, moveTargetItems, noteCatalog, noteCrumbs, noteMenuItems, parentMenu, readmeBubbles, compareNotes, withAncestors, ancestorIds, clearNoteDraft, noteDrafts, downloadNoteMarkdown, downloadNotePdf, NoteOutline } from '@/entities/note'
+  import { NOTE_SPEC, moveSearchItems, moveTargetItems, noteCatalog, noteCrumbs, noteMenuItems, parentMenu, readmeBubbles, compareNotes, withAncestors, ancestorIds, clearNoteDraft, noteDrafts, downloadNoteMarkdown, downloadNotePdf, NoteOutline, hideNote, showNote, confirmNoteHidden } from '@/entities/note'
   import { questCatalog } from '@/entities/quest'
   import { parseQuery, passes } from '@/shared/lib/searchFlags.ts'
   import { copyText } from '@/shared/lib/clipboard.ts'
@@ -34,6 +35,8 @@
     placeTextareaCaret,
     scrollRootToTextOffset,
   } from '@/shared/lib/mdCaretMap.ts'
+  import { registerHotkeys } from '@/shared/lib/hotkeys.ts'
+  import { growTextarea } from '@/shared/lib/autoGrow.ts'
   import { toast } from '@/shared/lib/toasts.svelte.ts'
   import { toastTrashed } from '@/shared/lib/trashUndo.ts'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
@@ -197,15 +200,22 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
     if (id == null || deleting) return
     deleting = true
     ed.error = ''
+    deleteOpen = false
+    deleteTargetId = null
+    hideNote(id)
+    if (id === selectedId) onSelect(null)
     try {
       await deleteNote(id)
+      confirmNoteHidden(id)
       clearNoteDraft(id)
-      deleteOpen = false
-      deleteTargetId = null
-      if (id === selectedId) onSelect(null)
       onChanged()
-      toastTrashed('note', [id], 'Заметка удалена')
+      toastTrashed('note', [id], 'Заметка удалена', () => {
+        showNote(id)
+        onChanged()
+      })
     } catch (e) {
+      showNote(id)
+      if (id === selectedId) onSelect(id)
       ed.error = e.message || String(e)
       toast(ed.error, { kind: 'error' })
     } finally {
@@ -234,8 +244,7 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
   let titleEl = $state((null as HTMLTextAreaElement | null))
   let findOpen = $state(false)
   let noteIsOutdated = $derived(selectedId != null && !!(ed.detail?.id === selectedId ? ed.detail.outdated : noteById(selectedId)?.outdated))
-  function onFindKey(e: { ctrlKey: any; metaKey: any; shiftKey: any; altKey: any; key: string; target?: any; preventDefault: () => void }) {
-    if (e.key === 'Escape' && grp.multi.size > 0 && !(e.target instanceof Element && e.target.closest('input, textarea'))) grp.multi.clear()
+  function onFindKey(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && selectedId) {
       e.preventDefault()
       findOpen = true
@@ -244,32 +253,9 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
   let previewEl = $state((null as HTMLDivElement | null))
   let pageEl = $state((null as HTMLElement | null))
 
-  // Grow the editor to fit its text so Текст/Оба flow like Просмотр: no inner
-  // scrollbar, the whole note visible, the page the only thing that scrolls.
-  // CSS min-height still floors it for short notes.
+  // Grow the editor to fit its text so Текст/Оба flow like Просмотр.
   function autoGrow() {
-    const ta = editEl
-    if (!ta) return
-    // Collapsing to 'auto' to measure shrinks the page when the textarea is
-    // the tallest thing in it (Текст mode — in Оба the preview column holds
-    // the height up), and the browser clamps the scroll position to the
-    // shorter page; re-growing doesn't bring it back, so typing threw the
-    // page to the top. Put the scroll back before anything paints.
-    const scroller = pageEl
-    const top = scroller?.scrollTop ?? 0
-    const winTop = window.scrollY
-    ta.style.height = 'auto'
-    let h = ta.scrollHeight
-    ta.style.height = `${h}px`
-    // Pinning an explicit height can nudge a textarea's own scrollHeight up
-    // (trailing-line rendering quirk), which would leave the last line or two
-    // clipped under overflow:hidden — settle it in a couple of passes.
-    for (let i = 0; i < 3 && ta.scrollHeight > h; i++) {
-      h = ta.scrollHeight
-      ta.style.height = `${h}px`
-    }
-    if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top
-    if (window.scrollY !== winTop) window.scrollTo({ top: winTop })
+    growTextarea(editEl, pageEl)
   }
 
   const scroll = createNoteScroll({ shownId: () => ed.loadedId, selectedId: () => selectedId, page: () => pageEl })
@@ -332,10 +318,10 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
     requestAnimationFrame(() => { if (editEl) placeTextareaCaret(editEl, offset) })
   }
 
-  /** Esc в сыром/оба при фокусе в textarea → режим просмотра около каретки. */
+  /** Esc в «Текст» и «Оба» при фокусе в редакторе → просмотр около каретки.
+   *  В «Просмотр» Esc не забираем: он закрывает заметку, как в журнале. */
   async function onEditKeydown(event: { key: string; preventDefault: () => void }) {
-    if (event.key !== 'Escape') return
-    if (viewMode === 'formatted') return
+    if (event.key !== 'Escape' || viewMode === 'formatted') return
     event.preventDefault()
     const caret = editEl?.selectionStart ?? 0
     const src = ed.description
@@ -516,6 +502,17 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
     downloadMarkdown: downloadNoteMarkdown,
     toast: (message, kind, action) => toast(message, { kind, action }),
   })
+
+  $effect(() =>
+    registerHotkeys([
+      noteEscapeHotkey({
+        multi: () => grp.multi.size,
+        open: () => selectedId != null,
+        clearMulti: () => grp.multi.clear(),
+        close: () => onSelect(null),
+      }),
+    ]),
+  )
 
   /** A copy next to the original: same text and colour, title marked, opened right away. */
   let sampleSource = $state<{ id: number; title: string; parent_id?: number | null } | null>(null)

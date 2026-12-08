@@ -18,6 +18,8 @@
     bindScript,
     unbindScript,
   } from '@/shared/api/client.ts'
+  import { confirmQuestHidden, dropQuestPatch, hideQuest, pushQuestPatch, questStepDraft, questStepsPayload, replaceQuest, showQuest, StepsEditor } from '@/entities/quest'
+  import type { EventRead, QuestRead } from '@/shared/api/journal.gen'
   import {
     defaultLocalDeadlineParts,
     localInputToUtcIso,
@@ -26,8 +28,6 @@
   } from '@/shared/lib/time.ts'
   import { durationLabel, partsToSeconds, plural, secondsToParts } from '@/shared/lib/duration.ts'
   import { eventPhrase } from '@/shared/lib/event.ts'
-  import type { EventRead } from '@/shared/api/journal.gen'
-  import { questStepDraft, questStepsPayload, StepsEditor } from '@/entities/quest'
   import { HooksField, type HookDraft } from '@/entities/hook/@x/quest'
   import Icon from '@/shared/ui/Icon.svelte'
   import { MentionTextarea } from '@/entities/template'
@@ -393,9 +393,20 @@
           hookDrafts = []
         }
       } else {
-        saved = await updateQuest(quest.id, payload)
-        const afterSteps = await syncQuestSteps(quest.id, stepsPayload, quest?.steps || [])
-        if (afterSteps) saved = afterSteps
+        const token = pushQuestPatch(quest.id, payload as Partial<QuestRead>)
+        try {
+          saved = await updateQuest(quest.id, payload)
+          dropQuestPatch(quest.id, token)
+          replaceQuest(saved)
+          const afterSteps = await syncQuestSteps(quest.id, stepsPayload, quest?.steps || [])
+          if (afterSteps) {
+            saved = afterSteps
+            replaceQuest(afterSteps)
+          }
+        } catch (e) {
+          dropQuestPatch(quest.id, token)
+          throw e
+        }
       }
       onSaved(saved, { mode })
       onClose()
@@ -408,15 +419,18 @@
 
   async function confirmDelete() {
     if (!quest?.id) return
+    const id = quest.id
     deleting = true
     formError = ''
+    deleteConfirmOpen = false
+    hideQuest(id)
     try {
-      await deleteQuest(quest.id)
-      deleteConfirmOpen = false
-      onDeleted?.(quest.id)
+      await deleteQuest(id)
+      confirmQuestHidden(id)
+      onDeleted?.(id)
       onClose()
     } catch (e) {
-      deleteConfirmOpen = false
+      showQuest(id)
       formError = e.message || String(e)
     } finally {
       deleting = false

@@ -1,6 +1,16 @@
 // Несколько выделенных заметок в дереве: Ctrl/Shift-выбор, меню группы и его действия.
 // Флаги и перенос идут по одной заметке без перечитывания списка, список обновляется один раз в конце.
-import { allHave, moveSearchItems, noteGroupMenuItems, topLevelIds, type MenuItem } from '@/entities/note'
+import {
+  allHave,
+  clearNotePatches,
+  confirmNoteHidden,
+  hideNote,
+  moveSearchItems,
+  noteGroupMenuItems,
+  showNote,
+  topLevelIds,
+  type MenuItem,
+} from '@/entities/note'
 import { createMultiSelect } from '@/shared/lib/multiSelect.svelte.ts'
 import { bakeAutoScripts } from '@/shared/lib/scriptBake.ts'
 import type { ToastAction } from '@/shared/lib/toasts.svelte.ts'
@@ -34,7 +44,7 @@ export function createNoteGroup(deps: {
   deleteNote: (id: number) => Promise<unknown>
   /** После удаления: сбросить черновики, снять выбор открытой заметки. */
   afterDelete: (ids: number[]) => void
-  onChanged: () => void
+  onChanged: () => unknown | Promise<unknown>
   copy: (text: string) => Promise<void>
   downloadMarkdown: (note: { title: string; description: string }) => void | Promise<void>
   toast: (message: string, kind: 'success' | 'error', action?: ToastAction) => void
@@ -73,7 +83,8 @@ export function createNoteGroup(deps: {
       }
     }
     busy = false
-    deps.onChanged()
+    await deps.onChanged()
+    clearNotePatches(list)
     if (failed) deps.toast(`${done(ok)}, не удалось: ${failed}`, 'error', ok ? undo?.() : undefined)
     else if (ok) deps.toast(done(ok), 'success', undo?.())
   }
@@ -129,15 +140,29 @@ export function createNoteGroup(deps: {
       message: `${names}${more}. Дочерние поднимутся в корень, ссылки note=N в других текстах останутся.${dirty ? ' Несохранённые правки в этих заметках пропадут.' : ''}`,
       label: 'Удалить',
       run: async () => {
+        const targets = [...ids]
+        for (const id of targets) hideNote(id)
         const gone: number[] = []
         await each(
-          ids,
+          targets,
           async (id) => {
-            await deps.deleteNote(id)
-            gone.push(id)
+            try {
+              await deps.deleteNote(id)
+              gone.push(id)
+              confirmNoteHidden(id)
+            } catch (e) {
+              showNote(id)
+              throw e
+            }
           },
           (n) => `Удалено заметок: ${n}`,
-          () => (gone.length ? trashUndo('note', [...gone]) : undefined)
+          () =>
+            gone.length
+              ? trashUndo('note', [...gone], () => {
+                  for (const id of gone) showNote(id)
+                  deps.onChanged()
+                })
+              : undefined
         )
         deps.afterDelete(gone)
         multi.clear()

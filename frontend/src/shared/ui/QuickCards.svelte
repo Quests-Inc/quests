@@ -48,6 +48,7 @@
     gap: var(--space-2, 0.5rem);
     max-width: 46rem;
     width: 100%;
+    min-width: 0;
   }
 
   .qc__label {

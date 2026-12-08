@@ -97,6 +97,13 @@ test('typewriter: слова проявляются по порядку, сти�
   const instant: string[] = []
   await animateText('быстро', { onUpdate: (p) => instant.push(p) })
   expect(instant).toEqual(['быстро'])
+  window.matchMedia = (() => ({ matches: false })) as any
+  const long = 'слово '.repeat(400)
+  const started = Date.now()
+  let last = ''
+  await animateText(long, { granularity: 'word', budgetMs: 80, onUpdate: (p) => (last = p) })
+  expect(Date.now() - started).toBeLessThan(500)
+  expect(last).toBe(long)
 })
 
 test('pdfExport: отправляет документ на сервер и скачивает полученный файл', async () => {

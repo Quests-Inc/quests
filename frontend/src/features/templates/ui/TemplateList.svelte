@@ -80,9 +80,9 @@
     {#if loading}
       <p class="hint">Загрузка…</p>
     {:else if templates.length === 0}
-      <EmptyState variant="inline" title="Пока нет шаблонов — создайте первый.">
-        {#snippet children()}
-          <button type="button" class="btn btn--accent" onclick={onCreate}>Создать шаблон</button>
+      <EmptyState variant="inline">
+        {#snippet heading()}
+          Пока нет шаблонов — <button type="button" class="es-link" onclick={onCreate}>создайте первый</button>.
         {/snippet}
       </EmptyState>
     {:else if shown.length === 0}

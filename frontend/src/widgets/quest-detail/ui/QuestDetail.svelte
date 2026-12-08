@@ -3,8 +3,8 @@
   import { tick, untrack } from 'svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import EntityIcon from '@/shared/ui/EntityIcon.svelte'
-  import MarkdownBody from '@/shared/ui/MarkdownBody.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
+  import { InlineProse, commitQuestDescription, commitQuestlineDescription, commitStepDescription } from '@/features/inline-prose'
   import { AttachmentsBlock } from '@/entities/attachment'
   import { EntityHistory } from '@/entities/history'
   import { TemplateStreak } from '@/entities/template'
@@ -33,9 +33,7 @@
     nowMs,
     statusBusy,
     deleting,
-    deleteAnimActive = false,
     consumeRemoteEdit = undefined,
-    onDeleteAnimDone,
     stepBusyId,
     stepEditId,
     stepEditValue,
@@ -53,6 +51,7 @@
     onStepContextMenu,
     onSelectQuest, onCreate,
     notes = [],
+    onQuestlineChange,
     labels = {},
     onRef,
     onOpenGraph,
@@ -63,9 +62,7 @@
     nowMs: number,
     statusBusy: boolean,
     deleting: boolean,
-    deleteAnimActive?: boolean,
     consumeRemoteEdit?: (questId: number | null) => boolean,
-    onDeleteAnimDone?: () => void,
     stepBusyId: number | null,
     stepEditId: number | null,
     stepEditValue: string,
@@ -84,6 +81,7 @@
     onSelectQuest?: (id: number) => void, onCreate?: () => void,
     notes?: any[],
     questlines?: any[],
+    onQuestlineChange?: (line: { id: number }) => void,
     labels?: Record<string, string>,
     onRef?: (kind: string, id: number) => void,
     onOpenGraph?: (type: string, id: number) => void,
@@ -328,42 +326,6 @@
     prevAutomatedTitle = title
     prevAutomatedDescription = description
   })
-
-  /** Erase-before-delete: App.svelte flips deleteAnimActive after the
-   * confirm dialog is accepted and awaits onDeleteAnimDone before actually
-   * calling the delete API — so the title/description visibly erase first
-   * instead of the quest just vanishing from the list. */
-  $effect(() => {
-    if (!deleteAnimActive) return
-    // untrack: onUpdate below writes displayTitle/displayDescription — a
-    // tracked read here would re-run this same effect on every animation
-    // frame (abort+restart from the new, shorter text each time), finishing
-    // in a handful of ms instead of erasing at the intended pace.
-    const { titleText, descText } = untrack(() => ({
-      titleText: displayTitle,
-      descText: displayDescription,
-    }))
-    titleAnim?.abort()
-    descAnim?.abort()
-    const tAc = new AbortController()
-    const dAc = new AbortController()
-    titleAnim = tAc
-    descAnim = dAc
-    Promise.all([
-      animateText(titleText, {
-        mode: 'erase', granularity: 'char',
-        onUpdate: (t) => (displayTitle = t), signal: tAc.signal,
-      }),
-      animateText(descText, {
-        mode: 'erase', granularity: 'word',
-        onUpdate: (t) => (displayDescription = t), signal: dAc.signal,
-      }),
-    ]).then(() => {
-      if (titleAnim === tAc) titleAnim = null
-      if (descAnim === dAc) descAnim = null
-      onDeleteAnimDone?.()
-    })
-  })
 </script>
 
 {#snippet questActions(q: any)}
@@ -542,7 +504,17 @@
               <span class="step__btn-slot" aria-hidden="true"></span>
             {/if}
           </div>
-          <StepValues stepId={step.id} source={stepDesc} show={Boolean(step.description || stepDesc)} class="step__desc" {labels} {onRef} typing={typingSteps.has(step.id)} />
+          <StepValues
+            stepId={step.id}
+            source={stepDesc}
+            saved={step.description || ''}
+            class="step__desc"
+            {labels}
+            {questlines}
+            {onRef}
+            typing={typingSteps.has(step.id)}
+            onCommit={(text) => commitStepDescription(q.id, step.id, text, q.steps || [])}
+          />
         </li>
       {/each}
     </ol>
@@ -553,11 +525,20 @@
 
 {#snippet questBody(q: any)}
   {@const timer = questTimer(q, nowMs)}
-  {#if q.description || displayDescription}
-    <div class="block block--prose">
-      <MarkdownBody class="block__body" source={displayDescription} {labels} {onRef} typing={typingDesc} values={questValues} host={{ kind: 'quest', id: q.id }} />
-    </div>
-  {/if}
+  <div class="block block--inline" class:block--prose={Boolean(String(q.description || '').trim())}>
+    <InlineProse
+      class="block__body"
+      source={q.description || ''}
+      display={displayDescription}
+      {labels}
+      {onRef}
+      typing={typingDesc}
+      values={questValues}
+      {questlines}
+      host={{ kind: 'quest', id: q.id }}
+      onCommit={(text) => commitQuestDescription(q.id, text)}
+    />
+  </div>
 
   <div class="block">
     <h3 class="block__label">Шаги</h3>
@@ -683,9 +664,21 @@
           />
         {/key}
       {/if}
-      {#if lineMeta.description}
+      {#if lineRow}
         <div class="detail__line-desc block block--prose">
-          <MarkdownBody class="block__body" source={lineMeta.description} {labels} {onRef} values={lineValues} host={{ kind: 'questline', id: Number(selected.questline_id) }} />
+          <InlineProse
+            class="block__body"
+            source={lineRow.description || ''}
+            {labels}
+            {onRef}
+            values={lineValues}
+            {questlines}
+            host={{ kind: 'questline', id: Number(lineRow.id) }}
+            onCommit={async (text) => {
+              const saved = await commitQuestlineDescription(lineRow.id, text)
+              onQuestlineChange?.(saved)
+            }}
+          />
         </div>
       {/if}
 

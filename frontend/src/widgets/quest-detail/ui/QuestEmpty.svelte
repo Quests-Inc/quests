@@ -20,16 +20,16 @@
   } = $props()
 </script>
 
-<EmptyState variant="panel" title="Выберите квест слева или создайте новый" icon="target">
+<EmptyState variant="panel" icon="target">
+  {#snippet heading()}
+    Выберите квест слева или {#if onCreate}<button type="button" class="es-link" onclick={() => onCreate()}>создайте новый</button>{:else}создайте новый{/if}
+  {/snippet}
   {#snippet children()}
     {#if upcoming.length}
       <QuickCards label="Ближайшие сроки" items={upcoming} onSelect={(id) => onSelect?.(Number(id))} />
     {/if}
     {#if recent.length}
       <QuickCards label="Недавно обновлённые" items={recent} onSelect={(id) => onSelect?.(Number(id))} />
-    {/if}
-    {#if onCreate}
-      <button type="button" class="btn" onclick={() => onCreate?.()}>Создать квест</button>
     {/if}
   {/snippet}
 </EmptyState>

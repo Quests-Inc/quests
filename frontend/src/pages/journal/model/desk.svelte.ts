@@ -2,7 +2,7 @@
 // Оболочка только создаёт стол и открывает его с шапки; вкладка журнала и оверлеи читают его.
 import { untrack } from 'svelte'
 
-import { replaceQuest } from '@/entities/quest'
+import { confirmQuestHidden, hideQuest, replaceQuest, showQuest } from '@/entities/quest'
 import {
   ackQuestFailure,
   deleteQuest,
@@ -167,10 +167,17 @@ export function createJournalDesk(deps: {
     if (meta.mode === 'create') toast('Квест создан', { kind: 'success' })
     deps.onGraphDirty()
   }
+  function forgetSelection(ids: number[]) {
+    if (ids.includes(deps.getSelectedId() ?? -1)) deps.setSelectedId(null)
+  }
   function onDeleted(id: number) {
-    if (deps.getSelectedId() === id) deps.setSelectedId(null)
+    confirmQuestHidden(id)
+    forgetSelection([id])
     deps.reload()
-    toastTrashed('quest', [id], 'Квест удалён')
+    toastTrashed('quest', [id], 'Квест удалён', async () => {
+      showQuest(id)
+      await deps.reload()
+    })
   }
   function onQuestlineSaved(_line: unknown, meta: { mode?: string } = {}) {
     deps.reload()
@@ -203,12 +210,26 @@ export function createJournalDesk(deps: {
     lineId: () => menu.lineId,
     clearLine: () => menu.clearLine(),
     reload: () => deps.reload(),
+    onQuestHiding: (id) => {
+      hideQuest(id)
+      forgetSelection([id])
+    },
+    onQuestRestore: (id) => showQuest(id),
     onQuestDeleted: (id) => onDeleted(id),
+    onQuestsHiding: (ids) => {
+      for (const id of ids) hideQuest(id)
+      forgetSelection(ids)
+      multi.clear()
+    },
     onQuestsDeleted: (ids) => {
-      if (ids.includes(deps.getSelectedId() ?? -1)) deps.setSelectedId(null)
+      for (const id of ids) confirmQuestHidden(id)
+      forgetSelection(ids)
       multi.clear()
       deps.reload()
-      toastTrashed('quest', ids, `Удалено квестов: ${ids.length}`)
+      toastTrashed('quest', ids, `Удалено квестов: ${ids.length}`, async () => {
+        for (const id of ids) showQuest(id)
+        await deps.reload()
+      })
     },
     setError: (message) => deps.setError(message),
     api: { deleteQuest, deleteQuestStep, deleteQuestline },

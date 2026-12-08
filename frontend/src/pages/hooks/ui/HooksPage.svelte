@@ -146,9 +146,9 @@
     {#if !loaded}
       <p class="empty">Загрузка…</p>
     {:else if hooks.length === 0}
-      <EmptyState variant="inline" title="Хуков пока нет" hint="Добавьте первый кнопкой «+» или в карточке квеста или шага.">
-        {#snippet children()}
-          <button type="button" class="btn btn--accent" onclick={() => openForm(null)}>Добавить хук</button>
+      <EmptyState variant="inline">
+        {#snippet heading()}
+          Хуков пока нет — <button type="button" class="es-link" onclick={() => openForm(null)}>добавьте первый</button> здесь или в карточке квеста или шага.
         {/snippet}
       </EmptyState>
     {:else if filtered.length === 0}

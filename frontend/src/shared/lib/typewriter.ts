@@ -26,19 +26,15 @@ export function animateText(
   opts: {
     mode?: 'reveal' | 'erase'
     granularity?: 'char' | 'word'
+    /** Fixed pause per unit. Without it, short text keeps the natural pace and long text fits in a budget. */
     stepMs?: number
+    /** Cap for the whole animation when stepMs is not set. */
+    budgetMs?: number
     onUpdate: (partial: string) => void
     signal?: AbortSignal
   }
 ): Promise<void> {
-  const {
-    mode = 'reveal',
-    granularity = 'char',
-    // Reveal is 30% slower than erase: typing in reads better unhurried.
-    stepMs = (granularity === 'char' ? 22 : 28) * (mode === 'reveal' ? 1.3 : 1),
-    onUpdate,
-    signal,
-  } = opts
+  const { mode = 'reveal', granularity = 'char', onUpdate, signal } = opts
   const full = String(text ?? '')
 
   if (!full || prefersReducedMotion() || signal?.aborted) {
@@ -47,11 +43,11 @@ export function animateText(
   }
 
   const units = granularity === 'char' ? Array.from(full) : wordChunks(full)
-  const order = mode === 'erase' ? [...units].reverse() : units
+  // Reveal is 30% slower than erase: typing in reads better unhurried.
+  const natural = (granularity === 'char' ? 22 : 28) * (mode === 'reveal' ? 1.3 : 1)
+  const stepMs = opts.stepMs
 
   return new Promise<void>((resolve) => {
-    let i = 0
-    let acc = mode === 'erase' ? full : ''
     let timer: ReturnType<typeof setTimeout> | null = null
 
     function done() {
@@ -63,30 +59,50 @@ export function animateText(
       onUpdate(mode === 'reveal' ? full : '')
       done()
     }
-    function tick() {
-      if (signal?.aborted) return
-      if (i >= order.length) {
-        onUpdate(mode === 'reveal' ? full : '')
-        done()
-        return
-      }
-      const unit = order[i]
-      i += 1
-      if (mode === 'reveal') {
-        acc += unit
-      } else {
-        acc = acc.slice(0, -unit.length)
-      }
-      onUpdate(acc)
-      timer = window.setTimeout(tick, stepMs)
-    }
-
     signal?.addEventListener('abort', onAbort, { once: true })
     // Defer the first frame too (never call onUpdate synchronously): a
     // caller may invoke animateText from inside a Svelte $effect, and a
     // synchronous state write there re-enters the same effect mid-run
     // (effect_update_depth_exceeded) — see quest=231.
-    timer = window.setTimeout(tick, stepMs)
+
+    if (stepMs != null) {
+      const order = mode === 'erase' ? [...units].reverse() : units
+      let i = 0
+      let acc = mode === 'erase' ? full : ''
+      const tick = () => {
+        if (signal?.aborted) return
+        if (i >= order.length) {
+          onUpdate(mode === 'reveal' ? full : '')
+          done()
+          return
+        }
+        const unit = order[i]
+        i += 1
+        acc = mode === 'reveal' ? acc + unit : acc.slice(0, -unit.length)
+        onUpdate(acc)
+        timer = window.setTimeout(tick, stepMs)
+      }
+      timer = window.setTimeout(tick, stepMs)
+      return
+    }
+
+    const budget = opts.budgetMs ?? (mode === 'reveal' ? 2200 : 1600)
+    const total = Math.max(1, Math.min(units.length * natural, budget))
+    const started = performance.now()
+    const frame = () => {
+      if (signal?.aborted) return
+      const t = Math.min(1, (performance.now() - started) / total)
+      const doneUnits = Math.min(units.length, Math.floor(t * units.length))
+      const shown =
+        mode === 'reveal' ? units.slice(0, doneUnits).join('') : units.slice(0, units.length - doneUnits).join('')
+      onUpdate(t >= 1 ? (mode === 'reveal' ? full : '') : shown)
+      if (t >= 1) {
+        done()
+        return
+      }
+      timer = window.setTimeout(frame, 32)
+    }
+    timer = window.setTimeout(frame, 32)
   })
 }
 

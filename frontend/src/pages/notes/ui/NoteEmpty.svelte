@@ -42,13 +42,13 @@
   const quickLabel = $derived(recentIds.length ? 'Недавно открытые' : 'Недавно обновлённые')
 </script>
 
-<EmptyState title="Выберите заметку или создайте новую" icon="document">
+<EmptyState icon="document">
+  {#snippet heading()}
+    Выберите заметку или {#if onCreateNote}<button type="button" class="es-link" onclick={() => onCreateNote()}>создайте новую</button>{:else}создайте новую{/if}
+  {/snippet}
   {#snippet children()}
     {#if quickItems.length}
       <QuickCards items={quickItems} label={quickLabel} onSelect={(id) => onSelectNote?.(Number(id))} />
-    {/if}
-    {#if onCreateNote}
-      <button type="button" class="btn" onclick={() => onCreateNote?.()}>Новая заметка</button>
     {/if}
   {/snippet}
 </EmptyState>

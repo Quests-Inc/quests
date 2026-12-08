@@ -61,15 +61,21 @@ test('выполнено: переключает completed ⇄ active и не п
   expect(calls).toHaveLength(2)
 })
 
-test('пока идёт одно действие, остальные игнорируются; ошибка уходит в страницу и тост', async () => {
-  let release: () => void = () => {}
+test('правки одного квеста идут очередью; ошибка уходит в страницу и тост', async () => {
+  let release: (() => void) | null = null
   const slow = make(() => new Promise((r) => (release = () => r({ id: 1 }))))
   const first = slow.actions.patchStatus({ id: 1 }, 'active')
-  expect(slow.actions.busy).toBe(true)
-  await slow.actions.postpone({ id: 1 }, 15)
+  await Promise.resolve()
   expect(slow.calls).toHaveLength(1)
-  release()
+  const second = slow.actions.postpone({ id: 1 }, 15)
+  await Promise.resolve()
+  expect(slow.calls).toHaveLength(1)
+  release?.()
   await first
+  await Promise.resolve()
+  release?.()
+  await second
+  expect(slow.calls).toHaveLength(2)
   const failing = make(async () => {
     throw new Error('сервер недоступен')
   })
