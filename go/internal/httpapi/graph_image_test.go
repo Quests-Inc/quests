@@ -59,6 +59,20 @@ func TestUnboundMapImageAndThumbnail(t *testing.T) {
 	if graph.Code != 200 {
 		t.Fatal(graph.Code, graph.Body.String())
 	}
+	var graphBody struct {
+		Nodes []struct {
+			Type     string `json:"type"`
+			Revision int    `json:"revision"`
+		} `json:"nodes"`
+	}
+	if err := json.Unmarshal(graph.Body.Bytes(), &graphBody); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range graphBody.Nodes {
+		if node.Type == "attachment" && node.Revision != 1 {
+			t.Fatalf("graph attachment revision = %d, want 1", node.Revision)
+		}
+	}
 	list := doJSON(t, h, "GET", fmt.Sprintf("/api/workspaces/%d/attachments", a.OwnerID), nil, nil)
 	if list.Code != 200 {
 		t.Fatal(list.Code, list.Body.String())

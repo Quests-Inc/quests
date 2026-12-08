@@ -1,8 +1,29 @@
-import { expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import { flushSync, mount, unmount } from 'svelte'
 
+import { resetDecodedImageCache } from '@/shared/lib/decodedImageCache.ts'
+
 import Harness from './GraphImageHarness.svelte'
+
+const originalFetch = globalThis.fetch
+const originalCreateImageBitmap = globalThis.createImageBitmap
+let requests: string[]
+
+beforeEach(() => {
+  requests = []
+  globalThis.fetch = async (input) => {
+    requests.push(String(input))
+    return { ok: true, blob: async () => new Blob(['image']) } as Response
+  }
+  globalThis.createImageBitmap = async () => ({ width: 128, height: 96, close() {} }) as ImageBitmap
+})
+
+afterEach(() => {
+  resetDecodedImageCache()
+  globalThis.fetch = originalFetch
+  globalThis.createImageBitmap = originalCreateImageBitmap
+})
 
 async function nextFrame() {
   await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
@@ -15,14 +36,14 @@ test('preview starts small, increases on demand and does not reload a lower qual
   const app = mount(Harness, { target })
   flushSync()
   await nextFrame()
-  const src = () => target.querySelector('img')?.getAttribute('src')
+  const src = () => requests.at(-1)
   expect(src()).toContain('thumb=128')
   const input = target.querySelector('input')!
   const resize = async (value: number) => {
     input.value = String(value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
     flushSync()
-    await new Promise((r) => setTimeout(r, 180))
+    await new Promise((r) => setTimeout(r, 300))
     flushSync()
     await nextFrame()
   }
@@ -70,7 +91,7 @@ test('a raster card has a real initial height before the first image is decoded'
   await nextFrame()
   const card = target.querySelector<HTMLElement>('.gcard')!
   expect(parseFloat(card.style.height)).toBeGreaterThan(50)
-  expect(card.querySelector('img')).not.toBeNull()
+  expect(card.querySelector('canvas')).not.toBeNull()
   await unmount(app)
   target.remove()
 })

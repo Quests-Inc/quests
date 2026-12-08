@@ -15,7 +15,9 @@
     title,
     mime,
     raster = false,
+    revision,
     imagePixels = 128,
+    imageHold = false,
     imageGallery = [],
     cardKey = '',
   }: {
@@ -23,7 +25,9 @@
     title: string
     mime?: string
     raster?: boolean
+    revision?: number
     imagePixels?: number
+    imageHold?: boolean
     imageGallery?: GalleryImage[]
     cardKey?: string
   } = $props()
@@ -88,7 +92,7 @@
 
 {#if raster}
   <div class="media">
-    <GraphImage {id} pixels={imagePixels} {cardKey} />
+    <GraphImage {id} {revision} pixels={imagePixels} hold={imageHold} {cardKey} />
     <button
       type="button"
       class="media__open"
@@ -97,7 +101,7 @@
       onpointerdown={(e) => e.stopPropagation()}
       onclick={(e) => {
         e.stopPropagation()
-        const image = attachmentImage({ id, filename: title })
+        const image = attachmentImage({ id, filename: title, revision })
         showImages(imageGallery.length ? imageGallery : [image], image.src)
       }}
     >

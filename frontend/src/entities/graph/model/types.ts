@@ -11,6 +11,7 @@ export interface GraphNodeView {
   status?: string
   progress?: string
   mime?: string
+  revision?: number
   icon?: string
   icon_url?: string
   color?: string

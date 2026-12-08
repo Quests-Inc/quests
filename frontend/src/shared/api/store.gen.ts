@@ -109,6 +109,7 @@ export interface GraphNode {
    * Mime is the detected content type of an attachment, to pick its icon.
    */
   mime?: string;
+  revision?: number /* int */;
   depth: number /* int */; // hops from the root
   /**
    * Links counts reference+dependency edges over the whole graph (not just

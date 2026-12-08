@@ -42,8 +42,9 @@ type GraphNode struct {
 	IconURL string `json:"icon_url,omitempty"`
 	Color   string `json:"color,omitempty"`
 	// Mime is the detected content type of an attachment, to pick its icon.
-	Mime  string `json:"mime,omitempty"`
-	Depth int    `json:"depth"` // hops from the root
+	Mime     string `json:"mime,omitempty"`
+	Revision int    `json:"revision,omitempty"`
+	Depth    int    `json:"depth"` // hops from the root
 	// Links counts reference+dependency edges over the whole graph (not just
 	// the visible part): 0 on a note or attachment means nothing points to it.
 	Links int `json:"links"`
@@ -311,13 +312,16 @@ func (s *Store) loadGraphIndex(ctx context.Context) (*graphIndex, error) {
 			}
 		}
 	}
-	if err := scan(`SELECT id, owner_type, owner_id, filename, content_type_detected FROM attachment WHERE hidden = 0`, func(r interface{ Scan(...any) error }) error {
+	if err := scan(`SELECT id, owner_type, owner_id, filename, content_type_detected, current_revision FROM attachment WHERE hidden = 0`, func(r interface{ Scan(...any) error }) error {
 		var id, owner int64
+		var revision int
 		var otype, name, mime string
-		if err := r.Scan(&id, &otype, &owner, &name, &mime); err != nil {
+		if err := r.Scan(&id, &otype, &owner, &name, &mime, &revision); err != nil {
 			return err
 		}
-		addNode("attachment", id, name, "").Mime = mime
+		n := addNode("attachment", id, name, "")
+		n.Mime = mime
+		n.Revision = revision
 		addEdge(nodeKey(otype, owner), nodeKey("attachment", id), EdgeStructure)
 		return nil
 	}); err != nil {

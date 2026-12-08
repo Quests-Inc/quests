@@ -171,8 +171,13 @@
       if (!n) return null
       const pad = viewportBounds(camera, size)
       const strict = viewportBounds(camera, size, 0)
-      if (!strict || !boxInViewport(n, pad)) return null
-      if (!boxInViewport(n, strict)) return 3
+      const prefetch = viewportBounds(camera, size, Math.max(size.w, size.h))
+      if (!strict) return null
+      const onScreen = boxInViewport(n, strict)
+      if (!onScreen && !boxInViewport(n, pad)) {
+        return rasterOf(n) && boxInViewport(n, prefetch) ? 4 : null
+      }
+      if (!onScreen) return 3
       const box = paintedRect(n)
       const full =
         box.x - box.w / 2 >= strict.x0 &&
@@ -185,8 +190,13 @@
 
   // All cards mount during measurement. Once laid out, retain only the viewport and active editors.
   const bounds = $derived(stage.ready ? viewportBounds(gest.cam, stage.stageSize) : null)
+  const imageBounds = $derived(
+    stage.ready
+      ? viewportBounds(gest.cam, stage.stageSize, Math.max(stage.stageSize.w, stage.stageSize.h))
+      : null,
+  )
   const renderedNodes = $derived((stage.previewing ? [] : stage.view?.nodes ?? []).filter((n) =>
-    n.key === editing?.key || n.key === resize?.active || boxInViewport(n, bounds)))
+    n.key === editing?.key || n.key === resize?.active || boxInViewport(n, bounds) || (rasterOf(n) && boxInViewport(n, imageBounds))))
   const renderedGroups = $derived(stage.groups.filter((g) => boxInViewport(g, bounds)))
   const renderedEdges = $derived(stage.drawEdges.filter((e) => edgeInViewport(e, bounds)))
 
@@ -198,7 +208,7 @@
   const isOrphan = (n: { type: string; links: number }) => (n.type === 'note' || n.type === 'attachment') && n.links === 0
   const rasterOf = (n: { type: string; mime?: string }) =>
     n.type === 'attachment' && RASTER.has(String(n.mime || '').split(';')[0].trim())
-  const galleryImages=$derived(stage.nodes.filter(rasterOf).map(node=>attachmentImage({id:node.id,filename:node.title})))
+  const galleryImages=$derived(stage.nodes.filter(rasterOf).map(node=>attachmentImage({id:node.id,filename:node.title,revision:node.revision})))
   let benchmarkStarted = false
   $effect(() => {
     if (!benchmarkStarted && active && stage.ready && !pendingScene && stage.el && new URL(location.href).searchParams.has('rasterbench')) {
@@ -309,7 +319,9 @@
         loadText={n.key === editing?.key || warm.has(n.key)}
         mapJump={{ keys: mapKeys, jump: (kind, id) => stage.focusNode(`${kind}:${id}`) }}
         raster={rasterOf(n)}
+        revision={n.revision}
         imagePixels={imagePixels(n,gest.cam,stage.stageSize,typeof window!=='undefined'?window.devicePixelRatio||1:1)}
+        imageHold={gest.moving}
         tier={tier.get(n.key)}
         more={stage.moreMap.get(n.key) ?? []}
         changed={stage.touched.has(n.key) && !n.draft}

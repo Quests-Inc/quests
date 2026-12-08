@@ -41,9 +41,7 @@
     loadText = true,
     deferContent = false,
     onContentMeasure,
-    raster = false,
-    imagePixels = 128,
-    imageGallery = [],
+    raster = false, revision, imagePixels = 128, imageHold = false, imageGallery = [],
     tier,
     more = [],
     changed = false,
@@ -85,7 +83,9 @@
     onContentMeasure?: (key: string, width: number, height: number) => void
     imageGallery?: GalleryImage[]
     imagePixels?: number
+    imageHold?: boolean
     raster?: boolean
+    revision?: number
     tier?: string
     more?: { type: string; count: number }[]
     changed?: boolean
@@ -266,6 +266,7 @@ function beginNoteEdit(event: MouseEvent, node: GraphNodeView) {
                 title={n.title}
                 mime={n.mime}
                 {raster}
+                revision={n.revision} {imageHold}
                 {imagePixels}
                 {imageGallery}
                 cardKey={n.key}
