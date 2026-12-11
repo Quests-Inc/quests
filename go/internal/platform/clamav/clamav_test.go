@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -267,6 +268,136 @@ func TestScanStreamLimitWithTCPReset(t *testing.T) {
 	if !errors.Is(err, ErrStreamLimit) {
 		t.Fatalf("RST after size-limit verdict must still be ErrStreamLimit, got: %v", err)
 	}
+}
+
+func TestNewTimeoutFromEnv(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want time.Duration
+	}{
+		{"", DefaultTimeout},
+		{"120", 120 * time.Second},
+		{"90s", 90 * time.Second},
+		{"bad", DefaultTimeout},
+		{"-5", DefaultTimeout},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			t.Setenv("QUESTS_CLAMAV_TIMEOUT", tc.raw)
+			if got := New("127.0.0.1:3310").Timeout; got != tc.want {
+				t.Fatalf("Timeout = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDialUsesDefaultTimeoutWhenZero(t *testing.T) {
+	c := &Client{Addr: fakeClamd(t, "PONG")}
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping with zero Timeout: %v", err)
+	}
+}
+
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
+
+func TestScanPropagatesReaderError(t *testing.T) {
+	want := errors.New("disk read failed")
+	c := New(fakeClamd(t, "stream: OK"))
+	if _, err := c.Scan(context.Background(), failingReader{err: want}); !errors.Is(err, want) {
+		t.Fatalf("err = %v, want %v", err, want)
+	}
+}
+
+func TestVerdictAfterWriteError(t *testing.T) {
+	writeErr := errors.New("broken pipe")
+	t.Run("size limit verdict", func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close()
+		go func() {
+			defer server.Close()
+			_, _ = server.Write([]byte("INSTREAM size limit exceeded. ERROR\x00"))
+		}()
+		if _, err := verdictAfterWriteError(client, writeErr); !errors.Is(err, ErrStreamLimit) {
+			t.Fatalf("err = %v, want ErrStreamLimit", err)
+		}
+	})
+	t.Run("infected verdict", func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close()
+		go func() {
+			defer server.Close()
+			_, _ = server.Write([]byte("stream: Eicar-Test-Signature FOUND\x00"))
+		}()
+		res, err := verdictAfterWriteError(client, writeErr)
+		if err != nil || !res.Infected || res.Signature != "Eicar-Test-Signature" {
+			t.Fatalf("res=%+v err=%v", res, err)
+		}
+	})
+	t.Run("no verdict falls back to write error", func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close()
+		_ = server.Close()
+		if _, err := verdictAfterWriteError(client, writeErr); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "broken pipe") {
+			t.Fatalf("err = %v, want ErrUnavailable wrapping write error", err)
+		}
+	})
+}
+
+type readStep struct {
+	data string
+	err  error
+}
+
+type scriptedConn struct {
+	steps []readStep
+	i     int
+}
+
+func (s *scriptedConn) Read(p []byte) (int, error) {
+	if s.i >= len(s.steps) {
+		return 0, io.EOF
+	}
+	st := s.steps[s.i]
+	s.i++
+	n := copy(p, st.data)
+	return n, st.err
+}
+func (s *scriptedConn) Write(p []byte) (int, error) { return len(p), nil }
+func (s *scriptedConn) Close() error                { return nil }
+func (s *scriptedConn) LocalAddr() net.Addr         { return nil }
+func (s *scriptedConn) RemoteAddr() net.Addr        { return nil }
+func (s *scriptedConn) SetDeadline(time.Time) error { return nil }
+func (s *scriptedConn) SetReadDeadline(time.Time) error {
+	return nil
+}
+func (s *scriptedConn) SetWriteDeadline(time.Time) error { return nil }
+
+func TestReadResponseEdgeCases(t *testing.T) {
+	t.Run("unterminated reply before RST is kept", func(t *testing.T) {
+		conn := &scriptedConn{steps: []readStep{{data: "stream: OK", err: syscall.ECONNRESET}}}
+		resp, err := readResponse(conn)
+		if err != nil || resp != "stream: OK" {
+			t.Fatalf("resp=%q err=%v", resp, err)
+		}
+	})
+	t.Run("immediate RST without bytes is unavailable", func(t *testing.T) {
+		conn := &scriptedConn{steps: []readStep{{err: syscall.ECONNRESET}}}
+		if _, err := readResponse(conn); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v, want ErrUnavailable", err)
+		}
+	})
+	t.Run("reply too long", func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close()
+		go func() {
+			defer server.Close()
+			_, _ = server.Write(bytes.Repeat([]byte("x"), 5000))
+		}()
+		if _, err := readResponse(client); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v, want ErrUnavailable", err)
+		}
+	})
 }
 
 func TestStreamOverLimit(t *testing.T) {
