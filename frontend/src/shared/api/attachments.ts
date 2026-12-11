@@ -1,16 +1,79 @@
+import { serverLimits } from '@/shared/lib/serverLimits.ts'
 import { assertUploadSize } from '@/shared/lib/uploadLimit.ts'
 
 import { onUnauthorized, UnauthorizedError, BASE, request } from './http.ts'
 import type { AttachmentRevisions, AttachmentView } from './knowledge_http.gen'
 
-async function postForm(url: string, body: FormData) {
-  try {
-    return await fetch(url, { method: 'POST', credentials: 'same-origin', body })
-  } catch (e) {
-    if (e instanceof TypeError) {
-      throw new Error('Не удалось отправить файл: соединение оборвалось', { cause: e })
+export type UploadOptions = {
+  /** 0..100 while the body is sent; null once the server is scanning and storing it. */
+  onProgress?: (pct: number | null) => void
+  retries?: number
+}
+
+const RETRYABLE_STATUS = new Set([502, 503, 504])
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+function postFormOnce(url: string, body: FormData, onProgress?: (pct: number | null) => void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', url)
+    xhr.withCredentials = true
+    xhr.responseType = 'text'
+    xhr.timeout = 30 * 60 * 1000
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress?.(Math.min(100, Math.round((e.loaded / e.total) * 100)))
     }
-    throw e
+    xhr.upload.onload = () => onProgress?.(null)
+    xhr.onload = () => {
+      if (xhr.status === 0) {
+        reject(new TypeError('network error'))
+        return
+      }
+      const headers = new Headers()
+      const ctype = xhr.getResponseHeader('Content-Type')
+      if (ctype) headers.set('Content-Type', ctype)
+      resolve(new Response(xhr.responseText, { status: xhr.status, headers }))
+    }
+    xhr.onerror = () => reject(new TypeError('network error'))
+    xhr.ontimeout = () => reject(new TypeError('upload timed out'))
+    xhr.send(body)
+  })
+}
+
+async function postForm(
+  url: string,
+  body: FormData,
+  opts: UploadOptions & { alreadySaved?: () => Promise<unknown | null> } = {}
+) {
+  const retries = opts.retries ?? 2
+  let sentAll = false
+  for (let attempt = 0; ; attempt++) {
+    let res: Response | null = null
+    let netErr: unknown = null
+    try {
+      res = await postFormOnce(url, body, (pct) => {
+        if (pct === null) sentAll = true
+        opts.onProgress?.(pct)
+      })
+    } catch (e) {
+      netErr = e
+    }
+    const retryable = netErr != null || (res != null && RETRYABLE_STATUS.has(res.status))
+    if (!retryable || attempt >= retries) {
+      if (netErr != null) {
+        throw new Error('Не удалось отправить файл: соединение оборвалось', { cause: netErr })
+      }
+      return readUpload(res!)
+    }
+    // All bytes already left the browser: check whether the server stored the file before the proxy dropped.
+    if (sentAll && opts.alreadySaved) {
+      const saved = await opts.alreadySaved().catch((): null => null)
+      if (saved) {
+        opts.onProgress?.(100)
+        return saved
+      }
+    }
+    await sleep(500 * (attempt + 1))
   }
 }
 
@@ -25,6 +88,10 @@ async function readUpload(res: Response) {
     try {
       data = JSON.parse(text)
     } catch {
+      if (res.status === 413) {
+        const mb = serverLimits.upload_bytes / (1024 * 1024)
+        throw new Error(`Файл больше лимита сервера (${Number.isInteger(mb) ? mb : mb.toFixed(1)} МБ)`)
+      }
       throw new Error(res.ok ? 'Ответ не JSON' : `HTTP ${res.status}`)
     }
   }
@@ -33,6 +100,16 @@ async function readUpload(res: Response) {
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
   }
   return data
+}
+
+function recentlySaved(rows: AttachmentView[], file: File | Blob): AttachmentView | null {
+  const name = (file as File).name
+  const cutoff = Date.now() - 2 * 60 * 1000
+  return (
+    rows.find(
+      (a) => (!name || a.filename === name) && a.size_bytes === file.size && Date.parse(a.uploaded_at) >= cutoff
+    ) ?? null
+  )
 }
 
 function ownerAttachmentsPath(ownerType: string, ownerId: number, attachmentId?: number | null) {
@@ -72,12 +149,22 @@ export function attachmentDownloadUrl(
   return `${base}?revision=${encodeURIComponent(String(revision))}`
 }
 
-export async function uploadAttachment(ownerType: string, ownerId: number, file: File | Blob, comment = '') {
+export async function uploadAttachment(
+  ownerType: string,
+  ownerId: number,
+  file: File | Blob,
+  comment = '',
+  opts: UploadOptions = {}
+) {
   assertUploadSize(file)
   const body = new FormData()
   body.append('file', file)
   if (comment) body.append('comment', comment)
-  return readUpload(await postForm(`${BASE}${ownerAttachmentsPath(ownerType, ownerId)}`, body))
+  const path = ownerAttachmentsPath(ownerType, ownerId)
+  return postForm(`${BASE}${path}`, body, {
+    ...opts,
+    alreadySaved: async () => recentlySaved(await listAttachments(ownerType, ownerId), file),
+  })
 }
 
 /** Upload a new revision of an existing attachment (becomes current). */
@@ -86,13 +173,34 @@ export async function uploadAttachmentRevision(
   ownerId: number,
   attachmentId: number,
   file: File | Blob,
-  comment = ''
+  comment = '',
+  opts: UploadOptions = {}
 ) {
   assertUploadSize(file)
   const body = new FormData()
   body.append('file', file)
   if (comment) body.append('comment', comment)
-  return readUpload(await postForm(`${BASE}${ownerAttachmentsPath(ownerType, ownerId, attachmentId)}/revisions`, body))
+  const path = ownerAttachmentsPath(ownerType, ownerId, attachmentId)
+  const before = await listAttachmentRevisions(ownerType, ownerId, attachmentId)
+    .then((d) => d.current_revision)
+    .catch(() => 1)
+  return postForm(`${BASE}${path}/revisions`, body, {
+    ...opts,
+    alreadySaved: async () => {
+      const data = await listAttachmentRevisions(ownerType, ownerId, attachmentId)
+      const name = (file as File).name
+      const cutoff = Date.now() - 2 * 60 * 1000
+      const hit = data.revisions?.find(
+        (rev) =>
+          rev.revision > before &&
+          (!name || rev.filename === name) &&
+          rev.size_bytes === file.size &&
+          Date.parse(rev.uploaded_at) >= cutoff
+      )
+      if (!hit) return null
+      return listAttachments(ownerType, ownerId).then((rows) => rows.find((row) => row.id === attachmentId) ?? null)
+    },
+  })
 }
 
 export function listAttachmentRevisions(ownerType: string, ownerId: number, attachmentId: number) {
@@ -158,12 +266,9 @@ export async function getAttachmentPreview(
 }
 
 /** A workspace file with no quest/note owner. It outlives the board that displays it. */
-export async function uploadUnboundAttachment(file: File) {
+export async function uploadUnboundAttachment(file: File, opts: UploadOptions = {}) {
   assertUploadSize(file)
   const body = new FormData()
   body.append('file', file)
-  const response = await postForm(`${BASE}/api/attachments`, body)
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`)
-  return data as AttachmentView
+  return (await postForm(`${BASE}/api/attachments`, body, { retries: 1, ...opts })) as AttachmentView
 }

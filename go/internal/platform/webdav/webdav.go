@@ -16,6 +16,11 @@ import (
 
 var ErrNotFound = errors.New("webdav: not found")
 
+// controlTimeout bounds short metadata calls (PING/MKCOL/DELETE/HEAD). Body transfers
+// (PUT/GET) deliberately have no whole-request timeout: http.Client.Timeout would kill a
+// slow download or upload mid-stream even while bytes are flowing.
+const controlTimeout = 20 * time.Second
+
 type Client struct {
 	BaseURL string
 	User    string
@@ -24,11 +29,14 @@ type Client struct {
 }
 
 func New(baseURL, user, pass string) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Starts after the request body is sent: catches a wedged server without capping transfer time.
+	transport.ResponseHeaderTimeout = 2 * time.Minute
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		User:    user,
 		Pass:    pass,
-		HTTP:    &http.Client{Timeout: 60 * time.Second},
+		HTTP:    &http.Client{Transport: transport},
 	}
 }
 
@@ -42,6 +50,8 @@ func (c *Client) Ping(ctx context.Context) error {
 	if !c.Configured() {
 		return fmt.Errorf("webdav: not configured")
 	}
+	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
 	for _, method := range []string{http.MethodHead, http.MethodOptions} {
 		req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+"/", nil)
 		if err != nil {
@@ -87,6 +97,8 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 // MkcolAll creates every missing collection along dir. WebDAV MKCOL only
 // creates one level at a time, and 405 means "already there".
 func (c *Client) MkcolAll(ctx context.Context, dir string) error {
+	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
 	parts := strings.Split(strings.Trim(dir, "/"), "/")
 	for i := range parts {
 		prefix := strings.Join(parts[:i+1], "/")
@@ -142,31 +154,37 @@ func (c *Client) Put(ctx context.Context, path, contentType string, body io.Read
 
 // Object is one GET, including a partial (206) response. The caller closes Body.
 type Object struct {
-	Status int
-	Length string
-	Range  string
-	Body   io.ReadCloser
+	Status       int
+	Length       string
+	Range        string
+	ETag         string
+	LastModified string
+	AcceptRanges string
+	Body         io.ReadCloser
 }
 
 // Get returns the body; the caller closes it.
 func (c *Client) Get(ctx context.Context, path string) (io.ReadCloser, error) {
-	obj, err := c.Open(ctx, path, "")
+	obj, err := c.Open(ctx, path, "", "")
 	if err != nil {
 		return nil, err
 	}
 	return obj.Body, nil
 }
 
-// Open GETs path. rng is forwarded as a Range header when set, so a player can
-// seek without downloading the whole file. 206 and 416 are returned as Object
-// rather than errors; the caller writes them through.
-func (c *Client) Open(ctx context.Context, path, rng string) (Object, error) {
+// Open GETs path. rng and ifRange are forwarded as Range / If-Range headers when set,
+// so a client can resume an interrupted download or a player can seek without fetching
+// the whole file. 206 and 416 are returned as Object rather than errors.
+func (c *Client) Open(ctx context.Context, path, rng, ifRange string) (Object, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.urlFor(path), nil)
 	if err != nil {
 		return Object{}, err
 	}
 	if rng != "" {
 		req.Header.Set("Range", rng)
+	}
+	if ifRange != "" {
+		req.Header.Set("If-Range", ifRange)
 	}
 	resp, err := c.do(req)
 	if err != nil {
@@ -181,14 +199,19 @@ func (c *Client) Open(ctx context.Context, path, rng string) (Object, error) {
 		return Object{}, fmt.Errorf("webdav: GET %s: %s", path, resp.Status)
 	}
 	return Object{
-		Status: resp.StatusCode,
-		Length: resp.Header.Get("Content-Length"),
-		Range:  resp.Header.Get("Content-Range"),
-		Body:   resp.Body,
+		Status:       resp.StatusCode,
+		Length:       resp.Header.Get("Content-Length"),
+		Range:        resp.Header.Get("Content-Range"),
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
+		AcceptRanges: resp.Header.Get("Accept-Ranges"),
+		Body:         resp.Body,
 	}, nil
 }
 
 func (c *Client) Delete(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.urlFor(path), nil)
 	if err != nil {
 		return err
@@ -216,6 +239,8 @@ type Info struct {
 // Stat is a HEAD, not a PROPFIND: everything the "source changed" marker needs
 // (Last-Modified, size) comes back in plain HTTP headers.
 func (c *Client) Stat(ctx context.Context, path string) (Info, error) {
+	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, c.urlFor(path), nil)
 	if err != nil {
 		return Info{}, err

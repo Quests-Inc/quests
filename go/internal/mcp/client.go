@@ -26,9 +26,10 @@ type Workspace struct {
 
 // Client talks to the Quests HTTP API as one token, acting in the active workspace.
 type Client struct {
-	base  string
-	token string
-	hc    *http.Client
+	base     string
+	token    string
+	hc       *http.Client
+	transfer *http.Client
 
 	mu         sync.RWMutex
 	loaded     bool
@@ -38,9 +39,13 @@ type Client struct {
 }
 
 func NewClient(base, token string) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Counts only after the request body is sent: slow uploads are bounded by ctx, not a 30s cap.
+	transport.ResponseHeaderTimeout = 10 * time.Minute
 	return &Client{
 		base: strings.TrimRight(base, "/"), token: strings.TrimSpace(token),
-		hc: &http.Client{Timeout: 30 * time.Second},
+		hc:       &http.Client{Timeout: 30 * time.Second},
+		transfer: &http.Client{Transport: transport},
 	}
 }
 
@@ -219,7 +224,7 @@ func (c *Client) Raw(ctx context.Context, path string, query url.Values) ([]byte
 		return nil, "", err
 	}
 	c.sign(req, true)
-	resp, err := c.hc.Do(req)
+	resp, err := c.transfer.Do(req)
 	if err != nil {
 		return nil, "", fmt.Errorf("cannot reach Quests API (%s): %w", c.base, err)
 	}
@@ -231,24 +236,61 @@ func (c *Client) Raw(ctx context.Context, path string, query url.Values) ([]byte
 	return data, resp.Header.Get("Content-Type"), nil
 }
 
-// Upload posts a multipart body (content type from the writer) in the active workspace.
-func (c *Client) Upload(ctx context.Context, method, path, contentType string, body io.Reader, out any) error {
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// Upload streams a replayable multipart body (size bytes) in the active workspace.
+// A failed attempt is retried only while the body has not been delivered in full:
+// once every byte reached the transport the API may already have committed the row,
+// so repeating the POST blindly could upload a duplicate.
+func (c *Client) Upload(ctx context.Context, method, path, contentType string, size int64, open func() (io.ReadCloser, error), out any) error {
 	c.loadWorkspaces(ctx)
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
-	if err != nil {
-		return err
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
+			}
+		}
+		rc, err := open()
+		if err != nil {
+			return err
+		}
+		counter := &countingReader{r: rc}
+		req, err := http.NewRequestWithContext(ctx, method, c.base+path, counter)
+		if err != nil {
+			_ = rc.Close()
+			return err
+		}
+		req.ContentLength = size
+		req.GetBody = func() (io.ReadCloser, error) { return open() }
+		c.sign(req, true)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Content-Type", contentType)
+		data, err := c.sendWith(c.transfer, req)
+		_ = rc.Close()
+		if err == nil {
+			if out == nil || len(data) == 0 {
+				return nil
+			}
+			return json.Unmarshal(data, out)
+		}
+		lastErr = err
+		if ctx.Err() != nil || counter.n >= size {
+			break
+		}
 	}
-	c.sign(req, true)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", contentType)
-	data, err := c.send(req)
-	if err != nil {
-		return err
-	}
-	if out == nil || len(data) == 0 {
-		return nil
-	}
-	return json.Unmarshal(data, out)
+	return lastErr
 }
 
 func (c *Client) sign(req *http.Request, scoped bool) {
@@ -267,7 +309,11 @@ func (c *Client) sign(req *http.Request, scoped bool) {
 }
 
 func (c *Client) send(req *http.Request) ([]byte, error) {
-	resp, err := c.hc.Do(req)
+	return c.sendWith(c.hc, req)
+}
+
+func (c *Client) sendWith(hc *http.Client, req *http.Request) ([]byte, error) {
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach Quests API (%s): %w", c.base, err)
 	}

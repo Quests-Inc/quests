@@ -3,9 +3,10 @@ package knowledgehttp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"github.com/quests-inc/quests/go/internal/platform/limits"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/quests-inc/quests/go/internal/knowledge"
+	"github.com/quests-inc/quests/go/internal/platform/limits"
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
@@ -73,29 +75,8 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 	if maxBytes <= 0 {
 		maxBytes = 25 << 20
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		writeErr(w, 400, "invalid multipart (or file too large)")
-		return
-	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, 400, "file required")
-		return
-	}
-	defer file.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err != nil {
-		writeErr(w, 400, "could not read upload")
-		return
-	}
-	if len(raw) == 0 {
-		writeErr(w, 400, "empty file")
-		return
-	}
-	if int64(len(raw)) > maxBytes {
-		writeErr(w, 413, fmt.Sprintf("file exceeds %d MB", maxBytes>>20))
+	raw, hdr, comment, ok := readUploadFile(w, r, maxBytes)
+	if !ok {
 		return
 	}
 	if !h.CheckQuota(w, r.Context(), int64(len(raw))) {
@@ -138,7 +119,7 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 		SizeBytes:           int64(len(raw)),
 		ContentTypeDeclared: declared,
 		ContentTypeDetected: detected,
-		Comment:             strings.TrimSpace(r.FormValue("comment")),
+		Comment:             comment,
 		UploadedAt:          now,
 		ScanStatus:          "clean",
 		ScannedAt:           &now,
@@ -157,4 +138,56 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 		"owner_id":      a.OwnerID,
 	})
 	writeJSON(w, 201, out)
+}
+
+func uploadLimitLabel(maxBytes int64) string {
+	if maxBytes >= 1<<20 {
+		mb := float64(maxBytes) / (1 << 20)
+		if mb == float64(int64(mb)) {
+			return fmt.Sprintf("%d MB", int64(mb))
+		}
+		return fmt.Sprintf("%.1f MB", mb)
+	}
+	return fmt.Sprintf("%d bytes", maxBytes)
+}
+
+// readUploadFile parses the multipart upload and enforces maxBytes with an explicit 413,
+// so an over-limit file never looks like a generic malformed form or a silent disconnect.
+func readUploadFile(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, *multipart.FileHeader, string, bool) {
+	tooLarge := func() ([]byte, *multipart.FileHeader, string, bool) {
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds the %s upload limit", uploadLimitLabel(maxBytes)))
+		return nil, nil, "", false
+	}
+	if r.ContentLength > maxBytes+(1<<20) {
+		return tooLarge()
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return tooLarge()
+		}
+		writeErr(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
+		return nil, nil, "", false
+	}
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "file required")
+		return nil, nil, "", false
+	}
+	defer file.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "could not read upload: "+err.Error())
+		return nil, nil, "", false
+	}
+	if len(raw) == 0 {
+		writeErr(w, http.StatusBadRequest, "empty file")
+		return nil, nil, "", false
+	}
+	if int64(len(raw)) > maxBytes {
+		return tooLarge()
+	}
+	return raw, hdr, strings.TrimSpace(r.FormValue("comment")), true
 }

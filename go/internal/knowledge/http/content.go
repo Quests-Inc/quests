@@ -29,6 +29,7 @@ func (h *Handler) getAttachmentContent(w http.ResponseWriter, r *http.Request, o
 	pathToGet := a.WebDAVPath
 	filename := a.Filename
 	size := a.SizeBytes
+	revision, uploaded := a.CurrentRevision, a.UploadedAt
 	if revStr := strings.TrimSpace(r.URL.Query().Get("revision")); revStr != "" {
 		revN, err := strconv.Atoi(revStr)
 		if err != nil || revN < 1 {
@@ -47,8 +48,28 @@ func (h *Handler) getAttachmentContent(w http.ResponseWriter, r *http.Request, o
 		pathToGet = rev.WebDAVPath
 		filename = rev.Filename
 		size = rev.SizeBytes
+		revision, uploaded = rev.Revision, rev.UploadedAt
 	}
-	body, err := h.WebDAV.Get(r.Context(), pathToGet)
+
+	// Always a download, never something the browser renders or sniffs into
+	// executing. This — not an extension blocklist — is what keeps a hostile
+	// file harmless on the way out.
+	etag := fmt.Sprintf(`"att-%d-r%d-%d-%d"`, a.ID, revision, size, uploaded.Unix())
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", ContentDisposition(filename))
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	// Slow clients must not make nginx spool whole files to disk while holding WebDAV open.
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	rng := rangeForRequest(r, etag)
+	if match := r.Header.Get("If-None-Match"); rng == "" && match != "" && strings.Contains(match, etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	obj, err := h.WebDAV.Open(r.Context(), pathToGet, rng, r.Header.Get("If-Range"))
 	if errors.Is(err, webdav.ErrNotFound) {
 		writeErr(w, 404, "file missing on the file server")
 		return
@@ -57,19 +78,70 @@ func (h *Handler) getAttachmentContent(w http.ResponseWriter, r *http.Request, o
 		writeErr(w, 502, "file server unreachable: "+err.Error())
 		return
 	}
-	defer body.Close()
+	defer obj.Body.Close()
+	serveObjectRange(w, obj, size, rng)
+}
 
-	// Always a download, never something the browser renders or sniffs into
-	// executing. This — not an extension blocklist — is what keeps a hostile
-	// file harmless on the way out.
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Disposition", ContentDisposition(filename))
+// rangeForRequest honours If-Range entity-tags locally: stored paths are immutable per
+// revision, so a mismatched tag means the card moved to another revision and the client
+// must get the full new body (200), not a slice of it.
+func rangeForRequest(r *http.Request, etag string) string {
+	rng := strings.TrimSpace(r.Header.Get("Range"))
+	if rng == "" {
+		return ""
+	}
+	if ir := strings.TrimSpace(r.Header.Get("If-Range")); ir != "" {
+		if strings.HasPrefix(ir, `"`) || strings.HasPrefix(ir, `W/"`) {
+			if ir != etag {
+				return ""
+			}
+		}
+	}
+	return rng
+}
+
+// serveObjectRange writes a WebDAV GET (200, 206 or 416). If the file server ignored
+// Range, the requested slice is cut here so resume/seek still works.
+func serveObjectRange(w http.ResponseWriter, obj webdav.Object, size int64, rng string) {
+	if obj.Status == http.StatusRequestedRangeNotSatisfiable {
+		if size > 0 {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+		}
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	if obj.Status == http.StatusPartialContent {
+		if obj.Range != "" {
+			w.Header().Set("Content-Range", obj.Range)
+		}
+		if obj.Length != "" {
+			w.Header().Set("Content-Length", obj.Length)
+		}
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.Copy(w, obj.Body)
+		return
+	}
+	if rng != "" && size > 0 {
+		start, end, ok := byteRange(rng, size)
+		if !ok {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if _, err := io.CopyN(io.Discard, obj.Body, start); err != nil {
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.CopyN(w, obj.Body, end-start+1)
+		return
+	}
 	if size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
-	w.WriteHeader(200)
-	_, _ = io.Copy(w, body)
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, obj.Body)
 }
 
 // InlineImageTypes is the whole allow-list for the inline view. SVG is
@@ -258,7 +330,8 @@ func (h *Handler) getAttachmentAudio(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 415, "attachment is not a playable audio file")
 		return
 	}
-	obj, err := h.WebDAV.Open(r.Context(), pathToGet, r.Header.Get("Range"))
+	rng := strings.TrimSpace(r.Header.Get("Range"))
+	obj, err := h.WebDAV.Open(r.Context(), pathToGet, rng, r.Header.Get("If-Range"))
 	if errors.Is(err, webdav.ErrNotFound) {
 		writeErr(w, 404, "file missing on the file server")
 		return
@@ -274,46 +347,7 @@ func (h *Handler) getAttachmentAudio(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Accept-Ranges", "bytes")
-	if obj.Status == http.StatusRequestedRangeNotSatisfiable {
-		if size > 0 {
-			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
-		}
-		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-		return
-	}
-	if obj.Status == http.StatusPartialContent {
-		if obj.Range != "" {
-			w.Header().Set("Content-Range", obj.Range)
-		}
-		if obj.Length != "" {
-			w.Header().Set("Content-Length", obj.Length)
-		}
-		w.WriteHeader(http.StatusPartialContent)
-		_, _ = io.Copy(w, obj.Body)
-		return
-	}
-	rng := strings.TrimSpace(r.Header.Get("Range"))
-	if rng != "" && size > 0 {
-		start, end, ok := byteRange(rng, size)
-		if !ok {
-			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
-		if _, err := io.CopyN(io.Discard, obj.Body, start); err != nil {
-			return
-		}
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
-		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
-		w.WriteHeader(http.StatusPartialContent)
-		_, _ = io.CopyN(w, obj.Body, end-start+1)
-		return
-	}
-	if size > 0 {
-		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, obj.Body)
+	serveObjectRange(w, obj, size, rng)
 }
 
 func byteRange(spec string, size int64) (int64, int64, bool) {

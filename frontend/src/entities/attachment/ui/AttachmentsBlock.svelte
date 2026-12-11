@@ -35,6 +35,8 @@
   let pendingDelete: { att: any, revision: number | null } | null = $state(null)
   let deleteBusy = $state(false)
   let uploading = $state(false)
+  let uploadPct: number | null = $state(null)
+  let failedUpload: { files: File[]; versionFor: number | null } | null = $state(null)
   let error = $state('')
   let dragOver = $state(false)
   let fileInput = $state((null as HTMLInputElement | null))
@@ -280,13 +282,20 @@
   }
 
   async function sendFiles(files: any) {
-    const list = [...files].filter(Boolean)
+    const list: File[] = [...files].filter(Boolean)
     if (!list.length || uploading) return
     uploading = true
     error = ''
+    failedUpload = null
+    let index = 0
     try {
-      for (const file of list) {
-        await uploadAttachment(ownerType, ownerId, file)
+      for (; index < list.length; index++) {
+        uploadPct = 0
+        await uploadAttachment(ownerType, ownerId, list[index], '', {
+          onProgress: (pct) => {
+            uploadPct = pct
+          },
+        })
       }
       applyRows(ownerType, ownerId, (await listAttachments(ownerType, ownerId)) || [], {
         probed: true,
@@ -294,22 +303,25 @@
       open = true
     } catch (e) {
       error = e?.message || String(e)
+      failedUpload = { files: list.slice(index), versionFor: null }
     } finally {
       uploading = false
+      uploadPct = null
       if (fileInput) fileInput.value = ''
     }
   }
 
-  async function onVersionPick(event: Event & { currentTarget: HTMLInputElement }) {
-    const file = event.currentTarget.files?.[0]
-    const aid = versionForId
-    versionForId = null
-    if (versionInput) versionInput.value = ''
-    if (!file || aid == null) return
+  async function uploadVersion(file: File, aid: number) {
     uploading = true
     error = ''
+    failedUpload = null
+    uploadPct = 0
     try {
-      await uploadAttachmentRevision(ownerType, ownerId, aid, file)
+      await uploadAttachmentRevision(ownerType, ownerId, aid, file, '', {
+        onProgress: (pct) => {
+          uploadPct = pct
+        },
+      })
       applyRows(ownerType, ownerId, (await listAttachments(ownerType, ownerId)) || [], {
         probed: true,
       })
@@ -320,9 +332,20 @@
       toast('Новая версия загружена', { kind: 'success', ttl: 1600 })
     } catch (e) {
       error = e?.message || String(e)
+      failedUpload = { files: [file], versionFor: aid }
     } finally {
       uploading = false
+      uploadPct = null
     }
+  }
+
+  async function onVersionPick(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0]
+    const aid = versionForId
+    versionForId = null
+    if (versionInput) versionInput.value = ''
+    if (!file || aid == null) return
+    await uploadVersion(file, aid)
   }
 
   function onPick(event: { currentTarget: { files: any } }) {
@@ -577,9 +600,24 @@
       disabled={uploading}
       onclick={() => fileInput?.click()}
     >
-      {uploading ? 'Сканирование…' : 'Прикрепить файл'}
+      {uploading ? (uploadPct != null ? `Загрузка… ${uploadPct}%` : 'Сканирование…') : 'Прикрепить файл'}
     </button>
-    <span class="attach__hint">или перетащить сюда</span>
+    {#if failedUpload && !uploading}
+      <button
+        type="button"
+        class="attach__pick"
+        title={failedUpload.files.map((f) => f.name).join(', ')}
+        onclick={() => {
+          const failed = failedUpload
+          if (failed?.versionFor != null) void uploadVersion(failed.files[0], failed.versionFor)
+          else if (failed) void sendFiles(failed.files)
+        }}
+      >
+        Повторить
+      </button>
+    {:else}
+      <span class="attach__hint">или перетащить сюда</span>
+    {/if}
     <input
       bind:this={fileInput}
       class="attach__input"

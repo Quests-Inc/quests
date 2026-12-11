@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -300,16 +301,35 @@ func applyNoteIcons(ctx context.Context, c *Client, a iconArgs) (any, error) {
 	return res, nil
 }
 
+type multiReadCloser struct {
+	io.Reader
+	io.Closer
+}
+
 // uploadFile posts a local file as multipart/form-data (field "file", plus extra text fields).
+// The body streams from disk with a precomputed Content-Length instead of buffering the file in RAM.
 func uploadFile(ctx context.Context, c *Client, path, filePath string, extra map[string]string, out any) error {
-	raw, err := os.ReadFile(filePath)
+	f, err := os.Open(filePath)
 	if err != nil {
 		return &Err{422, fmt.Sprintf("cannot read %s: %v", filePath, err)}
 	}
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
+	st, err := f.Stat()
+	_ = f.Close()
+	if err != nil {
+		return &Err{422, fmt.Sprintf("cannot stat %s: %v", filePath, err)}
+	}
+	if !st.Mode().IsRegular() {
+		return &Err{422, fmt.Sprintf("not a regular file: %s", filePath)}
+	}
+	if st.Size() == 0 {
+		return &Err{422, fmt.Sprintf("file is empty: %s", filePath)}
+	}
+
+	var head bytes.Buffer
+	probe := multipart.NewWriter(&head)
+	boundary := probe.Boundary()
 	for k, v := range extra {
-		_ = w.WriteField(k, v)
+		_ = probe.WriteField(k, v)
 	}
 	name := filepath.Base(filePath)
 	ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
@@ -319,13 +339,24 @@ func uploadFile(ctx context.Context, c *Client, path, filePath string, extra map
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
 	h.Set("Content-Type", ct)
-	part, err := w.CreatePart(h)
-	if err != nil {
+	if _, err := probe.CreatePart(h); err != nil {
 		return err
 	}
-	_, _ = part.Write(raw)
-	_ = w.Close()
-	return c.Upload(ctx, http.MethodPost, path, w.FormDataContentType(), &buf, out)
+	tail := []byte("\r\n--" + boundary + "--\r\n")
+	size := int64(head.Len()) + st.Size() + int64(len(tail))
+	contentType := "multipart/form-data; boundary=" + boundary
+
+	open := func() (io.ReadCloser, error) {
+		file, err := os.Open(filePath)
+		if err != nil {
+			return nil, err
+		}
+		return multiReadCloser{
+			Reader: io.MultiReader(bytes.NewReader(head.Bytes()), file, bytes.NewReader(tail)),
+			Closer: file,
+		}, nil
+	}
+	return c.Upload(ctx, http.MethodPost, path, contentType, size, open, out)
 }
 
 var textTypes = []string{"text/", "application/json", "application/xml", "application/javascript", "application/x-javascript",

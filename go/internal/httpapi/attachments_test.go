@@ -46,6 +46,16 @@ func parseTestRange(spec string, size int) (int, int, bool) {
 	if !ok || size <= 0 {
 		return 0, 0, false
 	}
+	if left == "" {
+		n, err := strconv.Atoi(right)
+		if err != nil || n <= 0 || size <= 0 {
+			return 0, 0, false
+		}
+		if n > size {
+			n = size
+		}
+		return size - n, size - 1, true
+	}
 	start, err := strconv.Atoi(left)
 	if err != nil || start < 0 || start >= size {
 		return 0, 0, false

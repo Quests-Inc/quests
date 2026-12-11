@@ -62,26 +62,21 @@ func (s *Server) probeClamAV(ctx context.Context) {
 		limits.ResetStreamProbes()
 		return
 	}
-	// clamd 1.x does not report its StreamMaxLength, so the clash between it and the byte limits is
-	// learned by probing: stream each limit's worth of bytes once and remember whether clamd cut it.
-	// A clash means uploads up to that limit pass the api and then die at the scan — say so instead
-	// of failing silently.
-	detail, status := "", "ok"
-	for _, key := range []string{"upload_bytes", "git_bytes"} {
-		n := limits.Get(key)
-		if !limits.StreamProbed(n) {
-			if over, perr := s.ClamAV.StreamOverLimit(pctx, n); perr == nil {
-				limits.SetStreamProbe(n, over)
-			}
-		}
-		if clash := limits.StreamWarn(key, n); clash != "" {
-			status = "warn"
-			detail = key + ": " + clash
-			break
+	// clamd 1.x does not report its StreamMaxLength, so a clash with upload_bytes is learned by
+	// probing: stream the limit's worth of bytes once and remember whether clamd cut it. A clash
+	// means uploads up to that limit pass the api and then die at the scan — say so instead of
+	// failing silently. Workspace quotas (attachment_bytes, git_bytes) are never scanned whole.
+	n := limits.Get("upload_bytes")
+	if !limits.StreamProbed(n) {
+		if over, perr := s.ClamAV.StreamOverLimit(pctx, n); perr == nil {
+			limits.SetStreamProbe(n, over)
 		}
 	}
-	if status == "ok" && limits.StreamProbed(limits.Get("upload_bytes")) && limits.StreamProbed(limits.Get("git_bytes")) {
-		detail = "stream probes ok: upload_bytes and git_bytes fit under clamd's StreamMaxLength"
+	status, detail := "ok", ""
+	if clash := limits.StreamWarn("upload_bytes", n); clash != "" {
+		status, detail = "warn", "upload_bytes: "+clash
+	} else if limits.StreamProbed(n) {
+		detail = "stream probe ok: upload_bytes fits under clamd's StreamMaxLength"
 	}
 	s.Health.SetProbe("clamav", status, detail)
 }

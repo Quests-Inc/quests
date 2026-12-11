@@ -6,7 +6,9 @@ package knowledgehttp
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/quests-inc/quests/go/internal/kernel"
@@ -78,6 +80,11 @@ func scanFailed(w http.ResponseWriter, err error) {
 	if errors.Is(err, clamav.ErrStreamLimit) {
 		writeErr(w, http.StatusRequestEntityTooLarge,
 			"file passed the upload limit but clamd cut the scan stream (StreamMaxLength is below the upload limit): lower the limit or raise CLAMD_CONF_StreamMaxLength")
+		return
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		writeErr(w, http.StatusGatewayTimeout, "virus scan timed out: clamd did not finish in time, retry or raise the scanner timeout")
 		return
 	}
 	writeErr(w, 503, "virus scan unavailable: "+err.Error())

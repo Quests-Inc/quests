@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/quests-inc/quests/go/internal/platform/limits"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -67,29 +66,8 @@ func (h *Handler) postAttachmentRevision(w http.ResponseWriter, r *http.Request,
 	if maxBytes <= 0 {
 		maxBytes = 25 << 20
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		writeErr(w, 400, "invalid multipart (or file too large)")
-		return
-	}
-	file, hdr, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, 400, "file required")
-		return
-	}
-	defer file.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err != nil {
-		writeErr(w, 400, "could not read upload")
-		return
-	}
-	if len(raw) == 0 {
-		writeErr(w, 400, "empty file")
-		return
-	}
-	if int64(len(raw)) > maxBytes {
-		writeErr(w, 413, fmt.Sprintf("file exceeds %d MB", maxBytes>>20))
+	raw, hdr, comment, ok := readUploadFile(w, r, maxBytes)
+	if !ok {
 		return
 	}
 	if !h.CheckQuota(w, r.Context(), int64(len(raw))) {
@@ -126,7 +104,6 @@ func (h *Handler) postAttachmentRevision(w http.ResponseWriter, r *http.Request,
 	}
 
 	now := timeutil.NowUTC()
-	comment := strings.TrimSpace(r.FormValue("comment"))
 	if comment == "" {
 		comment = a.Comment
 	}

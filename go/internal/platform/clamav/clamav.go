@@ -8,12 +8,15 @@
 package clamav
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,13 +32,25 @@ var ErrStreamLimit = errors.New("stream larger than StreamMaxLength")
 // chunkSize stays well under clamd's default StreamMaxLength per-chunk limits.
 const chunkSize = 64 << 10
 
+// DefaultTimeout leaves room above clamd's default MaxScanTime (120s) so clamd's own
+// verdict arrives before the client gives up. Override with QUESTS_CLAMAV_TIMEOUT (seconds).
+const DefaultTimeout = 5 * time.Minute
+
 type Client struct {
 	Addr    string
 	Timeout time.Duration
 }
 
 func New(addr string) *Client {
-	return &Client{Addr: addr, Timeout: 60 * time.Second}
+	timeout := DefaultTimeout
+	if raw := strings.TrimSpace(os.Getenv("QUESTS_CLAMAV_TIMEOUT")); raw != "" {
+		if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			timeout = time.Duration(secs) * time.Second
+		} else if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			timeout = d
+		}
+	}
+	return &Client{Addr: addr, Timeout: timeout}
 }
 
 func (c *Client) Configured() bool { return c != nil && c.Addr != "" }
@@ -191,15 +206,21 @@ func (c *Client) Scan(ctx context.Context, r io.Reader) (Result, error) {
 
 	buf := make([]byte, chunkSize)
 	var hdr [4]byte
+	writeTimeout := c.Timeout
+	if writeTimeout <= 0 {
+		writeTimeout = DefaultTimeout
+	}
 	for {
 		n, readErr := r.Read(buf)
 		if n > 0 {
+			// Each chunk gets a fresh write deadline so a slow producer does not eat the scan budget.
+			_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 			binary.BigEndian.PutUint32(hdr[:], uint32(n))
 			if _, err := conn.Write(hdr[:]); err != nil {
-				return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+				return verdictAfterWriteError(conn, err)
 			}
 			if _, err := conn.Write(buf[:n]); err != nil {
-				return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+				return verdictAfterWriteError(conn, err)
 			}
 		}
 		if readErr == io.EOF {
@@ -212,7 +233,7 @@ func (c *Client) Scan(ctx context.Context, r io.Reader) (Result, error) {
 	// Zero-length chunk ends the stream.
 	binary.BigEndian.PutUint32(hdr[:], 0)
 	if _, err := conn.Write(hdr[:]); err != nil {
-		return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return verdictAfterWriteError(conn, err)
 	}
 
 	resp, err := readResponse(conn)
@@ -222,13 +243,24 @@ func (c *Client) Scan(ctx context.Context, r io.Reader) (Result, error) {
 	return parseVerdict(resp)
 }
 
+// verdictAfterWriteError reads the reply clamd sent before closing on an over-limit
+// stream (clamd 1.x closes with unread bytes still queued, which resets the socket
+// on the next write — the verdict itself is already in our receive buffer).
+func verdictAfterWriteError(conn net.Conn, writeErr error) (Result, error) {
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if resp, err := readResponse(conn); err == nil && resp != "" {
+		return parseVerdict(resp)
+	}
+	return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, writeErr)
+}
+
 func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if !c.Configured() {
 		return nil, fmt.Errorf("%w: no address configured", ErrUnavailable)
 	}
 	timeout := c.Timeout
 	if timeout <= 0 {
-		timeout = 60 * time.Second
+		timeout = DefaultTimeout
 	}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", c.Addr)
@@ -239,23 +271,28 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	return conn, nil
 }
 
-// readResponse reads clamd's NUL-terminated reply.
+// readResponse reads clamd's NUL-terminated reply. A peer that closes with unread
+// request bytes triggers ECONNRESET after its reply; keep whatever reply arrived.
 func readResponse(conn net.Conn) (string, error) {
 	var sb strings.Builder
-	buf := make([]byte, 1)
+	buf := make([]byte, 512)
 	for sb.Len() < 4096 {
 		n, err := conn.Read(buf)
 		if n > 0 {
-			if buf[0] == 0 {
+			if i := bytes.IndexByte(buf[:n], 0); i >= 0 {
+				sb.Write(buf[:i])
 				return strings.TrimSpace(sb.String()), nil
 			}
-			sb.WriteByte(buf[0])
+			sb.Write(buf[:n])
 		}
 		if err == io.EOF {
 			// Some builds close without the NUL; what we have is the reply.
 			return strings.TrimSpace(sb.String()), nil
 		}
 		if err != nil {
+			if sb.Len() > 0 {
+				return strings.TrimSpace(sb.String()), nil
+			}
 			return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 		}
 	}

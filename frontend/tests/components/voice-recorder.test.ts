@@ -57,19 +57,31 @@ test('recClock formats mm:ss', () => {
 
 test('запись: пауза держит тейк, Готово открывает переслушивание, сохранение вставляет блок', async () => {
   const previousRecorder = (globalThis as { MediaRecorder?: unknown }).MediaRecorder
-  const previousFetch = globalThis.fetch
+  const previousXHR = globalThis.XMLHttpRequest
   ;(globalThis as { MediaRecorder?: unknown }).MediaRecorder = FakeRecorder
   let uploads = 0
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(_input).includes('/attachments') && init?.method === 'POST') {
-      uploads++
-      return new Response(JSON.stringify({ id: 42, filename: 'voice-1.webm' }), {
-        status: 201,
-        headers: { 'Content-Type': 'application/json' },
-      })
+  class UploadXHR {
+    upload: { onprogress: null; onload: (() => void) | null } = { onprogress: null, onload: null }
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    ontimeout: (() => void) | null = null
+    status = 201
+    responseText = JSON.stringify({ id: 42, filename: 'voice-1.webm' })
+    withCredentials = false
+    responseType = ''
+    timeout = 0
+    open(_method: string, url: string) {
+      if (url.includes('/attachments')) uploads++
     }
-    return new Response('no', { status: 404 })
-  }) as typeof fetch
+    getResponseHeader() {
+      return 'application/json'
+    }
+    send() {
+      this.upload.onload?.()
+      queueMicrotask(() => this.onload?.())
+    }
+  }
+  globalThis.XMLHttpRequest = UploadXHR as unknown as typeof XMLHttpRequest
 
   const previousGUM = navigator.mediaDevices?.getUserMedia
   Object.assign(navigator, {
@@ -107,7 +119,7 @@ test('запись: пауза держит тейк, Готово открыв�
     expect(rec.reviewRec).toBe(null)
   } finally {
     ;(globalThis as { MediaRecorder?: unknown }).MediaRecorder = previousRecorder
-    globalThis.fetch = previousFetch
+    globalThis.XMLHttpRequest = previousXHR
     if (previousGUM) Object.assign(navigator, { mediaDevices: { getUserMedia: previousGUM } })
   }
 })

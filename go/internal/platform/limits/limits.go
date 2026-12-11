@@ -156,10 +156,10 @@ func ResetStreamProbes() {
 }
 
 // StreamWarn is the Row's human-readable clash with clamd's StreamMaxLength, answered by the cached
-// probe verdict for exactly this value. Only the limits whose streams clamd scans whole belong here
-// — attachment_bytes is a per-workspace quota and the scan is per file, so it cannot clash.
+// probe verdict for exactly this value. Only upload_bytes goes through clamd whole; attachment_bytes
+// and git_bytes are per-workspace quotas and are never streamed to the scanner.
 func StreamWarn(key string, value int64) string {
-	if key != "upload_bytes" && key != "git_bytes" {
+	if key != "upload_bytes" {
 		return ""
 	}
 	if rejected, ok := streamProbes.Load(value); ok && rejected.(bool) {

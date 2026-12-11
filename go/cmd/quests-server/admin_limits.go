@@ -27,11 +27,8 @@ func probeClamdStreamLimits() {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cl := clamav.New(addr)
-	for _, key := range []string{"upload_bytes", "git_bytes"} {
-		n := rows[key].Value
-		if limits.StreamProbed(n) {
-			continue
-		}
+	n := rows["upload_bytes"].Value
+	if !limits.StreamProbed(n) {
 		if over, err := cl.StreamOverLimit(ctx, n); err == nil {
 			limits.SetStreamProbe(n, over)
 		}

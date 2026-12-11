@@ -1,6 +1,7 @@
 package clamav
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -227,6 +228,45 @@ func fakeClamdLimiting(t *testing.T, limit int64) string {
 		}
 	}()
 	return ln.Addr().String()
+}
+
+// ClamAV 1.x answers "INSTREAM size limit exceeded. ERROR" and immediately closes while
+// the client's later chunks are still unread in its receive queue, so the kernel sends RST.
+func TestScanStreamLimitWithTCPReset(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if _, err := readUntilNUL(conn); err != nil {
+			return
+		}
+		var hdr [4]byte
+		for i := 0; i < 2; i++ {
+			if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+				return
+			}
+			if _, err := io.CopyN(io.Discard, conn, int64(binary.BigEndian.Uint32(hdr[:]))); err != nil {
+				return
+			}
+		}
+		_, _ = conn.Write([]byte("INSTREAM size limit exceeded. ERROR\x00"))
+		if tc, ok := conn.(*net.TCPConn); ok {
+			_ = tc.SetLinger(0)
+		}
+	}()
+
+	c := New(ln.Addr().String())
+	_, err = c.Scan(context.Background(), bytes.NewReader(make([]byte, 4<<20)))
+	if !errors.Is(err, ErrStreamLimit) {
+		t.Fatalf("RST after size-limit verdict must still be ErrStreamLimit, got: %v", err)
+	}
 }
 
 func TestStreamOverLimit(t *testing.T) {

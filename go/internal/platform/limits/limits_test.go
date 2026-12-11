@@ -80,13 +80,13 @@ func TestStreamWarn(t *testing.T) {
 		t.Fatalf("unprobed values must not warn: %q / %q", rows["upload_bytes"].Warn, rows["git_bytes"].Warn)
 	}
 	SetStreamProbe(big, true) // clamd rejected a 300M stream
-	SetStreamProbe(1<<30, false)
+	SetStreamProbe(1<<30, true)
 	rows, _ = List()
 	if rows["upload_bytes"].Warn == "" {
 		t.Fatal("a rejected probe must warn")
 	}
-	if rows["git_bytes"].Warn != "" { // the 1G probe passed
-		t.Fatalf("a passing probe must not warn: %q", rows["git_bytes"].Warn)
+	if rows["git_bytes"].Warn != "" {
+		t.Fatalf("git_bytes is a repository quota, never scanned whole: %q", rows["git_bytes"].Warn)
 	}
 	if rows["attachment_bytes"].Warn != "" {
 		t.Fatalf("the workspace quota is scanned per file, it must not warn: %q", rows["attachment_bytes"].Warn)
