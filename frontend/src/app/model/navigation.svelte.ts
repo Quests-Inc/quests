@@ -131,12 +131,15 @@ export function createNavigation(deps: {
     hydrateCenters()
     persistCenters([{ kind, id: n }, ...recentCenters.filter((c) => !(c.kind === kind && c.id === n))].slice(0, 8))
   }
-  /** Catalog ids: centers whose quest/note is gone leave the MRU. */
-  function setKnownCenters(questIds: number[], noteIds: number[]) {
+  /** Catalog ids: centers whose quest/note is gone leave the MRU. null — срез частичный, не чистить. */
+  function setKnownCenters(questIds: number[] | null, noteIds: number[] | null) {
     hydrateCenters()
-    const quests = new Set(questIds)
-    const notes = new Set(noteIds)
-    const next = recentCenters.filter((c) => (c.kind === 'quest' ? quests : notes).has(c.id))
+    const quests = questIds == null ? null : new Set(questIds)
+    const notes = noteIds == null ? null : new Set(noteIds)
+    const next = recentCenters.filter((c) => {
+      const known = c.kind === 'quest' ? quests : notes
+      return known == null || known.has(c.id)
+    })
     if (next.length !== recentCenters.length) persistCenters(next)
   }
   let entry = 0

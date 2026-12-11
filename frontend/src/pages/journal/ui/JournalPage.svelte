@@ -116,7 +116,13 @@
     const ids = new Set(remoteSearch.hits.map((h) => (h.kind === 'step' ? h.parent_id : h.kind === 'quest' ? h.id : null)))
     return local.filter((q) => ids.has(q.id))
   })
-  let listedQuests = $derived(listOpenOrAll(matchedQuests, { showAll: showAllQuests, statusTokens: tokenValues(parsedQuestSearch, 'status') }))
+  let listedQuests = $derived.by(() => {
+    const statusTokens = tokenValues(parsedQuestSearch, 'status')
+    const list = listOpenOrAll(matchedQuests, { showAll: showAllQuests, statusTokens })
+    if (showAllQuests || statusTokens.length > 0 || selectedId == null || list.some((q) => q.id === selectedId)) return list
+    const current = matchedQuests.find((q) => q.id === selectedId)
+    return current ? [...list, current] : list
+  })
   let scopedQuests = $derived(inScope(listedQuests, { categoryId: scopeCategoryId, questlineId: scopeQuestlineId }))
   let byCategory = $derived(groupQuestsByCategory(scopedQuests, categories, questlines))
   let frozenQuests = $derived(inScope(matchedQuests.filter((q) => q.status === 'frozen'), { categoryId: scopeCategoryId, questlineId: scopeQuestlineId }))
@@ -163,6 +169,11 @@
     ]
     watchNoteIds(parseRefs(blobs.join('\n')).flatMap((ref) => (ref.kind === 'note' ? [ref.id] : [])))
   })
+  $effect(() => {
+    if (selectedId == null || selected) return
+    void ensureQuestIds([selectedId]).catch(() => {})
+  })
+
   $effect(() => {
     const hits = remoteSearch.hits
     if (!hits) return

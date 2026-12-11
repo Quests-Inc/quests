@@ -21,7 +21,7 @@
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
   import { AttachmentPreview, ATT_SPEC, attachmentCatalog, extOf, flattenAttachmentIndex, formatSize, formatWhen, groupByOwner, isRaster, ownerKind, sortAttachments } from '@/entities/attachment'
   import { noteCatalog } from '@/entities/note'
-  import { questCatalog } from '@/entities/quest'
+  import { ensureQuestIds, questCatalog } from '@/entities/quest'
   import { EntityHistory } from '@/entities/history'
   import {
     attachmentDownloadUrl,
@@ -58,6 +58,11 @@
   let attachments = $derived(flattenAttachmentIndex(attachmentCatalog.index))
   let quests = $derived(questCatalog.list)
   let notes = $derived(noteCatalog.list)
+
+  $effect(() => {
+    const ids = attachments.flatMap((a) => (ownerKind(a) === 'quest' && Number(a.owner_id) > 0 ? [Number(a.owner_id)] : []))
+    if (ids.length) void ensureQuestIds(ids).catch(() => {})
+  })
 
   const KINDS = [
     { id: 'all', label: 'Все' },

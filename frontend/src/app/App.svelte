@@ -141,7 +141,7 @@
   let refLabels = $derived(buildRefLabels({ notes, quests, questlines, templates: templateStore.list, attachments: allAttachments, events: calendarEvents }))
   bindRefRegistries(() => ({ notes, quests, questlines, events: calendarEvents, labels: refLabels }))
   const rememberNotes = () => { if (noteHold.complete) nav.setKnownNotes(noteCatalog.list.map((n) => n.id)) }
-  $effect(() => { if (quests.length || notes.length) nav.setKnownCenters(quests.map((q) => q.id), notes.map((n) => n.id)) }) // MRU cleanup once catalogs are loaded.
+  $effect(() => { if (noteHold.complete) nav.setKnownCenters(null, notes.map((n) => n.id)) }) // MRU cleanup once the full note catalog is loaded; quest slices are partial.
   async function load({ silent = false } = {}) {
     if (!silent) loading = true
     if (!silent) error = ''

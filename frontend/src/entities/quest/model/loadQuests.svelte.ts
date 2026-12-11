@@ -3,6 +3,7 @@
 // Глаз, фильтр статуса, календарь и карта добирают свои срезы и кешируют их.
 import type { QuestRead } from '@/shared/api/journal.gen'
 import { countQuests, listQuests } from '@/shared/api/quests.ts'
+import { parseRefs } from '@/shared/lib/refs.ts'
 
 import { clearQuests, serverQuests, setQuests } from './catalog.svelte.ts'
 import { applyQuestSlice } from './questSlices.ts'
@@ -27,6 +28,7 @@ export const questHold = $state({ frozenCount: 0, frozenLoaded: false })
 const watchers = new Map<string, QuestSlice[]>()
 const loaded = new Map<string, Set<number>>()
 const inflight = new Map<string, Promise<void>>()
+const idInflight = new Map<number, Promise<void>>()
 let chain: Promise<unknown> = Promise.resolve()
 
 function enqueue<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -124,32 +126,58 @@ export async function refreshQuests(selectedId?: number | null) {
   if (selectedId != null && !heldByWanted(selectedId)) await ensureQuestIds([selectedId], { force: true })
 }
 
-/** Догрузить карточки, которых ещё нет (поиск, прямая ссылка). */
+/** Догрузить карточки, которых ещё нет (поиск, прямая ссылка). Параллельные вызовы делят один запрос на id. */
 export async function ensureQuestIds(ids: number[], opts: { force?: boolean } = {}) {
   const unique = [...new Set(ids.filter((id) => id > 0))]
-  const need = opts.force ? unique : unique.filter((id) => !serverQuests().some((quest) => quest.id === id))
-  if (!need.length) return
-  const rows: QuestRead[] = []
-  for (let i = 0; i < need.length; i += 100) {
-    rows.push(...(await listQuests({ ids: need.slice(i, i + 100) })))
+  if (!unique.length) return
+  if (opts.force) {
+    await Promise.all(unique.map((id) => idInflight.get(id)).filter((p): p is Promise<void> => !!p))
   }
-  const key = `ids:${[...need].sort((a, b) => a - b).join(',')}`
-  await enqueue((): void => {
-    const applied = applyQuestSlice(serverQuests(), loaded, key, rows)
-    if (opts.force) {
-      const got = new Set(rows.map((row) => row.id))
-      for (const id of need) {
-        if (got.has(id)) continue
-        for (const [sliceKey, sliceIds] of applied.held) {
-          if (!sliceIds.has(id)) continue
-          const copy = new Set(sliceIds)
-          copy.delete(id)
-          applied.held.set(sliceKey, copy)
+  const need = (opts.force ? unique : unique.filter((id) => !serverQuests().some((quest) => quest.id === id))).filter(
+    (id) => !idInflight.has(id)
+  )
+  const waiting = unique.map((id) => idInflight.get(id)).filter((p): p is Promise<void> => !!p)
+  for (let i = 0; i < need.length; i += 100) {
+    const batch = need.slice(i, i + 100)
+    const run = (async () => {
+      const rows: QuestRead[] = await listQuests({ ids: batch })
+      const key = `ids:${[...batch].sort((a, b) => a - b).join(',')}`
+      await enqueue((): void => {
+        const applied = applyQuestSlice(serverQuests(), loaded, key, rows)
+        if (opts.force) {
+          const got = new Set(rows.map((row) => row.id))
+          for (const id of batch) {
+            if (got.has(id)) continue
+            for (const [sliceKey, sliceIds] of applied.held) {
+              if (!sliceIds.has(id)) continue
+              const copy = new Set(sliceIds)
+              copy.delete(id)
+              applied.held.set(sliceKey, copy)
+            }
+          }
+          applied.list = applied.list.filter((quest) => got.has(quest.id) || !batch.includes(quest.id))
         }
-      }
-      applied.list = applied.list.filter((quest) => got.has(quest.id) || !need.includes(quest.id))
-    }
-    commit(applied.list, applied.held)
+        commit(applied.list, applied.held)
+      })
+    })()
+    for (const id of batch) idInflight.set(id, run)
+    waiting.push(run)
+    void run
+      .finally(() => {
+        for (const id of batch) if (idInflight.get(id) === run) idInflight.delete(id)
+      })
+      .catch(() => {})
+  }
+  await Promise.all(waiting)
+}
+
+/** Догружать квесты из ссылок quest=N в тексте (открытая заметка), чтобы у ссылок были названия и превью. */
+export function watchQuestRefs(getText: () => string | null | undefined) {
+  $effect(() => {
+    const text = getText()
+    if (!text) return
+    const ids = parseRefs(text).flatMap((ref) => (ref.kind === 'quest' ? [ref.id] : []))
+    if (ids.length) void ensureQuestIds(ids).catch(() => {})
   })
 }
 
@@ -157,6 +185,7 @@ export function resetQuestCache() {
   loaded.clear()
   watchers.clear()
   inflight.clear()
+  idInflight.clear()
   questHold.frozenCount = 0
   questHold.frozenLoaded = false
   clearQuests()
