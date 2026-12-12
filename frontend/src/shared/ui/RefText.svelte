@@ -6,6 +6,7 @@
   import { refIcons } from '@/shared/lib/refIcons.svelte.ts'
   import { setPendingFragment } from '@/shared/lib/noteFragment.ts'
   import { renderRefTextHtml, parseRefHref } from '@/shared/lib/refs.ts'
+  import { reportRefs } from '@/shared/lib/refDemand.ts'
 
   let {
     source = '',
@@ -32,6 +33,9 @@
     if (typeof window === 'undefined') return raw
     return DOMPurify.sanitize(raw, PURIFY)
   })
+
+  // Упомянутым ссылкам нужны названия/иконки/превью: сообщаем каталогам, кого догрузить.
+  $effect(() => reportRefs(source))
 
   function onClick(event: MouseEvent) {
     const a = event.target instanceof Element ? event.target.closest('a') : null

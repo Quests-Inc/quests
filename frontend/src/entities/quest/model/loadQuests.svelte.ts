@@ -1,9 +1,9 @@
 // Журнал держит в памяти только те срезы, которые сейчас на экране.
 // Старт: активные и просроченные, проваленные из ящика, число замороженных.
 // Глаз, фильтр статуса, календарь и карта добирают свои срезы и кешируют их.
+// Ссылки quest=N в любом тексте на экране догружает спрос из shared/lib/refDemand.ts.
 import type { QuestRead } from '@/shared/api/journal.gen'
 import { countQuests, listQuests } from '@/shared/api/quests.ts'
-import { parseRefs } from '@/shared/lib/refs.ts'
 
 import { clearQuests, serverQuests, setQuests } from './catalog.svelte.ts'
 import { applyQuestSlice } from './questSlices.ts'
@@ -169,16 +169,6 @@ export async function ensureQuestIds(ids: number[], opts: { force?: boolean } = 
       .catch(() => {})
   }
   await Promise.all(waiting)
-}
-
-/** Догружать квесты из ссылок quest=N в тексте (открытая заметка), чтобы у ссылок были названия и превью. */
-export function watchQuestRefs(getText: () => string | null | undefined) {
-  $effect(() => {
-    const text = getText()
-    if (!text) return
-    const ids = parseRefs(text).flatMap((ref) => (ref.kind === 'quest' ? [ref.id] : []))
-    if (ids.length) void ensureQuestIds(ids).catch(() => {})
-  })
 }
 
 export function resetQuestCache() {

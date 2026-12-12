@@ -1,8 +1,7 @@
 <script lang="ts">
   import { createEntitySearch } from '@/shared/lib/entitySearch.svelte.ts'
   import { questCatalog, questHold, questWatch, REST_QUEST_SLICES, ensureQuestIds, groupQuestsByCategory, inScope, listOpenOrAll, questSpec, scopeQuestlineChoices, type CategoryScope } from '@/entities/quest'
-  import { noteCatalog, noteHold, watchNoteIds } from '@/entities/note'
-  import { parseRefs } from '@/shared/lib/refs.ts'
+  import { noteCatalog } from '@/entities/note'
   import { QuestDetail } from '@/widgets/quest-detail'
   import { QuestSidebar } from '@/widgets/quest-sidebar'
   import SidebarLayout from '@/shared/ui/SidebarLayout.svelte'
@@ -137,11 +136,6 @@
   )
   const STATUS_NAME: Record<string, string> = { done: 'completed', overdue: 'expired' }
 
-  function questText(q: { title?: string; description?: string; steps?: { title?: string; description?: string }[] }, full: boolean) {
-    if (!full) return q.title || ''
-    return [q.title, q.description, ...(q.steps ?? []).flatMap((step) => [step.title, step.description])].filter(Boolean).join('\n')
-  }
-
   $effect(() => {
     const tokens = tokenValues(parsedQuestSearch, 'status')
     const showClosed = showAllQuests || tokens.includes('all')
@@ -158,16 +152,6 @@
       slices.push({ key: 'frozen', status: 'frozen' })
     }
     questWatch('journal', slices)
-
-    void noteHold.dirty
-    const current = quests.find((q) => q.id === selected?.id)
-    const blobs = [
-      current ? questText(current, true) : '',
-      ...listedQuests.filter((q) => q.id !== current?.id).map((q) => questText(q, false)),
-      ...(failedOpen ? failedInboxQuests.map((q) => questText(q, false)) : []),
-      ...(frozenOpen ? frozenQuests.map((q) => questText(q, false)) : []),
-    ]
-    watchNoteIds(parseRefs(blobs.join('\n')).flatMap((ref) => (ref.kind === 'note' ? [ref.id] : [])))
   })
   $effect(() => {
     if (selectedId == null || selected) return

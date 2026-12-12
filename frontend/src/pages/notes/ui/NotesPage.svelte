@@ -25,7 +25,7 @@
   import { createTreeDnd } from '../model/treeDnd.svelte.ts'
   import { flattenAttachmentIndex, attachmentCatalog } from '@/entities/attachment'
   import { NOTE_SPEC, moveSearchItems, moveTargetItems, noteCatalog, noteCrumbs, noteMenuItems, parentMenu, readmeBubbles, compareNotes, withAncestors, ancestorIds, clearNoteDraft, noteDrafts, downloadNoteMarkdown, downloadNotePdf, NoteOutline, hideNote, showNote, confirmNoteHidden } from '@/entities/note'
-  import { questCatalog, watchQuestRefs } from '@/entities/quest'
+  import { questCatalog } from '@/entities/quest'
   import { parseQuery, passes } from '@/shared/lib/searchFlags.ts'
   import { copyText } from '@/shared/lib/clipboard.ts'
   import {
@@ -169,7 +169,6 @@ import type { NotePayload } from '@/shared/api/knowledge_http.gen.ts'
     save: (t) => ed.commitTitle(t),
     input: () => titleEl,
   })
-  watchQuestRefs(() => ed.detail?.description)
 
   $effect(() => {
     void selectedId

@@ -11,6 +11,7 @@
   import { refQuotes, scrollFragment } from '@/shared/lib/markdownSpans.ts'
   import { setPendingFragment, validNoteHash } from '@/shared/lib/noteFragment.ts'
   import { parseRefHref } from '@/shared/lib/refs.ts'
+  import { reportRefs } from '@/shared/lib/refDemand.ts'
   import { copyText } from '@/shared/lib/clipboard.ts'
   import { tailFade } from '@/shared/lib/typewriter.ts'
   import { refPreview } from '@/shared/lib/refPreview.ts'
@@ -160,6 +161,8 @@
   })
 
   let merged = $derived({ ...foreign, ...own, ...values })
+  // Упомянутым ссылкам нужны названия/иконки/превью: сообщаем каталогам, кого догрузить.
+  $effect(() => reportRefs(source))
   let html = $derived(renderMarkdown(source, { labels:{...repositoryRefs.labels,...labels}, values: merged, valuesLoading }))
 
   /** A plain click is scratch state (a star until saved). Ctrl+click writes that one tick into the note immediately. */

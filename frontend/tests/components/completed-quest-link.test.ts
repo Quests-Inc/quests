@@ -30,6 +30,20 @@ data.quests.push({
     },
   ],
 } as never)
+data.quests.push({
+  ...data.quests[0],
+  id: 509,
+  title: 'Раздать пироги соседям',
+  description: '',
+  status: 'completed',
+  completed_at: '2026-11-04T12:00:00Z',
+  questline_id: null,
+  questline_title: '',
+  steps_total: 0,
+  progress_label: '0/0',
+  steps: [],
+} as never)
+data.quests[0].description = 'Описание note=1. Связано: quest=509.'
 data.notes.push({
   ...data.notes[0],
   id: 342,
@@ -107,6 +121,14 @@ test('прямой заход по ?quest=508 рисует завершённы�
   await openAt('?quest=508')
   expect(document.querySelector('.detail__title')?.textContent).toContain('Собрать ингредиенты для пирогов')
   expect(document.querySelector('.quest-row[data-qid="508"].quest-row--active')).not.toBeNull()
+})
+
+test('в описании открытого квеста ссылка на закрытый квест догружается и подписывается названием', async () => {
+  await openAt('?quest=1')
+  expect(fake.log.some((l) => l.startsWith('GET /api/quests?ids=509'))).toBe(true)
+  const link = document.querySelector('.md a[href="?quest=509"]') as HTMLElement
+  expect(link).toBeTruthy()
+  expect(link.textContent).toContain('Раздать пироги соседям')
 })
 
 test('за сценарий не было ошибок в консоль', () => {
