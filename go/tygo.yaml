@@ -116,6 +116,7 @@ packages:
       - "types.go"
       - "info.go"
       - "custom.go"
+      - "card.go"
       - "samples.go"
       - "validate.go"
     type_mappings:

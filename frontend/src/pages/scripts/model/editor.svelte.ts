@@ -92,7 +92,7 @@ export function createScriptEditor() {
       [...new Map(missing.map((n) => [portsKey(n), n])).values()].map(async (n) => {
         try {
           const p = await getNodePorts(n.type, n.params)
-          ports.set(portsKey(n), { inputs: p.inputs ?? [], outputs: p.outputs ?? [] })
+          ports.set(portsKey(n), { inputs: p.inputs ?? [], outputs: p.outputs ?? [], card: p.card ?? [] })
         } catch (e) {
           // A wrong parameter has no ports: the node is drawn empty and the validator names the reason.
           ports.set(portsKey(n), { inputs: [], outputs: [], error: e instanceof Error ? e.message : String(e) })
@@ -356,6 +356,24 @@ export function createScriptEditor() {
     return true
   }
 
+  /** Remove the edge by its number (a right click on a wire, a wire dropped off on the field). */
+  async function removeEdge(index: number) {
+    selectedEdge = null
+    await apply(disconnect(graph, index))
+  }
+
+  /** Move a grabbed wire to another input: the old link is dropped only when the new one fits. */
+  async function relink(index: number, from: End, to: End) {
+    const res = connect(disconnect(graph, index), from, to, portsOf)
+    if (res.error) {
+      error = res.error
+      return false
+    }
+    error = ''
+    await apply(res.graph)
+    return true
+  }
+
   const params = (id: number, p: unknown) => apply(setParams(graph, id, p))
   const edge = (index: number, patch: Partial<Pick<Edge, 'alias' | 'optional'>>) => apply(setEdge(graph, index, patch))
 
@@ -502,6 +520,8 @@ export function createScriptEditor() {
     add,
     remove,
     link,
+    relink,
+    removeEdge,
     params,
     edge,
     moved,

@@ -1,4 +1,4 @@
-import type { Edge, End, Graph, Node, Port } from '@/shared/api/scriptgraph.gen.ts'
+import type { CardRow, Edge, End, Graph, Node, Port } from '@/shared/api/scriptgraph.gen.ts'
 
 import { assignable } from './portTypes.ts'
 
@@ -6,6 +6,8 @@ import { assignable } from './portTypes.ts'
 export interface NodePorts {
   inputs: Port[]
   outputs: Port[]
+  /** the rows its definition asks to show on the node's card (ADR-0005) */
+  card?: CardRow[]
   /** why the server could not resolve the ports (wrong parameters); the node is then drawn empty */
   error?: string
 }

@@ -1,6 +1,6 @@
 import type { CustomNode, Script, ScriptUse } from './execution.gen'
 import { request } from './http.ts'
-import type { Graph, NodeInfo, Port, Problem, Sample } from './scriptgraph.gen'
+import type { CardRow, Graph, NodeInfo, Port, Problem, Sample } from './scriptgraph.gen'
 
 export type ScriptSubject = 'step' | 'note' | 'template'
 
@@ -99,9 +99,9 @@ export function getScriptNodes() {
   return request<NodeInfo[]>('/api/script-nodes')
 }
 
-/** The ports a node of a type gets with its parameters. */
+/** The ports a node of a type gets with its parameters, and the card rows its definition asks to be shown (ADR-0005). */
 export function getNodePorts(type: string, params?: unknown) {
-  return request<{ inputs: Port[]; outputs: Port[] }>('/api/script-nodes/ports', {
+  return request<{ inputs: Port[]; outputs: Port[]; card?: CardRow[] | null }>('/api/script-nodes/ports', {
     method: 'POST',
     body: JSON.stringify({ type, params }),
   })

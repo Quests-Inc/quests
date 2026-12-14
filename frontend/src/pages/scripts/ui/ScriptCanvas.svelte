@@ -38,9 +38,10 @@
   })
   $effect(() => cv.watchSize())
 
-  // Right click: on a card, what can be done to it (to all the picked ones, when it is one of several); on the bare field, what can be
-  // added: «Добавить ноду» → a group of the catalogue → a node; «Добавить граф» → whole samples or scripts, unfolded.
-  let menu = $state<{ open: boolean; x: number; y: number; node: number | null }>({ open: false, x: 0, y: 0, node: null })
+  // Right click: on a card, what can be done to it (to all the picked ones, when it is one of several); on a wire, what it
+  // takes; on the bare field, what can be added: «Добавить ноду» → a group of the catalogue → a node; «Добавить граф» → whole
+  // samples or scripts, unfolded.
+  let menu = $state<{ open: boolean; x: number; y: number; node: number | null; wire: number | null }>({ open: false, x: 0, y: 0, node: null, wire: null })
   const pickedIds = $derived([...ed.picked].map((k) => Number(k.slice(1))))
   const target = $derived(menu.node != null && ed.picked.has(nodeKey(menu.node)) && ed.picked.size > 1 ? pickedIds : menu.node != null ? [menu.node] : [])
 
@@ -101,11 +102,19 @@
       { id: 'del', label: 'Удалить', icon: 'delete', danger: true },
     ]
   })
-  const menuItems = $derived(menu.node != null ? nodeItems : addItems)
+  const wireItems = [{ id: 'del-wire', label: 'Удалить связь', icon: 'delete', danger: true }]
+  const menuItems = $derived(menu.wire != null ? wireItems : menu.node != null ? nodeItems : addItems)
 
   function onContext(e: MouseEvent) {
     e.preventDefault()
     cv.cancelLink()
+    const wireEl = (e.target as Element).closest('[data-wire]')
+    if (wireEl) {
+      const wire = Number(wireEl.getAttribute('data-wire'))
+      ed.selectEdge(wire)
+      menu = { open: true, x: e.clientX, y: e.clientY, node: null, wire }
+      return
+    }
     const key = (e.target as Element).closest('[data-gkey]')?.getAttribute('data-gkey')
     const node = key ? Number(key.slice(1)) : null
     // A card that is not among the picked ones is what the menu is about; the picked ones stay for the field's own menu.
@@ -113,7 +122,7 @@
       ed.picked = new Set()
       ed.select(node)
     }
-    menu = { open: true, x: e.clientX, y: e.clientY, node }
+    menu = { open: true, x: e.clientX, y: e.clientY, node, wire: null }
   }
 
   async function onMenuSelect(id: string) {
@@ -123,6 +132,7 @@
     else if (id === 'clear-picked') ed.picked = new Set()
     else if (id === 'code') onNewCode?.()
     else if (id === 'bake') onBake?.()
+    else if (id === 'del-wire' && menu.wire != null) await ed.removeEdge(menu.wire)
     else if (id.startsWith('n:')) void cv.addAtPoint(id.slice(2), at)
     else if (id.startsWith('ins:')) {
       const [, kind, ref] = id.split(':')
@@ -145,11 +155,16 @@
     }
   }
 
-  let hint = $derived(cv.pending ? 'Выберите вход, куда вести связь · Esc или клик по полю — отмена' : '')
+  const HINTS = {
+    link: 'Выберите вход, куда вести связь · Esc или клик по полю — отмена',
+    grab: 'Отпустите на поле — удалить связь, на другом входе — перебросить · Esc — вернуть',
+  }
+  let hint = $derived(cv.pendingMode ? HINTS[cv.pendingMode] : '')
 
   function wires() {
-    const out: { d: string; color: string; index: number; selected: boolean; at: { x: number; y: number } }[] = []
+    const out: { d: string; color: string; index: number; selected: boolean; at: { x: number; y: number }; title: string }[] = []
     ed.graph.edges.forEach((e, index) => {
+      if (cv.pending?.detached === index) return // a picked-up wire is drawn by the pending path in hand
       const a = cv.view(e.from.node)
       const b = cv.view(e.to.node)
       if (!a || !b) return
@@ -162,6 +177,7 @@
         index,
         selected: ed.selectedEdge === index,
         at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 },
+        title: `${type}: №${e.from.node}.${e.from.port} → №${e.to.node}.${e.to.port} · правый клик — удалить`,
       })
     })
     return out
@@ -178,7 +194,11 @@
   function onPort(side: 'in' | 'out', n: ScriptNodeView, port: string, e: PointerEvent | MouseEvent) {
     const end: End = { node: n.id, port }
     if (side === 'out') cv.startLink(end, e as PointerEvent)
-    else void cv.finishLink(end)
+    else {
+      e.stopPropagation() // an input is not a card drag
+      if (cv.pending) void cv.finishLink(end)
+      else cv.grabInput(n.id, port, e as PointerEvent)
+    }
   }
 </script>
 
@@ -212,12 +232,15 @@
           stroke="transparent"
           stroke-width="14"
           class="scv__hit"
+          data-wire={w.index}
           onpointerdown={(e) => {
             e.stopPropagation()
             ed.selectEdge(w.index)
             cv.el?.focus()
           }}
-        />
+        >
+          <title>{w.title}</title>
+        </path>
         {#if w.selected}<circle cx={w.at.x} cy={w.at.y} r="4" fill={w.color} />{/if}
       {/each}
       {#if cv.pending}

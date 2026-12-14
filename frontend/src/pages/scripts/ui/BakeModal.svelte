@@ -31,6 +31,7 @@
   let replaceId = $state('')
   let on = $state<boolean[]>([])
   let labels = $state<string[]>([])
+  let cards = $state<boolean[]>([])
   let busy = $state(false)
   let error = $state('')
 
@@ -41,13 +42,16 @@
     error = ''
     on = candidates.map(() => false)
     labels = candidates.map((c) => c.param.replace(/^vars\./, ''))
+    cards = candidates.map(() => false)
   })
 
   async function submit() {
     busy = true
     error = ''
     try {
-      const chosen = candidates.flatMap((c, i) => (on[i] ? [{ candidate: c, name: '', label: labels[i].trim() || c.param }] : []))
+      const chosen = candidates.flatMap((c, i) =>
+        on[i] ? [{ candidate: c, name: '', label: labels[i].trim() || c.param, card: cards[i] || undefined }] : []
+      )
       await onBake(title, chosen, replaceId ? Number(replaceId) : undefined)
       onClose()
     } catch (e) {
@@ -88,7 +92,15 @@
             <span><b>{nodeTitle(c.node)}</b> · <code>{c.param}</code></span>
           </label>
           <small class="val">{c.value === '' ? 'не задано' : c.value.length > 60 ? `${c.value.slice(0, 60)}…` : c.value}</small>
-          {#if on[i]}<input type="text" bind:value={labels[i]} aria-label="Подпись поля" placeholder="подпись" />{/if}
+          {#if on[i]}
+            <div class="opts">
+              <input type="text" bind:value={labels[i]} aria-label="Подпись поля" placeholder="подпись" />
+              <label class="check">
+                <input type="checkbox" bind:checked={cards[i]} />
+                <span>на карточке ноды</span>
+              </label>
+            </div>
+          {/if}
         </div>
       {:else}
         <p class="explain">У выбранных нод нет параметров, которые можно вынести.</p>
@@ -109,5 +121,13 @@
   .val {
     color: var(--color-fg-muted, #9a9a9a);
     word-break: break-all;
+  }
+  .opts {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .opts input[type='text'] {
+    flex: 0 0 9rem;
   }
 </style>

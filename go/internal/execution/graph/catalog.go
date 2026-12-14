@@ -23,6 +23,9 @@ type NodeType struct {
 	// Description and Fields describe a custom node to an editor.
 	Description string
 	Fields      []CustomField
+	// Card returns the rows the node shows on its card for the given parameters (ADR-0005): a short label and the value
+	// the node itself formats. Nil when the node shows none; wrong parameters mean no rows (Ports already says why).
+	Card func(params json.RawMessage) []CardRow
 	// Ports returns the inputs and outputs for the given parameters, or says they are wrong.
 	Ports func(params json.RawMessage) (in, out []Port, err error)
 }
@@ -46,7 +49,7 @@ func Builtin() Registry {
 	source := func(entity string, ref PortType, fields ...Port) {
 		out := append([]Port{req("ref", ref), req("secrets", TSecret)}, fields...)
 		out = append(out, req("event", TDoc))
-		add(NodeType{Name: "source." + entity, Title: "Источник: " + sourceTitles[entity], Kind: KindSource, Trusted: true, Ports: sourcePorts(out)})
+		add(NodeType{Name: "source." + entity, Title: "Источник: " + sourceTitles[entity], Kind: KindSource, Trusted: true, Card: sourceCard, Ports: sourcePorts(out)})
 	}
 	source("step", TRefStep, req("title", TStr), req("description", TStr), req("progress", TInt), req("total", TInt), req("done", TBool))
 	source("note", TRefNote, req("title", TStr), req("description", TStr))
@@ -56,22 +59,22 @@ func Builtin() Registry {
 
 	// What woke a hook: the event, with the fields of its family as ports.
 	add(NodeType{Name: "source.signal", Title: "Источник: сигнал", Kind: KindSource, Trusted: true, Ports: eventSourcePorts})
-	add(NodeType{Name: codeType, Title: "Код (раннер)", Kind: KindCode, Trusted: false, Ports: codePorts})
-	add(NodeType{Name: runnerHTTPType, Title: "HTTP: запрос (раннер)", Kind: KindCode, Trusted: false, Ports: runnerHTTPPorts})
-	add(NodeType{Name: "parse", Title: "Разбор", Kind: KindParse, Trusted: true, Ports: parsePorts})
-	add(NodeType{Name: "compare", Title: "Сравнить", Kind: KindControl, Trusted: true, Ports: comparePorts})
-	add(NodeType{Name: "any_of", Title: "Любой из", Kind: KindControl, Trusted: true, Ports: anyOfPorts})
+	add(NodeType{Name: codeType, Title: "Код (раннер)", Kind: KindCode, Trusted: false, Card: codeCard, Ports: codePorts})
+	add(NodeType{Name: runnerHTTPType, Title: "HTTP: запрос (раннер)", Kind: KindCode, Trusted: false, Card: httpCard, Ports: runnerHTTPPorts})
+	add(NodeType{Name: "parse", Title: "Разбор", Kind: KindParse, Trusted: true, Card: parseCard, Ports: parsePorts})
+	add(NodeType{Name: "compare", Title: "Сравнить", Kind: KindControl, Trusted: true, Card: compareCard, Ports: comparePorts})
+	add(NodeType{Name: "any_of", Title: "Любой из", Kind: KindControl, Trusted: true, Card: anyOfCard, Ports: anyOfPorts})
 	add(NodeType{Name: "all_of", Title: "Каждый из", Kind: KindControl, Trusted: true, Ports: allOfPorts})
 
-	add(NodeType{Name: "constant", Title: "Константа", Kind: KindSource, Trusted: true, Ports: constantPorts})
-	add(NodeType{Name: "convert", Title: "Привести тип", Kind: KindLogic, Trusted: true, Ports: convertPorts})
+	add(NodeType{Name: "constant", Title: "Константа", Kind: KindSource, Trusted: true, Card: constantCard, Ports: constantPorts})
+	add(NodeType{Name: "convert", Title: "Привести тип", Kind: KindLogic, Trusted: true, Card: convertCard, Ports: convertPorts})
 	registerEmbed(add)
-	add(NodeType{Name: "json.build", Title: "JSON: собрать", Kind: KindLogic, Trusted: true, Ports: func(p json.RawMessage) ([]Port, []Port, error) { return buildPorts(p, false) }})
-	add(NodeType{Name: "text.build", Title: "Текст: собрать", Kind: KindLogic, Trusted: true, Ports: func(p json.RawMessage) ([]Port, []Port, error) { return buildPorts(p, true) }})
-	add(NodeType{Name: "markdown.table", Title: "Markdown: таблица", Kind: KindLogic, Trusted: true, Ports: tablePorts})
-	add(NodeType{Name: "notes.by_row", Title: "Заметки: по строке таблицы", Kind: KindLogic, Trusted: true, Ports: notesByRowPorts})
-	add(NodeType{Name: "http.get", Title: "HTTP: запрос", Kind: KindLogic, Trusted: true, Network: true, Ports: httpPorts})
-	add(NodeType{Name: "json.get", Title: "JSON: достать", Kind: KindLogic, Trusted: true, Ports: jsonGetPorts})
+	add(NodeType{Name: "json.build", Title: "JSON: собрать", Kind: KindLogic, Trusted: true, Card: buildCard, Ports: func(p json.RawMessage) ([]Port, []Port, error) { return buildPorts(p, false) }})
+	add(NodeType{Name: "text.build", Title: "Текст: собрать", Kind: KindLogic, Trusted: true, Card: buildCard, Ports: func(p json.RawMessage) ([]Port, []Port, error) { return buildPorts(p, true) }})
+	add(NodeType{Name: "markdown.table", Title: "Markdown: таблица", Kind: KindLogic, Trusted: true, Card: tableCard, Ports: tablePorts})
+	add(NodeType{Name: "notes.by_row", Title: "Заметки: по строке таблицы", Kind: KindLogic, Trusted: true, Card: notesByRowCard, Ports: notesByRowPorts})
+	add(NodeType{Name: "http.get", Title: "HTTP: запрос", Kind: KindLogic, Trusted: true, Network: true, Card: httpCard, Ports: httpPorts})
+	add(NodeType{Name: "json.get", Title: "JSON: достать", Kind: KindLogic, Trusted: true, Card: jsonGetCard, Ports: jsonGetPorts})
 
 	sink := func(name, title string, params func(json.RawMessage) error, in ...Port) {
 		ports := func(p json.RawMessage) ([]Port, []Port, error) {
@@ -86,24 +89,29 @@ func Builtin() Registry {
 	}
 	sink("sink.step_progress", "Шаг: задать прогресс", nil,
 		req("ref", TRefStep), grp("progress", TInt), grp("total", TInt), grp("description", TStr))
-	sink("sink.step_result", "Шаг: итог запуска", oneOf("result", "done", "not_started", "stopped", "failed"),
-		req("ref", TRefStep), req("trigger", TAny), opt("why", TStr))
+	add(NodeType{Name: "sink.step_result", Title: "Шаг: итог запуска", Kind: KindSink, Trusted: true, Card: stepResultCard,
+		Ports: func(raw json.RawMessage) ([]Port, []Port, error) {
+			if err := oneOf("result", "done", "not_started", "stopped", "failed")(raw); err != nil {
+				return nil, nil, err
+			}
+			return []Port{req("ref", TRefStep), req("trigger", TAny), opt("why", TStr)}, nil, nil
+		}})
 	sink("sink.note_verdict", "Заметка: вердикт", nil,
 		req("ref", TRefNote), req("outdated", TBool), opt("reason", TStr))
 	sink("sink.note_error", "Заметка: ошибка проверки", nil,
 		req("ref", TRefNote), req("message", TStr))
 	sink("sink.template_create", "Шаблон: создать квест", nil,
 		req("ref", TRefTemplate), req("doc", TDoc))
-	add(NodeType{Name: "sink.template_error", Title: "Шаблон: ошибка попытки", Kind: KindSink, Trusted: true, Ports: templateErrorPorts})
+	add(NodeType{Name: "sink.template_error", Title: "Шаблон: ошибка попытки", Kind: KindSink, Trusted: true, Card: templateErrorCard, Ports: templateErrorPorts})
 	// A named value of an entity (a note, a step, a quest, a template, the workspace) takes what the script computed. The name
 	// and type are fixed in the graph; a value that is a formula is not overwritten.
-	add(NodeType{Name: "sink.value", Title: "Переменная: записать", Kind: KindSink, Trusted: true, Ports: valueSinkPorts})
+	add(NodeType{Name: "sink.value", Title: "Переменная: записать", Kind: KindSink, Trusted: true, Card: valueSinkCard, Ports: valueSinkPorts})
 	sink("sink.values", "Переменные: записать несколько", nil, req("ref", TRef), req("values", TDoc))
 	// Done: the run finished (a hook's Code node already did the work on the runner).
 	sink("sink.done", "Готово", nil, req("trigger", TAny))
 	// HTTP / Socket: delivery for event hooks (quest=438). Trusted server nodes; body is JSON or text.
-	add(NodeType{Name: "sink.http", Title: "HTTP: отправить", Kind: KindSink, Trusted: true, Ports: httpSinkPorts})
-	add(NodeType{Name: "sink.socket", Title: "Сокет (unix)", Kind: KindSink, Trusted: true, Ports: socketSinkPorts})
+	add(NodeType{Name: "sink.http", Title: "HTTP: отправить", Kind: KindSink, Trusted: true, Card: httpSinkCard, Ports: httpSinkPorts})
+	add(NodeType{Name: "sink.socket", Title: "Сокет (unix)", Kind: KindSink, Trusted: true, Card: socketSinkCard, Ports: socketSinkPorts})
 	return r
 }
 
@@ -259,4 +267,13 @@ func (r Registry) Ports(typ string, params json.RawMessage) (in, out []Port, err
 		return nil, nil, fmt.Errorf("неизвестный тип %q", typ)
 	}
 	return t.Ports(params)
+}
+
+// Card returns the rows a node of the type shows on its card with the parameters (ADR-0005); nil when it shows none.
+func (r Registry) Card(typ string, params json.RawMessage) []CardRow {
+	t, ok := r[typ]
+	if !ok || t.Card == nil {
+		return nil
+	}
+	return t.Card(params)
 }

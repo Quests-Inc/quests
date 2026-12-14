@@ -235,7 +235,7 @@ func (h *Handler) listScriptNodes(w http.ResponseWriter, r *http.Request) {
 }
 
 // scriptNodePorts gives the ports a node of a type would have with the parameters, so an editor can draw them as the user
-// changes a Parse schema or a Compare type.
+// changes a Parse schema or a Compare type; and the card rows the definition asks to be shown on the node (ADR-0005).
 func (h *Handler) scriptNodePorts(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Type   string          `json:"type"`
@@ -254,7 +254,7 @@ func (h *Handler) scriptNodePorts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"inputs": inputs, "outputs": outputs})
+	writeJSON(w, http.StatusOK, map[string]any{"inputs": inputs, "outputs": outputs, "card": reg.Card(in.Type, in.Params)})
 }
 
 // Binding a script to a step, a note or a template's emit. The runner, interval and mode stay on the step or the note (they are edited there as

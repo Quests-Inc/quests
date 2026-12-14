@@ -9,7 +9,16 @@ import { createGraphGestures, handleCanvasKey } from '@/widgets/graph-canvas'
 
 import type { ScriptEditor } from './editor.svelte.ts'
 
-type Pending = { from: End; cursor: { x: number; y: number }; start: { x: number; y: number }; moved: boolean }
+/** A link in hand: `from` is the output it comes from; `detached` is the edge a grab took it from (−1 when it is a new
+ * link), `origin` the input it came from (where a drop without a move puts it back). */
+type Pending = {
+  from: End
+  cursor: { x: number; y: number }
+  start: { x: number; y: number }
+  moved: boolean
+  detached: number
+  origin: End | null
+}
 
 export function createCanvas(ed: ScriptEditor) {
   let el = $state<HTMLElement | null>(null)
@@ -100,14 +109,43 @@ export function createCanvas(ed: ScriptEditor) {
   function startLink(from: End, e: PointerEvent) {
     e.stopPropagation()
     e.preventDefault()
-    pending = { from, cursor: gest.worldAt(e), start: { x: e.clientX, y: e.clientY }, moved: false }
+    pending = {
+      from,
+      cursor: gest.worldAt(e),
+      start: { x: e.clientX, y: e.clientY },
+      moved: false,
+      detached: -1,
+      origin: null,
+    }
+    el?.setPointerCapture(e.pointerId)
+  }
+
+  /** A pointer down on an occupied input picks the wire up: dropped on the field it is gone, on another input it is moved. */
+  function grabInput(node: number, port: string, e: PointerEvent) {
+    const idx = ed.graph.edges.findIndex((x) => x.to.node === node && x.to.port === port)
+    if (idx < 0) return // an empty input: nothing to pick up
+    // Several wires into one multi input: which one a grab would take is not for us to guess.
+    const multi = ed.portsOf(node)?.inputs.find((p) => p.name === port)?.multi
+    if (multi && ed.graph.edges.some((x, i) => i !== idx && x.to.node === node && x.to.port === port)) return
+    e.stopPropagation()
+    e.preventDefault()
+    pending = {
+      from: ed.graph.edges[idx].from,
+      cursor: gest.worldAt(e),
+      start: { x: e.clientX, y: e.clientY },
+      moved: false,
+      detached: idx,
+      origin: { node, port },
+    }
     el?.setPointerCapture(e.pointerId)
   }
 
   async function finishLink(to: End) {
     const p = pending
     pending = null
-    if (p) await ed.link(p.from, to)
+    if (!p) return
+    if (p.detached >= 0) await ed.relink(p.detached, p.from, to)
+    else await ed.link(p.from, to)
   }
 
   function onWheel(e: WheelEvent) {
@@ -137,9 +175,15 @@ export function createCanvas(ed: ScriptEditor) {
     if (p) {
       const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-in]')
       if (target instanceof HTMLElement && target.dataset.node) {
-        await finishLink({ node: Number(target.dataset.node), port: target.dataset.in as string })
+        const to: End = { node: Number(target.dataset.node), port: target.dataset.in as string }
+        // A grab dropped where it came from, or a plain click on that input: the wire goes back.
+        if (p.detached >= 0 && p.origin && to.node === p.origin.node && to.port === p.origin.port) pending = null
+        else await finishLink(to)
       } else if (p.moved) {
         pending = null
+        if (p.detached >= 0) await ed.removeEdge(p.detached) // dropped away: the wire is off
+      } else if (p.detached >= 0) {
+        pending = null // a grab that went nowhere: the wire stays
       } // a plain click on an output keeps the link pending until an input is clicked
     }
     // A click on the bare field (not a drag) drops the selection and an unfinished link.
@@ -235,6 +279,10 @@ export function createCanvas(ed: ScriptEditor) {
     get pending() {
       return pending
     },
+    /** what the link in hand is: a new one, or a wire picked up from an input (for the hint) */
+    get pendingMode() {
+      return pending ? (pending.detached >= 0 ? 'grab' : 'link') : null
+    },
     get selectMode() {
       return selectMode
     },
@@ -255,6 +303,7 @@ export function createCanvas(ed: ScriptEditor) {
     watchSize,
     fit: refit,
     startLink,
+    grabInput,
     cancelLink: () => {
       pending = null
     },

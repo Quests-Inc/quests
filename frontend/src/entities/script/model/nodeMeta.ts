@@ -24,6 +24,18 @@ export const KIND_COLORS: Record<string, string> = {
   custom: '#3aa89a',
 }
 
+/** The highlight.js language of a Code node's interpreter: sh and bash share one grammar (codeHighlight knows it). */
+export function codeLanguage(interpreter: string): string {
+  switch (interpreter) {
+    case 'python':
+      return 'python'
+    case 'node':
+      return 'javascript'
+    default:
+      return 'bash'
+  }
+}
+
 /** Parameters a node gets when it is added: a valid starting point the owner then edits. */
 export function defaultParams(type: string): unknown {
   switch (type) {

@@ -6,14 +6,18 @@ import type { NodePorts, PortsOf } from './graphEdit.ts'
 export const NODE_W = 220
 export const HEAD_H = 30
 export const ROW_H = 24
+export const CARD_ROW_H = 18
 export const PAD_B = 8
 const GAP_X = 90
 const GAP_Y = 36
 
+/** How many card rows a node shows between its head and its ports (a folded node shows the head only). */
+const cardRows = (p: NodePorts | undefined, collapsed = false) => (collapsed ? 0 : (p?.card?.length ?? 0))
+
 export function nodeHeight(p: NodePorts | undefined, collapsed = false): number {
   if (collapsed) return HEAD_H
   const rows = Math.max(p?.inputs.length ?? 0, p?.outputs.length ?? 0, 1)
-  return HEAD_H + rows * ROW_H + PAD_B
+  return HEAD_H + cardRows(p) * CARD_ROW_H + rows * ROW_H + PAD_B
 }
 
 /**
@@ -100,7 +104,10 @@ export function anchorOf(
     0,
     list.findIndex((q) => q.name === port)
   )
-  return { x: v.x + (side === 'out' ? v.w / 2 : -v.w / 2), y: v.y - v.h / 2 + HEAD_H + i * ROW_H + ROW_H / 2 }
+  return {
+    x: v.x + (side === 'out' ? v.w / 2 : -v.w / 2),
+    y: v.y - v.h / 2 + HEAD_H + cardRows(p) * CARD_ROW_H + i * ROW_H + ROW_H / 2,
+  }
 }
 
 /** A smooth wire between two anchors. */

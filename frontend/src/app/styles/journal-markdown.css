@@ -151,71 +151,72 @@
   color: inherit;
 }
 
-/* Syntax tokens — follow journal theme tokens, not a stock hljs theme. */
-:is(.md, .file-code) .hljs-comment,
-:is(.md, .file-code) .hljs-quote {
+/* Syntax tokens — follow journal theme tokens, not a stock hljs theme. The same palette serves the script
+   editor's CodeArea (an overlay picture behind a transparent textarea). */
+:is(.md, .file-code, .codearea) .hljs-comment,
+:is(.md, .file-code, .codearea) .hljs-quote {
   color: var(--color-fg-subtle, #6e6e6e);
   font-style: italic;
 }
 
-:is(.md, .file-code) .hljs-keyword,
-:is(.md, .file-code) .hljs-selector-tag,
-:is(.md, .file-code) .hljs-meta .hljs-keyword,
-:is(.md, .file-code) .hljs-doctag,
-:is(.md, .file-code) .hljs-section,
-:is(.md, .file-code) .hljs-name {
+:is(.md, .file-code, .codearea) .hljs-keyword,
+:is(.md, .file-code, .codearea) .hljs-selector-tag,
+:is(.md, .file-code, .codearea) .hljs-meta .hljs-keyword,
+:is(.md, .file-code, .codearea) .hljs-doctag,
+:is(.md, .file-code, .codearea) .hljs-section,
+:is(.md, .file-code, .codearea) .hljs-name {
   color: var(--color-sig-epic, #d3869b);
 }
 
-:is(.md, .file-code) .hljs-string,
-:is(.md, .file-code) .hljs-regexp,
-:is(.md, .file-code) .hljs-addition,
-:is(.md, .file-code) .hljs-attribute,
-:is(.md, .file-code) .hljs-meta .hljs-string {
+:is(.md, .file-code, .codearea) .hljs-string,
+:is(.md, .file-code, .codearea) .hljs-regexp,
+:is(.md, .file-code, .codearea) .hljs-addition,
+:is(.md, .file-code, .codearea) .hljs-attribute,
+:is(.md, .file-code, .codearea) .hljs-meta .hljs-string {
   color: var(--color-sig-uncommon, #8ec07c);
 }
 
-:is(.md, .file-code) .hljs-number,
-:is(.md, .file-code) .hljs-literal,
-:is(.md, .file-code) .hljs-bullet,
-:is(.md, .file-code) .hljs-link {
+:is(.md, .file-code, .codearea) .hljs-number,
+:is(.md, .file-code, .codearea) .hljs-literal,
+:is(.md, .file-code, .codearea) .hljs-bullet,
+:is(.md, .file-code, .codearea) .hljs-link {
   color: var(--color-sig-legendary, #fe8019);
 }
 
-:is(.md, .file-code) .hljs-title,
-:is(.md, .file-code) .hljs-title.function_,
-:is(.md, .file-code) .hljs-title.class_,
-:is(.md, .file-code) .hljs-type,
-:is(.md, .file-code) .hljs-built_in,
-:is(.md, .file-code) .hljs-selector-id,
-:is(.md, .file-code) .hljs-selector-class {
+:is(.md, .file-code, .codearea) .hljs-title,
+:is(.md, .file-code, .codearea) .hljs-title.function_,
+:is(.md, .file-code, .codearea) .hljs-title.class_,
+:is(.md, .file-code, .codearea) .hljs-type,
+:is(.md, .file-code, .codearea) .hljs-built_in,
+:is(.md, .file-code, .codearea) .hljs-selector-id,
+:is(.md, .file-code, .codearea) .hljs-selector-class {
   color: var(--color-accent, #c9a227);
 }
 
-:is(.md, .file-code) .hljs-variable,
-:is(.md, .file-code) .hljs-template-variable,
-:is(.md, .file-code) .hljs-params,
-:is(.md, .file-code) .hljs-attr,
-:is(.md, .file-code) .hljs-property {
+:is(.md, .file-code, .codearea) .hljs-variable,
+:is(.md, .file-code, .codearea) .hljs-template-variable,
+:is(.md, .file-code, .codearea) .hljs-params,
+:is(.md, .file-code, .codearea) .hljs-attr,
+:is(.md, .file-code, .codearea) .hljs-property {
   color: var(--color-info, #5a8a7a);
 }
 
-:is(.md, .file-code) .hljs-deletion,
-:is(.md, .file-code) .hljs-tag {
+:is(.md, .file-code, .codearea) .hljs-deletion,
+:is(.md, .file-code, .codearea) .hljs-tag {
   color: var(--color-danger, #b54a3a);
 }
 
-:is(.md, .file-code) .hljs-meta,
-:is(.md, .file-code) .hljs-punctuation,
-:is(.md, .file-code) .hljs-operator {
+:is(.md, .file-code, .codearea) .hljs-meta,
+:is(.md, .file-code, .codearea) .hljs-punctuation,
+:is(.md, .file-code, .codearea) .hljs-operator {
   color: var(--color-fg-muted, #9a9a9a);
 }
 
-:is(.md, .file-code) .hljs-emphasis {
+:is(.md, .file-code, .codearea) .hljs-emphasis {
   font-style: italic;
 }
 
-:is(.md, .file-code) .hljs-strong {
+:is(.md, .file-code, .codearea) .hljs-strong {
   font-weight: 600;
 }
 

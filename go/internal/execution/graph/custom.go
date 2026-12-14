@@ -38,7 +38,8 @@ type CustomPort struct {
 }
 
 // CustomField is a parameter of an inner node the user edits on the custom node itself. Param is a top-level key of the
-// inner node's parameters, or `vars.NAME` for a fixed variable of a Code node. Default is the baked value.
+// inner node's parameters, or `vars.NAME` for a fixed variable of a Code node. Default is the baked value. Card: the
+// definition asks the editor to show this field on the node's card (ADR-0005).
 type CustomField struct {
 	Name    string `json:"name"`
 	Label   string `json:"label,omitempty"`
@@ -46,6 +47,7 @@ type CustomField struct {
 	Default any    `json:"default,omitempty"`
 	Node    int    `json:"node"`
 	Param   string `json:"param"`
+	Card    bool   `json:"card,omitempty"`
 }
 
 // Custom is the stored definition of a custom node.
@@ -285,6 +287,24 @@ func customType(c Custom, res *inner) NodeType {
 		Contains:    res.contains,
 		Description: c.Description,
 		Fields:      c.Fields,
+		Card: func(raw json.RawMessage) []CardRow {
+			vals, err := customValues(c, res, raw)
+			if err != nil {
+				return nil
+			}
+			var rows []CardRow
+			for _, f := range c.Fields {
+				if !f.Card {
+					continue
+				}
+				label := f.Label
+				if label == "" {
+					label = f.Name
+				}
+				rows = append(rows, CardRow{Label: label, Value: cardCut(fieldCardText(f, vals[f.Name]))})
+			}
+			return rows
+		},
 		Ports: func(raw json.RawMessage) ([]Port, []Port, error) {
 			if _, err := customValues(c, res, raw); err != nil {
 				return nil, nil, err

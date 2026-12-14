@@ -40,7 +40,7 @@ export function slug(text: string, taken: Set<string> = new Set()): string {
 
 // ---- a node written as code -------------------------------------------------------------------------------------------
 
-export type CodeField = { name: string; label: string; type: 'str' | 'int' | 'bool'; value: string }
+export type CodeField = { name: string; label: string; type: 'str' | 'int' | 'bool'; value: string; card?: boolean }
 export type CodeSpec = {
   title: string
   description: string
@@ -79,6 +79,7 @@ export function codeNodeDef(spec: CodeSpec): CustomDef {
       default: fieldDefault(f),
       node: 1,
       param: `vars.${upper(name)}`,
+      ...(f.card ? { card: true } : {}),
     })
   }
   const params: Record<string, unknown> = { language: spec.language, text: spec.text }
@@ -106,6 +107,7 @@ export function codeSpecOf(def: CustomDef): CodeSpec | null {
     label: f.label ?? f.name,
     type: f.type as CodeField['type'],
     value: String(f.default ?? ''),
+    card: f.card || undefined,
   }))
   return {
     title: def.title,
@@ -151,7 +153,7 @@ export function candidates(g: Graph, ids: number[]): Candidate[] {
   return out
 }
 
-export type ChosenField = { candidate: Candidate; name: string; label: string }
+export type ChosenField = { candidate: Candidate; name: string; label: string; card?: boolean }
 
 /** How the baked node's ports map to the ports of the nodes it replaces; used to rewire the outer graph. */
 export type BakeMap = {
@@ -216,6 +218,7 @@ export function bakeSelection(g: Graph, ids: number[], portsOf: PortsOf, title: 
       type: c.candidate.type,
       node: c.candidate.node,
       param: c.candidate.param,
+      ...(c.card ? { card: true } : {}),
     }
     if (c.candidate.value !== '') f.default = fieldDefault(c.candidate)
     return f

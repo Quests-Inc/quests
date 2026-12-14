@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { type CodeField, type CodeSpec, codeNodeDef, codeSpecOf } from '@/entities/script'
+  import { codeLanguage, type CodeField, type CodeSpec, codeNodeDef, codeSpecOf } from '@/entities/script'
   import { toast } from '@/shared/lib/toasts.svelte.ts'
   import { createCustomNode, deleteCustomNode, updateCustomNode } from '@/shared/api/client.ts'
   import type { CustomNode } from '@/shared/api/execution.gen.ts'
+  import CodeArea from '@/shared/ui/CodeArea.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import ModalFoot from '@/shared/ui/ModalFoot.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
@@ -122,6 +123,10 @@
             <option value="bool">флаг</option>
           </select>
           <input type="text" bind:value={f.value} placeholder="по умолчанию" aria-label="Значение по умолчанию" />
+          <label class="card" title="Показывать значение поля на карточке ноды в редакторе">
+            <input type="checkbox" bind:checked={f.card} />
+            на карточке
+          </label>
           <button type="button" class="btn btn--icon btn--ghost" onclick={() => dropField(i)} title="Убрать" aria-label="Убрать поле">
             <Icon name="close" />
           </button>
@@ -135,10 +140,10 @@
         {#each LANGS as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
       </select>
     </label>
-    <label class="field">
+    <div class="field">
       <span class="label">Код</span>
-      <textarea class="mono" rows="10" spellcheck="false" bind:value={spec.text} required></textarea>
-    </label>
+      <CodeArea bind:value={spec.text} language={codeLanguage(spec.language)} rows={10} ariaLabel="Код" />
+    </div>
     <p class="explain">Выходы: <code>stdout</code> (вывод при коде 0) и <code>failed</code> (любой другой исход документом). Исполняется на раннере.</p>
     {#if error}<p class="modal__error">{error}</p>{/if}
     <ModalFoot onCancel={onClose} submitLabel={editing ? 'Сохранить' : 'Создать'} {busy} disabled={!spec.title.trim()}>
@@ -162,9 +167,14 @@
     flex: 1 1 0;
     min-width: 0;
   }
-  textarea {
-    width: 100%;
+  .row .card {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    white-space: nowrap;
     font-size: var(--text-xs, 0.75rem);
-    line-height: 1.4;
+    color: var(--color-fg-muted, #9a9a9a);
+    cursor: pointer;
   }
 </style>

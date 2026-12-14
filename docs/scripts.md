@@ -16,12 +16,14 @@ are in `internal/execution/graph`; the store is `internal/execution/scripts.go`;
 | `GET /api/scripts`, `GET /api/scripts/{id}`, `GET /api/scripts/{id}/versions/{n}` | read (any member) |
 | `POST /api/scripts`, `PUT /api/scripts/{id}` (`version` = the one the editor read, else 409), `DELETE /api/scripts/{id}` | write (owners only) |
 | `POST /api/scripts/validate` | check a graph without saving it |
-| `GET /api/script-nodes`, `POST /api/script-nodes/ports` | the node catalog and the ports a node gets from its parameters (for the editor) |
+| `GET /api/script-nodes`, `POST /api/script-nodes/ports` | the node catalog, and the ports a node gets from its parameters plus the card rows its definition asks to show (ADR-0005, for the editor) |
 
 **In the UI** the scripts live in the «Скрипты» tab: a list, samples to start from (`GET /api/script-samples`) and an editor
 on the map's own field (its gestures and minimap; `frontend/src/pages/scripts`). Nodes are dragged, linked from an output to an
 input, their parameters are edited on the right, the validator answers while you draw, and a save that only moves nodes
-rewrites the current version instead of adding one. A step or a note picks a script in its auto-check form
+rewrites the current version instead of adding one. The parameters a node shows on its card — between its head and its ports —
+are the ones its definition marks (`card` rows of the ports answer: the server formats label and value; a custom node's author
+marks its fields with «на карточке», ADR-0005). A step or a note picks a script in its auto-check form
 (`PUT|DELETE /api/steps|notes|templates/{id}/script`; a template step carries `script_id` in its own column and the quest made from it is bound to the same script, and a step created with a quest or on its own may name one in `script_id`); the script then takes the place of the command, and the device, mode and interval
 stay the step's own.
 
@@ -115,5 +117,10 @@ hooks, and the texts that embed it), each a link. «Запустить на…»
 
 - Right click on the field: «Добавить ноду» (group → node), «Добавить граф» (samples, scripts), «Новая нода из кода…», and with two or more picked, «Запечь выделенное…».
 - Right click on a card: delete; for a custom node also edit and unfold; «Запечь в ноду…». On one of several picked cards: only delete (all picked).
+- Right click on a wire: delete the link. A wire is also unlinked by pulling the input it enters — drop it on the field to delete, on another input to move it, press Esc (or drop it back) to keep it.
 - Right click on a script in the list: rename, purpose (second menu), «Запечь в кастомную ноду…» (a copy of the whole script), delete.
 - Ctrl / Cmd picks without the selection mode, in the script editor and on the map: ctrl+click a card, ctrl+drag a frame.
+
+The editor's port dots and wires are coloured by the type they carry (a legend sits under the palette); the code of a Code
+node and of a custom node's form is written with syntax highlighting (`shared/ui/CodeArea`, the same palette as markdown
+code blocks).

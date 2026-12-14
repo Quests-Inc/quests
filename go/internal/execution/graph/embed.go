@@ -26,12 +26,12 @@ const (
 var embedName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}$`)
 
 func registerEmbed(add func(NodeType)) {
-	add(NodeType{Name: "args", Title: "Аргументы", Kind: KindSource, Trusted: true, Ports: argsPorts})
+	add(NodeType{Name: "args", Title: "Аргументы", Kind: KindSource, Trusted: true, Card: argsCard, Ports: argsPorts})
 	add(NodeType{Name: "sink.result", Title: "Результат", Kind: KindSink, Trusted: true,
 		Ports: func(json.RawMessage) ([]Port, []Port, error) { return []Port{req("value", TValue)}, nil, nil }})
-	add(NodeType{Name: "expr", Title: "Выражение", Kind: KindLogic, Trusted: true, Ports: exprPorts})
-	add(NodeType{Name: "random", Title: "Случайное", Kind: KindLogic, Trusted: true, Ports: randomPorts})
-	add(NodeType{Name: "regex", Title: "Регулярка", Kind: KindLogic, Trusted: true, Ports: regexPorts})
+	add(NodeType{Name: "expr", Title: "Выражение", Kind: KindLogic, Trusted: true, Card: exprCard, Ports: exprPorts})
+	add(NodeType{Name: "random", Title: "Случайное", Kind: KindLogic, Trusted: true, Card: randomCard, Ports: randomPorts})
+	add(NodeType{Name: "regex", Title: "Регулярка", Kind: KindLogic, Trusted: true, Card: regexCard, Ports: regexPorts})
 }
 
 // ArgParam is one named argument of an Args node.

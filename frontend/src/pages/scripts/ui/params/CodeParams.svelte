@@ -1,5 +1,7 @@
 <script lang="ts">
   /** The code of a Code node: where it runs is the runner; the language only picks an interpreter line when the text has none. */
+  import { codeLanguage } from '@/entities/script'
+  import CodeArea from '@/shared/ui/CodeArea.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
 
   let {
@@ -37,10 +39,10 @@
     {#each LANGS as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
   </select>
 </label>
-<label class="field">
+<div class="field">
   <span class="label">Текст</span>
-  <textarea class="mono code" rows="12" spellcheck="false" bind:value={text} onchange={commit} aria-label="Текст кода"></textarea>
-</label>
+  <CodeArea bind:value={text} language={codeLanguage(language)} onchange={commit} rows={12} ariaLabel="Текст кода" />
+</div>
 <div class="field">
   <span class="label">Переменные</span>
   {#each vars as v, i (i)}
@@ -75,11 +77,5 @@
   .var .var__name {
     flex: 0 0 8rem;
     text-transform: uppercase;
-  }
-  .code {
-    width: 100%;
-    font-size: var(--text-xs, 0.75rem);
-    line-height: 1.4;
-    resize: vertical;
   }
 </style>
