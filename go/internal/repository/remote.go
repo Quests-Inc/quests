@@ -59,10 +59,24 @@ func (h *Handler) remoteJSON(r *http.Request, repo Record, endpoint string, out 
 		}
 	}
 	if sealed != "" {
-		if h.Box == nil {
-			return fmt.Errorf("секрет недоступен")
+		wsID := wsctx.From(r.Context())
+		var token string
+		var err error
+		if strings.HasPrefix(sealed, "v2:") && h.Keyring != nil && h.Keyring.Master() != nil {
+			box, berr := h.Keyring.BoxFor(r.Context(), wsID)
+			if berr != nil {
+				return berr
+			}
+			if box == nil {
+				return fmt.Errorf("секрет недоступен")
+			}
+			token, err = box.OpenAAD(sealed, repoTokenAAD(wsID, repo.ID))
+		} else {
+			if h.Box == nil {
+				return fmt.Errorf("секрет недоступен")
+			}
+			token, err = h.Box.OpenAAD(sealed, repoTokenAAD(wsID, repo.ID))
 		}
-		token, err := h.Box.Open(sealed)
 		if err != nil {
 			return err
 		}

@@ -69,7 +69,7 @@ func runAdmin(args []string) bool {
 	case "schema":
 		runSchema()
 		return true
-	case "useradd", "passwd", "users", "2fa-reset", "secrets-check", "token", "runner", "egress", "backup-now", "backups", "workspace", "limits":
+	case "useradd", "passwd", "users", "2fa-reset", "secrets-check", "secrets-rotate", "token", "runner", "egress", "backup-now", "backups", "workspace", "limits":
 	case "help", "-h", "--help":
 		fmt.Print(adminUsage)
 		return true
@@ -188,6 +188,8 @@ func runAdmin(args []string) bool {
 			os.Exit(1)
 		}
 		fmt.Println("\nthe current key opens everything it should")
+	case "secrets-rotate":
+		runSecretsRotate(context.Background(), wst, cfg.DataDir, box)
 	case "2fa-reset":
 		if len(args) < 2 {
 			fatal("usage: quests-server 2fa-reset <username>")

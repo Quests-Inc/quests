@@ -10,11 +10,13 @@ import (
 	"github.com/quests-inc/quests/go/internal/kernel"
 	"github.com/quests-inc/quests/go/internal/platform/apperr"
 	"github.com/quests-inc/quests/go/internal/platform/dbx"
+	"github.com/quests-inc/quests/go/internal/platform/secretbox"
 )
 
 // Store is the context's data access: the PostgreSQL database behind the row-level-security driver.
 type Store struct {
-	DB *sql.DB
+	DB      *sql.DB
+	Keyring *secretbox.WorkspaceKeyring
 }
 
 // Errors and helpers shared with the other contexts (platform/apperr, platform/dbx, kernel).

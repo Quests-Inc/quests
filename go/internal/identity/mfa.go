@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/quests-inc/quests/go/internal/platform/secretbox"
@@ -81,7 +82,7 @@ func (s *Store) BeginMFA(userID int64) (secret string, err error) {
 	if err != nil {
 		return "", err
 	}
-	sealed, err := s.Box.Seal(secret)
+	sealed, err := s.Box.SealAAD(secret, totpAAD(userID))
 	if err != nil {
 		return "", err
 	}
@@ -103,8 +104,12 @@ func (s *Store) loadSecret(userID int64) (secret string, enabled bool, lastStep 
 	if err != nil {
 		return "", false, 0, err
 	}
-	secret, err = s.Box.Open(sealed)
+	secret, err = s.Box.OpenAAD(sealed, totpAAD(userID))
 	return secret, en != 0, lastStep, err
+}
+
+func totpAAD(userID int64) []byte {
+	return []byte(fmt.Sprintf("user_totp:%d", userID))
 }
 
 // acceptStep records step as used; false means the same or a newer step was already accepted (replay).

@@ -29,6 +29,7 @@ type Handler struct {
 	DB            *sql.DB
 	DataDir       string
 	Box           *secretbox.Box
+	Keyring       *secretbox.WorkspaceKeyring
 	Egress        HTTPClient
 	RemoteEnabled func(context.Context) bool
 	RequireOwner  func(http.ResponseWriter, *http.Request, string) bool
@@ -213,10 +214,15 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sealed, err := h.seal(in.Token)
-	if err != nil {
-		fail(w, 400, err)
-		return
+	if in.Token != "" {
+		if len(in.Token) > 4096 {
+			fail(w, 400, fmt.Errorf("секрет слишком длинный"))
+			return
+		}
+		if h.Box == nil && (h.Keyring == nil || h.Keyring.Master() == nil) {
+			fail(w, 400, fmt.Errorf("хранилище секретов недоступно"))
+			return
+		}
 	}
 	lock := WorkspaceLock(h.DataDir, wsctx.From(r.Context()))
 	lock.Lock()
@@ -265,7 +271,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if sealed != "" {
+	if in.Token != "" {
+		sealed, serr := h.seal(r.Context(), id, in.Token)
+		if serr != nil {
+			fail(w, 500, serr)
+			return
+		}
 		_, err = tx.ExecContext(r.Context(), `INSERT INTO repository_token(repository_id,value) VALUES(?,?)`, id, sealed)
 	}
 	if err == nil && in.Owner != nil {
@@ -281,17 +292,31 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	committed = true
 	httpx.WriteJSON(w, 201, map[string]any{"id": id})
 }
-func (h *Handler) seal(token string) (string, error) {
+func (h *Handler) seal(ctx context.Context, repoID int64, token string) (string, error) {
 	if token == "" {
 		return "", nil
 	}
 	if len(token) > 4096 {
 		return "", fmt.Errorf("секрет слишком длинный")
 	}
+	wsID := wsctx.From(ctx)
+	if h.Keyring != nil {
+		box, err := h.Keyring.BoxFor(ctx, wsID)
+		if err != nil {
+			return "", err
+		}
+		if box != nil {
+			return box.SealAAD(token, repoTokenAAD(wsID, repoID))
+		}
+	}
 	if h.Box == nil {
 		return "", fmt.Errorf("хранилище секретов недоступно")
 	}
-	return h.Box.Seal(token)
+	return h.Box.SealAAD(token, repoTokenAAD(wsID, repoID))
+}
+
+func repoTokenAAD(wsID, repoID int64) []byte {
+	return []byte(fmt.Sprintf("repository_token:%d:%d", wsID, repoID))
 }
 func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	if !h.RequireOwner(w, r, "change repositories") {
@@ -352,7 +377,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var value string
-		value, err = h.seal(*in.Token)
+		value, err = h.seal(r.Context(), repo.ID, *in.Token)
 		if err != nil {
 			fail(w, 400, err)
 			return

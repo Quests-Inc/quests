@@ -111,83 +111,9 @@ func (s *Store) SecretOwnerExists(ctx context.Context, o SecretOwner) (bool, err
 	return err == nil, err
 }
 
-// sealedPrefix marks a value sealed by secretbox. Rows from before sealing hold the bare value.
-const sealedPrefix = "v1:"
-
-func (s *Store) SealSecret(v string) (string, error) {
-	if s.Box == nil {
-		return v, nil
-	}
-	return s.Box.Seal(v)
-}
-
-// openSecret returns the plain value of a stored one; ok=false means it cannot be opened
-// (sealed under another key), and the secret is left out rather than handed over as ciphertext.
-func (s *Store) OpenSecret(stored string) (string, bool) {
-	if s.Box == nil || !strings.HasPrefix(stored, sealedPrefix) {
-		return stored, true // not sealed: a legacy plain row (sealed at the next start)
-	}
-	plain, err := s.Box.Open(stored)
-	if err != nil {
-		return "", false
-	}
-	return plain, true
-}
-
-// SealLegacySecrets seals values stored in the clear, in every workspace. It runs at start;
-// a value that merely looks sealed but cannot be opened is a plain value that begins with "v1:".
-func (s *Store) SealLegacySecrets(ctx context.Context) (int, error) {
-	if s.Box == nil {
-		return 0, nil
-	}
-	total := 0
-	var failure error
-	err := s.Identity.ForEachWorkspace(ctx, func(wctx context.Context, _ int64) {
-		rows, err := s.DB.QueryContext(wctx, `SELECT id, value FROM secret`)
-		if err != nil {
-			failure = err
-			return
-		}
-		type row struct {
-			id int64
-			v  string
-		}
-		var todo []row
-		for rows.Next() {
-			var r row
-			if err := rows.Scan(&r.id, &r.v); err != nil {
-				failure = err
-				break
-			}
-			if strings.HasPrefix(r.v, sealedPrefix) {
-				if _, err := s.Box.Open(r.v); err == nil {
-					continue
-				}
-			}
-			todo = append(todo, r)
-		}
-		rows.Close()
-		for _, r := range todo {
-			sealed, err := s.Box.Seal(r.v)
-			if err == nil {
-				_, err = s.DB.ExecContext(wctx, `UPDATE secret SET value = ? WHERE id = ?`, sealed, r.id)
-			}
-			if err != nil {
-				failure = err
-				return
-			}
-			total++
-		}
-	})
-	if err != nil {
-		return total, err
-	}
-	return total, failure
-}
-
 // SetSecret upserts one secret value for an owner.
 func (s *Store) SetSecret(ctx context.Context, o SecretOwner, key, value string) error {
-	value, err := s.SealSecret(value)
+	value, err := s.SealSecretFor(ctx, o, key, value)
 	if err != nil {
 		return err
 	}
@@ -332,7 +258,7 @@ func (s *Store) secretValues(ctx context.Context, o SecretOwner) (map[string]str
 		if err := rows.Scan(&k, &v); err != nil {
 			return nil, err
 		}
-		if plain, ok := s.OpenSecret(v); ok {
+		if plain, ok := s.OpenSecretFor(ctx, o, k, v); ok {
 			out[k] = plain
 		}
 	}
@@ -467,81 +393,4 @@ func ReservedSecretName(key string) bool {
 		return true
 	}
 	return false
-}
-
-// SealedCounts says how many stored values of one table the current key opens.
-type SealedCounts struct {
-	Table      string `json:"table"`
-	Total      int    `json:"total"`
-	Readable   int    `json:"readable"`
-	Unreadable int    `json:"unreadable"`
-	Plain      int    `json:"plain"` // not sealed yet (secret values written before sealing existed)
-}
-
-func (c *SealedCounts) add(s *Store, v string) {
-	if v == "" {
-		return
-	}
-	c.Total++
-	switch {
-	case !strings.HasPrefix(v, sealedPrefix):
-		c.Plain++
-	default:
-		if _, err := s.Box.Open(v); err != nil {
-			c.Unreadable++
-		} else {
-			c.Readable++
-		}
-	}
-}
-
-// SealedHealth checks every sealed value in the database against the current key: secrets,
-// users' LLM keys (the current agents and the pre-migration user_llm row), second-factor secrets. Unreadable > 0 means the key is not the one that sealed them.
-func (s *Store) SealedHealth(ctx context.Context) ([]SealedCounts, error) {
-	if s.Box == nil {
-		return nil, nil
-	}
-	sec, llm, totp := SealedCounts{Table: "secret"}, SealedCounts{Table: "user_llm_agent"}, SealedCounts{Table: "user_totp"}
-	var failure error
-	err := s.Identity.ForEachWorkspace(ctx, func(wctx context.Context, _ int64) {
-		rows, err := s.DB.QueryContext(wctx, `SELECT value FROM secret`)
-		if err != nil {
-			failure = err
-			return
-		}
-		for rows.Next() {
-			var v string
-			if err := rows.Scan(&v); err == nil {
-				sec.add(s, v)
-			}
-		}
-		rows.Close()
-	})
-	if err != nil {
-		return nil, err
-	}
-	if failure != nil {
-		return nil, failure
-	}
-	out := []SealedCounts{sec}
-	for _, q := range []struct {
-		c   *SealedCounts
-		sql string
-	}{{&llm, `SELECT api_key_enc FROM user_llm_agent WHERE api_key_enc <> ''
-		UNION ALL SELECT api_key_enc FROM user_llm WHERE api_key_enc <> ''`}, {&totp, `SELECT secret_enc FROM user_totp`}} {
-		rows, err := s.valueRead().QueryContext(ctx, q.sql)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var v string
-			if err := rows.Scan(&v); err == nil {
-				q.c.add(s, v)
-			}
-		}
-		rows.Close()
-	}
-	out = append(out, llm, totp)
-
-	return out, nil
 }

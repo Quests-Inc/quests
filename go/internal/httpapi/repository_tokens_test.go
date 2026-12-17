@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/quests-inc/quests/go/internal/platform/secretbox"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 	"net/http/httptest"
@@ -37,7 +38,7 @@ func TestRepositorySecretIsEncryptedAndNotListed(t *testing.T) {
 	if sealed == "read-token-only" {
 		t.Fatal("plaintext stored")
 	}
-	plain, err := box.Open(sealed)
+	plain, err := box.OpenAAD(sealed, []byte(fmt.Sprintf("repository_token:1:%d", result.ID)))
 	if err != nil || plain != "read-token-only" {
 		t.Fatal("token not recoverable")
 	}

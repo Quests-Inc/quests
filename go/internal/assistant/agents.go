@@ -3,6 +3,7 @@ package assistant
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -72,15 +73,19 @@ func writeAgentErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusInternalServerError, err.Error())
 }
 
-func (h *Handler) sealKey(apiKey string) (sealed, hint string, err error) {
+func (h *Handler) sealKey(apiKey string, aad []byte) (sealed, hint string, err error) {
 	if apiKey == "" {
 		return "", "", nil
 	}
-	sealed, err = h.Secrets.Seal(apiKey)
+	sealed, err = h.Secrets.SealAAD(apiKey, aad)
 	if err != nil {
 		return "", "", err
 	}
 	return sealed, hintOf(apiKey), nil
+}
+
+func agentAAD(uid, agentID int64) []byte {
+	return []byte(fmt.Sprintf("user_llm_agent:%d:%d", uid, agentID))
 }
 
 func (h *Handler) createAgent(r *http.Request, uid int64, in llmInput) (int64, error) {
@@ -101,13 +106,26 @@ func (h *Handler) createAgent(r *http.Request, uid int64, in llmInput) (int64, e
 	if in.APIKey == "" && in.Provider != "local" {
 		return 0, &agentError{http.StatusUnprocessableEntity, "введите ключ"}
 	}
-	sealed, hint, err := h.sealKey(in.APIKey)
+	id, err := h.Store.InsertUserLLMAgent(r.Context(), uid, store.UserLLMAgent{
+		Name: in.Name, Provider: in.Provider, BaseURL: base, Model: in.Model,
+	})
 	if err != nil {
 		return 0, err
 	}
-	return h.Store.InsertUserLLMAgent(r.Context(), uid, store.UserLLMAgent{
-		Name: in.Name, Provider: in.Provider, BaseURL: base, Model: in.Model, KeySealed: sealed, KeyHint: hint,
-	})
+	if in.APIKey != "" {
+		sealed, hint, serr := h.sealKey(in.APIKey, agentAAD(uid, id))
+		if serr != nil {
+			_ = h.Store.DeleteUserLLMAgent(r.Context(), uid, id)
+			return 0, serr
+		}
+		if uerr := h.Store.UpdateUserLLMAgent(r.Context(), uid, store.UserLLMAgent{
+			ID: id, Name: in.Name, Provider: in.Provider, BaseURL: base, Model: in.Model, KeySealed: sealed, KeyHint: hint,
+		}); uerr != nil {
+			_ = h.Store.DeleteUserLLMAgent(r.Context(), uid, id)
+			return 0, uerr
+		}
+	}
+	return id, nil
 }
 
 func (h *Handler) updateAgent(r *http.Request, uid int64, cur store.UserLLMAgent, in llmInput) error {
@@ -121,7 +139,7 @@ func (h *Handler) updateAgent(r *http.Request, uid int64, cur store.UserLLMAgent
 	if in.APIKey == "" && in.Provider != "local" && cur.KeySealed == "" {
 		return &agentError{http.StatusUnprocessableEntity, "введите ключ"}
 	}
-	sealed, hint, err := h.sealKey(in.APIKey)
+	sealed, hint, err := h.sealKey(in.APIKey, agentAAD(uid, cur.ID))
 	if err != nil {
 		return err
 	}

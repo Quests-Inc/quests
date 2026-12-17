@@ -187,7 +187,7 @@ func TestSecretsAreSealedAtRest(t *testing.T) {
 	if err := st.DB.QueryRow(`SELECT value FROM secret WHERE key = 'TOKEN'`).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	if raw == "hunter2-plain" || !strings.HasPrefix(raw, "v1:") {
+	if raw == "hunter2-plain" || !strings.HasPrefix(raw, "v2:") {
 		t.Fatalf("stored in the clear: %q", raw)
 	}
 	got, err := st.ResolveSecrets(ctx, oStep)
@@ -386,5 +386,58 @@ func TestNoteSecretsFollowParentsAndMoves(t *testing.T) {
 	got, err = st.ResolveSecrets(ctx, child)
 	if err != nil || got["SHARED"] != "child-override" {
 		t.Fatalf("cycle: %v %v", got, err)
+	}
+}
+
+func TestRepoTokensAndAADIsolation(t *testing.T) {
+	t.Setenv("QUESTS_SECRET_KEY", "")
+	box, err := secretbox.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := openSecretsDB(t)
+	st.Box = box
+	ctx := wsctx.With(context.Background(), 1)
+
+	sealed, err := st.SealRepoToken(ctx, 42, "ghp_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := st.OpenRepoToken(ctx, 42, sealed); !ok || got != "ghp_secret" {
+		t.Fatalf("open repo token: %q %v", got, ok)
+	}
+	// Transplanting to a different repo ID must fail.
+	if _, ok := st.OpenRepoToken(ctx, 99, sealed); ok {
+		t.Fatal("expected repo token AAD mismatch to fail")
+	}
+
+	if len(NotePrivacyAAD(1, 7)) == 0 || len(UserTOTPAAD(3)) == 0 || len(UserLLMAgentAAD(3, 5)) == 0 {
+		t.Fatal("expected non-empty AADs")
+	}
+}
+
+func TestWorkspaceKeyRewrapAll(t *testing.T) {
+	t.Setenv("QUESTS_SECRET_KEY", "")
+	oldBox, err := secretbox.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	newBox, err := secretbox.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := openSecretsDB(t)
+	st.Box = oldBox
+	ctx := wsctx.With(context.Background(), 1)
+
+	mustSet(t, st, oLine, "ROTATE_ME", "val-123")
+	n, err := st.Keyring.RewrapAll(ctx, newBox)
+	if err != nil || n != 1 {
+		t.Fatalf("RewrapAll = %d, %v", n, err)
+	}
+	st.Box = newBox
+	got, err := st.ResolveSecrets(ctx, oLine)
+	if err != nil || got["ROTATE_ME"] != "val-123" {
+		t.Fatalf("after rewrap: %v %v", got, err)
 	}
 }

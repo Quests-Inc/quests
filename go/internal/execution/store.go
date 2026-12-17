@@ -19,14 +19,20 @@ type Store struct {
 	DB      *sql.DB
 	valueTx *sql.Tx
 	// Box seals secret values at rest (nil = stored as given, e.g. in tests).
-	Box *secretbox.Box
+	Box     *secretbox.Box
+	Keyring *secretbox.WorkspaceKeyring
 
 	Identity *identity.Store
 }
 
 // New builds the store over db.
 func New(db *sql.DB, box *secretbox.Box) *Store {
-	return &Store{DB: db, Box: box, Identity: &identity.Store{DB: db}}
+	return &Store{
+		DB:       db,
+		Box:      box,
+		Keyring:  secretbox.NewWorkspaceKeyring(db, box),
+		Identity: &identity.Store{DB: db},
+	}
 }
 
 // Errors and helpers shared with the other contexts (platform/apperr, platform/dbx, kernel).

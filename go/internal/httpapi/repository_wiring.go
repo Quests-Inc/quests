@@ -7,7 +7,7 @@ import (
 )
 
 func (s *Server) repositoryHTTP() *repository.Handler {
-	return &repository.Handler{DB: s.Store.DB, DataDir: s.DataDir, Box: s.Secrets, Egress: s.Egress, RemoteEnabled: s.Store.Execution.EgressEnabled, RequireOwner: func(w http.ResponseWriter, r *http.Request, action string) bool {
+	return &repository.Handler{DB: s.Store.DB, DataDir: s.DataDir, Box: s.Secrets, Keyring: s.Store.Keyring, Egress: s.Egress, RemoteEnabled: s.Store.Execution.EgressEnabled, RequireOwner: func(w http.ResponseWriter, r *http.Request, action string) bool {
 		if wsctx.UserFrom(r.Context()) == wsctx.ActorAutomation {
 			writeErr(w, 403, "only a workspace owner may "+action)
 			return false

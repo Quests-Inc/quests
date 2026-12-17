@@ -122,6 +122,18 @@ func main() {
 	} else if n > 0 {
 		log.Printf("secrets: sealed %d stored value(s)", n)
 	}
+	var privSealed int
+	if err := st.Identity.ForEachWorkspace(context.Background(), func(wctx context.Context, _ int64) {
+		n, perr := st.Knowledge.SealLegacyPrivateNotes(wctx)
+		if perr != nil {
+			log.Printf("secrets: sealing private notes: %v", perr)
+		}
+		privSealed += n
+	}); err != nil {
+		log.Printf("secrets: iterating workspaces for private notes: %v", err)
+	} else if privSealed > 0 {
+		log.Printf("secrets: sealed %d private note(s)", privSealed)
+	}
 	if counts, err := st.Execution.SealedHealth(context.Background()); err != nil {
 		log.Printf("secrets: checking sealed values: %v", err)
 	} else {

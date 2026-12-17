@@ -22,7 +22,8 @@ type Store struct {
 	// DatabaseURL is the connection URL of DB: backups hand it to pg_dump.
 	DatabaseURL string
 	// Box seals secret values at rest (nil = stored as given, e.g. in tests).
-	Box *secretbox.Box
+	Box     *secretbox.Box
+	Keyring *secretbox.WorkspaceKeyring
 
 	// The contexts, built once over DB by New (the composition root hands them out; nothing else constructs them).
 	Identity   *identity.Store
@@ -34,9 +35,15 @@ type Store struct {
 
 // New builds the store and the context stores over db.
 func New(db *sql.DB, databaseURL string, box *secretbox.Box) *Store {
+	kr := secretbox.NewWorkspaceKeyring(db, box)
+	exec := execution.New(db, box)
+	exec.Keyring = kr
 	return &Store{
-		DB: db, DatabaseURL: databaseURL, Box: box,
-		Identity: &identity.Store{DB: db}, Knowledge: &knowledge.Store{DB: db}, Journal: &journal.Store{DB: db},
-		Automation: automation.New(db, box), Execution: execution.New(db, box),
+		DB: db, DatabaseURL: databaseURL, Box: box, Keyring: kr,
+		Identity:   &identity.Store{DB: db, Box: box},
+		Knowledge:  &knowledge.Store{DB: db, Keyring: kr},
+		Journal:    &journal.Store{DB: db},
+		Automation: automation.New(db, box),
+		Execution:  exec,
 	}
 }

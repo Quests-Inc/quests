@@ -80,7 +80,7 @@ func TestSearchRanksTitleAboveBodyAndHidesPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hits) != 3 || hits[0].ID != 1 || hits[0].Where != "title" {
+	if len(hits) != 2 || hits[0].ID != 1 || hits[0].Where != "title" {
 		t.Fatalf("hits = %+v (the title match must come first)", hits)
 	}
 	if !strings.Contains(strings.ToLower(hits[1].Snippet), MarkOpen+"деплой"+MarkClose) {

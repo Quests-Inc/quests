@@ -60,22 +60,9 @@ func (s *Store) ReadTable(ctx context.Context, spec TableSpec, fn func(row map[s
 			return err
 		}
 		row := make(map[string]any, len(cols))
-		skip := false
 		for i, c := range cols {
-			if c == "workspace_id" || c == "search_tsv" { // search_tsv is generated: rebuilt on import
+			if c == "workspace_id" || c == "search_tsv" || c == "search_vec" { // generated: rebuilt on import
 				continue
-			}
-			if (spec.Name == "secret" || spec.Name == "repository_token") && c == "value" {
-				// Archives carry the value itself (sealed values would only open on this server).
-				if str, ok := vals[i].(string); ok {
-					plain, okOpen := s.Execution.OpenSecret(str)
-					if !okOpen {
-						skip = true // not readable under this key: leave the row out
-						break
-					}
-					row[c] = plain
-					continue
-				}
 			}
 			switch v := vals[i].(type) {
 			case []byte:
@@ -86,8 +73,28 @@ func (s *Store) ReadTable(ctx context.Context, spec TableSpec, fn func(row map[s
 				row[c] = v
 			}
 		}
-		if skip {
-			continue
+		if spec.Name == "note" && asInt64(row["is_private"]) != 0 {
+			// Private note bodies are never exported into workspace archives.
+			row["description"] = ""
+		}
+		if spec.Name == "secret" {
+			if str, ok := row["value"].(string); ok {
+				key, _ := row["key"].(string)
+				plain, okOpen := s.Execution.OpenSecretFor(ctx, secretOwnerFromMap(row), key, str)
+				if !okOpen {
+					continue // not readable under this key: leave the row out
+				}
+				row["value"] = plain
+			}
+		}
+		if spec.Name == "repository_token" {
+			if str, ok := row["value"].(string); ok {
+				plain, okOpen := s.Execution.OpenRepoToken(ctx, asInt64(row["repository_id"]), str)
+				if !okOpen {
+					continue
+				}
+				row["value"] = plain
+			}
 		}
 		if err := fn(row); err != nil {
 			return err
@@ -337,9 +344,19 @@ func (s *Store) ImportWorkspace(ctx context.Context, tables TableRows, opt Impor
 				vals["custom_icon"] = nil // icon files are re-attached by the caller
 			}
 
-			if spec.Name == "secret" || spec.Name == "repository_token" {
+			if spec.Name == "secret" {
 				if str, ok := vals["value"].(string); ok {
-					sealed, err := s.Execution.SealSecret(str)
+					key, _ := vals["key"].(string)
+					sealed, err := s.Execution.SealSecretFor(ctx, secretOwnerFromMap(vals), key, str)
+					if err != nil {
+						return err
+					}
+					vals["value"] = sealed
+				}
+			}
+			if spec.Name == "repository_token" {
+				if str, ok := vals["value"].(string); ok {
+					sealed, err := s.Execution.SealRepoToken(ctx, asInt64(vals["repository_id"]), str)
 					if err != nil {
 						return err
 					}

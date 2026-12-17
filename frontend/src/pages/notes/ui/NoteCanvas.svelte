@@ -180,7 +180,7 @@
 
   const rec = createVoiceRecorder({
     selectedId: () => selectedId,
-    blocked: sampleBlocked,
+    blocked: () => sampleBlocked() || ed.isPrivate,
     insert: insertAtCaret,
     onChanged,
   })
@@ -188,7 +188,7 @@
     getText: () => ed.description || '',
     setText: (value) => (ed.description = value),
     getEl: () => editEl,
-    blocked: sampleBlocked,
+    blocked: () => sampleBlocked() || ed.isPrivate,
     noteId: () => selectedId,
   })
   let fileEl = $state<HTMLInputElement | null>(null)

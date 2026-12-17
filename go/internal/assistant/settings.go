@@ -86,7 +86,7 @@ func (h *Handler) llmSettingsForRole(ctx context.Context, r *http.Request, role 
 		case err == nil && (row.KeySealed != "" || row.Provider == "local"):
 			key := ""
 			if row.KeySealed != "" {
-				opened, oerr := h.Secrets.Open(row.KeySealed)
+				opened, oerr := h.Secrets.OpenAAD(row.KeySealed, agentAAD(uid, row.ID))
 				if oerr != nil {
 					return base, "", oerr
 				}
@@ -326,7 +326,7 @@ func (h *Handler) TestMy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if cur.KeySealed != "" {
-			if key, err = h.Secrets.Open(cur.KeySealed); err != nil {
+			if key, err = h.Secrets.OpenAAD(cur.KeySealed, agentAAD(uid, cur.ID)); err != nil {
 				writeErr(w, http.StatusInternalServerError, err.Error())
 				return
 			}

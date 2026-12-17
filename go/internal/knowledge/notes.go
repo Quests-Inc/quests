@@ -116,6 +116,7 @@ func (s *Store) ListNotes(ctx context.Context, f NoteFilter) ([]Note, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.openPrivateNote(ctx, &n)
 		out = append(out, n)
 	}
 	return out, rows.Err()
@@ -126,6 +127,9 @@ func (s *Store) GetNote(ctx context.Context, id int64) (Note, error) {
 	n, err := scanNote(row)
 	if err == sql.ErrNoRows {
 		return Note{}, ErrNotFound
+	}
+	if err == nil {
+		s.openPrivateNote(ctx, &n)
 	}
 	return n, err
 }
@@ -177,10 +181,15 @@ func (s *Store) CreateNote(ctx context.Context, n Note) (Note, error) {
 	if n.Icon == "" {
 		n.Icon = "document"
 	}
+	storedDesc := n.Description
+	deferSeal := n.IsPrivate && storedDesc != "" && s.Keyring != nil && s.Keyring.Master() != nil
+	if deferSeal {
+		storedDesc = ""
+	}
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO note (title, description, pinned, is_readme, is_private, is_category, is_sample, sort_order, parent_id, color, icon, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.Title, n.Description, pin, readme, private, category, boolInt(n.IsSample), n.SortOrder, n.ParentID, n.Color, n.Icon,
+		n.Title, storedDesc, pin, readme, private, category, boolInt(n.IsSample), n.SortOrder, n.ParentID, n.Color, n.Icon,
 		timeutil.ToDBUTC(n.CreatedAt), timeutil.ToDBUTC(n.UpdatedAt))
 	if err != nil {
 		return Note{}, err
@@ -188,6 +197,11 @@ func (s *Store) CreateNote(ctx context.Context, n Note) (Note, error) {
 	id, err := res.LastInsertId()
 	if err != nil {
 		return Note{}, err
+	}
+	if deferSeal {
+		if err := s.sealNewPrivateNote(ctx, id, n.Description); err != nil {
+			return Note{}, err
+		}
 	}
 	return s.GetNote(ctx, id)
 }
@@ -267,11 +281,19 @@ func (s *Store) UpdateNote(ctx context.Context, id int64, patch map[string]any) 
 	if cur.Icon == "" {
 		cur.Icon = "document"
 	}
+	storedDesc := cur.Description
+	if cur.IsPrivate && storedDesc != "" {
+		var serr error
+		storedDesc, serr = s.sealPrivateDescription(ctx, id, cur.Description)
+		if serr != nil {
+			return Note{}, serr
+		}
+	}
 	now := timeutil.NowUTC()
 	_, err = s.DB.ExecContext(ctx, `
 		UPDATE note SET title=?, description=?, pinned=?, is_readme=?, is_private=?, is_category=?, is_sample=?, sort_order=?, parent_id=?, color=?, icon=?, updated_at=?
 		WHERE id=?`,
-		cur.Title, cur.Description, pin, readme, private, category, boolInt(cur.IsSample), cur.SortOrder, cur.ParentID, cur.Color, cur.Icon,
+		cur.Title, storedDesc, pin, readme, private, category, boolInt(cur.IsSample), cur.SortOrder, cur.ParentID, cur.Color, cur.Icon,
 		timeutil.ToDBUTC(now), id)
 	if err != nil {
 		return Note{}, err
@@ -414,37 +436,6 @@ func scanNote(row rowScanner) (Note, error) {
 		n.UpdatedAt = t
 	}
 	return n, nil
-}
-
-func NoteToRead(n Note) NoteRead {
-	out := NoteRead{
-		ID: n.ID, Title: n.Title, Description: n.Description, Pinned: n.Pinned,
-		IsReadme: n.IsReadme, IsPrivate: n.IsPrivate, IsCategory: n.IsCategory, IsSample: n.IsSample,
-		SortOrder: n.SortOrder, ParentID: n.ParentID, Color: n.Color, Icon: n.Icon,
-		CreatedAt: timeutil.ToUTCISO(&n.CreatedAt), UpdatedAt: timeutil.ToUTCISO(&n.UpdatedAt),
-	}
-	if n.CustomIcon != nil && *n.CustomIcon != "" {
-		icon := *n.CustomIcon
-		out.CustomIcon = &icon
-		u := fmt.Sprintf("/api/notes/%d/icon", n.ID)
-		if iso := timeutil.ToUTCISO(&n.UpdatedAt); iso != nil {
-			u += "?v=" + *iso
-		}
-		out.IconURL = &u
-	}
-	return out
-}
-
-func NoteBrief(n Note) NoteBriefRead {
-	out := NoteBriefRead{
-		ID: n.ID, Title: n.Title, ParentID: n.ParentID, Pinned: n.Pinned, IsReadme: n.IsReadme,
-		IsPrivate: n.IsPrivate, IsCategory: n.IsCategory, IsSample: n.IsSample, Color: n.Color, Icon: n.Icon,
-	}
-	if n.CustomIcon != nil && *n.CustomIcon != "" {
-		u := fmt.Sprintf("/api/notes/%d/icon", n.ID)
-		out.IconURL = &u
-	}
-	return out
 }
 
 func noteAsInt(v any) (int, bool) {

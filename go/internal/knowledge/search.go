@@ -148,6 +148,7 @@ func (s *Store) GetNotesByIDs(ctx context.Context, ids []int64) (map[int64]Note,
 		if err != nil {
 			return nil, err
 		}
+		s.openPrivateNote(ctx, &n)
 		out[n.ID] = n
 	}
 	return out, rows.Err()
