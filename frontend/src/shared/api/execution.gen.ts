@@ -676,6 +676,10 @@ export interface SecretRef {
   Key: string;
   Owner: SecretOwner;
 }
+
+//////////
+// source: secrets_seal.go
+
 /**
  * SealedCounts says how many stored values of one table the current key opens.
  */
@@ -684,7 +688,7 @@ export interface SealedCounts {
   total: number /* int */;
   readable: number /* int */;
   unreadable: number /* int */;
-  plain: number /* int */; // not sealed yet (secret values written before sealing existed)
+  plain: number /* int */; // not sealed yet
 }
 
 //////////

@@ -108,6 +108,10 @@ export interface NoteIconBatch {
 }
 
 //////////
+// source: note_privacy.go
+
+
+//////////
 // source: note_search_vars.go
 
 
