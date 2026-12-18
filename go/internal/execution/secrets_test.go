@@ -441,3 +441,47 @@ func TestWorkspaceKeyRewrapAll(t *testing.T) {
 		t.Fatalf("after rewrap: %v %v", got, err)
 	}
 }
+
+func TestSealLegacyTemplateSecretsAndRecoverWorkspaceAAD(t *testing.T) {
+	box, err := secretbox.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := openSecretsDB(t)
+	st.Box = box
+	ctx := wsctx.With(context.Background(), 1)
+
+	if _, err := st.DB.Exec(`INSERT INTO questtemplate (id, title, freq, timezone, emit_mode, created_at, updated_at) VALUES (5, 'Почта', 'weekly', 'Europe/Moscow', 'fixed', now(), now())`); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a template secret sealed with v1 and one mistakenly sealed with workspace AAD.
+	v1, err := box.Seal("mail.refcool.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsSealed, err := st.SealSecretFor(ctx, SecretOwner{Kind: SecretOwnerWorkspace}, "MAIL_USER", "vporyvaev@refcool.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`INSERT INTO secret (template_id, key, value, created_at, updated_at) VALUES (5, 'MAIL_HOST', ?, now(), now()), (5, 'MAIL_USER', ?, now(), now())`, v1, wsSealed); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := st.SealLegacySecrets(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("SealLegacySecrets = %d, %v (want 2)", n, err)
+	}
+	got, err := st.ResolveSecrets(ctx, SecretOwner{Kind: SecretOwnerTemplate, ID: 5})
+	if err != nil || got["MAIL_HOST"] != "mail.refcool.net" || got["MAIL_USER"] != "vporyvaev@refcool.net" {
+		t.Fatalf("ResolveSecrets = %v, %v", got, err)
+	}
+	health, err := st.SealedHealth(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range health {
+		if c.Table == "secret" && (c.Readable != 2 || c.Unreadable != 0) {
+			t.Fatalf("SealedHealth secret = %+v", c)
+		}
+	}
+}

@@ -199,7 +199,7 @@ func (s *Store) upgradeWorkspaceSecrets(wctx context.Context, wsID int64) (int, 
 		return 0, err
 	}
 	rows, err := s.DB.QueryContext(wctx,
-		`SELECT id, quest_id, step_id, questline_id, note_id, workspace_scope, key, value FROM secret WHERE workspace_id = ?`, wsID)
+		`SELECT id, quest_id, step_id, template_id, questline_id, note_id, workspace_scope, key, value FROM secret WHERE workspace_id = ?`, wsID)
 	if err != nil {
 		return 0, err
 	}
@@ -212,19 +212,23 @@ func (s *Store) upgradeWorkspaceSecrets(wctx context.Context, wsID int64) (int, 
 	var todo []row
 	for rows.Next() {
 		var id int64
-		var qid, sid, qlid, nid sql.NullInt64
+		var qid, sid, tid, qlid, nid sql.NullInt64
 		var wsScope int
 		var key, v string
-		if err := rows.Scan(&id, &qid, &sid, &qlid, &nid, &wsScope, &key, &v); err != nil {
+		if err := rows.Scan(&id, &qid, &sid, &tid, &qlid, &nid, &wsScope, &key, &v); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		o := ownerFromCols(qid, sid, qlid, nid, wsScope)
+		o := ownerFromCols(qid, sid, tid, qlid, nid, wsScope)
 		aad := SecretAAD(wsID, o, key)
 		if wsBox.IsCurrentAAD(v, aad) {
 			continue
 		}
 		plain, ok := s.OpenSecretFor(wctx, o, key, v)
+		if !ok && o.Kind == SecretOwnerTemplate {
+			// Recover template secrets mistakenly sealed under workspace AAD before template_id was selected here.
+			plain, ok = s.OpenSecretFor(wctx, SecretOwner{Kind: SecretOwnerWorkspace}, key, v)
+		}
 		if !ok {
 			if strings.HasPrefix(v, "v1:") {
 				plain = v // legacy plain value that merely starts with "v1:"
@@ -315,12 +319,14 @@ func (s *Store) upgradeUserSecrets(ctx context.Context) (int, error) {
 	return total, nil
 }
 
-func ownerFromCols(qid, sid, qlid, nid sql.NullInt64, wsScope int) SecretOwner {
+func ownerFromCols(qid, sid, tid, qlid, nid sql.NullInt64, wsScope int) SecretOwner {
 	switch {
 	case qid.Valid:
 		return SecretOwner{Kind: SecretOwnerQuest, ID: qid.Int64}
 	case sid.Valid:
 		return SecretOwner{Kind: SecretOwnerStep, ID: sid.Int64}
+	case tid.Valid:
+		return SecretOwner{Kind: SecretOwnerTemplate, ID: tid.Int64}
 	case qlid.Valid:
 		return SecretOwner{Kind: SecretOwnerQuestline, ID: qlid.Int64}
 	case nid.Valid:
@@ -373,17 +379,17 @@ func (s *Store) SealedHealth(ctx context.Context) ([]SealedCounts, error) {
 		if berr != nil && !errors.Is(berr, secretbox.ErrBadKey) && failure == nil {
 			failure = fmt.Errorf("boxForWorkspace(%d): %w", wsID, berr)
 		}
-		rows, err := s.DB.QueryContext(wctx, `SELECT quest_id, step_id, questline_id, note_id, workspace_scope, key, value FROM secret WHERE workspace_id = ?`, wsID)
+		rows, err := s.DB.QueryContext(wctx, `SELECT quest_id, step_id, template_id, questline_id, note_id, workspace_scope, key, value FROM secret WHERE workspace_id = ?`, wsID)
 		if err != nil {
 			failure = fmt.Errorf("select secret(%d): %w", wsID, err)
 			return
 		}
 		for rows.Next() {
-			var qid, sid, qlid, nid sql.NullInt64
+			var qid, sid, tid, qlid, nid sql.NullInt64
 			var wsScope int
 			var key, v string
-			if rows.Scan(&qid, &sid, &qlid, &nid, &wsScope, &key, &v) == nil {
-				o := ownerFromCols(qid, sid, qlid, nid, wsScope)
+			if rows.Scan(&qid, &sid, &tid, &qlid, &nid, &wsScope, &key, &v) == nil {
+				o := ownerFromCols(qid, sid, tid, qlid, nid, wsScope)
 				sec.addWith(v, func(val string) error {
 					if _, ok := s.OpenSecretFor(wctx, o, key, val); !ok {
 						return secretbox.ErrBadKey
