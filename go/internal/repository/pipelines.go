@@ -74,7 +74,6 @@ func (h *Handler) pipelines(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	var list []PipelineQuest
-	var qids []int64
 	byQID := map[int64]int{}
 	for rows.Next() {
 		var q PipelineQuest
@@ -89,7 +88,6 @@ func (h *Handler) pipelines(w http.ResponseWriter, r *http.Request) {
 		q.Steps = []PipelineStep{}
 		byQID[q.ID] = len(list)
 		list = append(list, q)
-		qids = append(qids, q.ID)
 	}
 	if err := rows.Err(); err != nil {
 		httpx.WriteErr(w, 500, err.Error())
