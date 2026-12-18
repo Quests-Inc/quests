@@ -281,7 +281,11 @@ release version:
 gen-types:
     cd go && go tool tygo generate
 
-check: lint test
+# Verify generated TypeScript types match Go structs (same check as CI).
+check-types:
+    cd go && go tool tygo generate && git diff --exit-code -- ../frontend/src/shared/api
+
+check: lint check-types test
 
 lint: lint-go lint-py lint-sh
 
