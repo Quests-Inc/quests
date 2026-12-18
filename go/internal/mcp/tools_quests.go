@@ -290,6 +290,7 @@ func questTools(c *Client) []Tool {
 		Automated     *bool   `json:"automated,omitempty"`
 		SortOrder     *int    `json:"sort_order,omitempty"`
 		deadlineFields
+		Category       string  `json:"category,omitempty" desc:"id, slug, label, or \"none\" to clear; conflicts with category_id"`
 		CategoryID     *int64  `json:"category_id,omitempty"`
 		QuestlineID    *int64  `json:"questline_id,omitempty"`
 		ClearEvent     bool    `json:"clear_event,omitempty" desc:"detach event binding, preserving the resolved date unless deadline_at is given"`
@@ -338,8 +339,21 @@ func questTools(c *Client) []Tool {
 				}
 				body["event_id"] = nil
 			}
+			if a.CategoryID != nil && strings.TrimSpace(a.Category) != "" {
+				return nil, &Err{422, "category conflicts with category_id"}
+			}
 			if a.CategoryID != nil {
 				body["category_id"] = *a.CategoryID
+			} else if strings.TrimSpace(a.Category) != "" {
+				cat, err := resolveID(ctx, c, "/api/categories", a.Category, "slug", "label")
+				if err != nil {
+					return nil, err
+				}
+				if cat == nil {
+					body["category_id"] = nil
+				} else {
+					body["category_id"] = *cat
+				}
 			}
 			if a.ClearQuestline {
 				body["questline_id"] = nil
@@ -377,7 +391,17 @@ func questTools(c *Client) []Tool {
 			return q.result(ctx, c, false), nil
 		})
 
-	return []Tool{list, get, getStep, create, update, ping}
+	type none struct{}
+	listCats := Typed("list_categories", "Journal categories of the active workspace (id, slug, label, sort_order, color).",
+		func(ctx context.Context, _ none) (any, error) {
+			var rows []map[string]any
+			if err := c.Do(ctx, http.MethodGet, "/api/categories", nil, nil, &rows); err != nil {
+				return nil, err
+			}
+			return map[string]any{"items": rows, "total": len(rows), "workspace": c.Workspace(ctx)}, nil
+		})
+
+	return []Tool{list, get, getStep, create, update, ping, listCats}
 }
 
 func includeSet(inc []string, defaults ...string) map[string]bool {

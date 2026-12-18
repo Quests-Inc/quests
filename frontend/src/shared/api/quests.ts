@@ -73,6 +73,25 @@ export function listCategories() {
   return request<Category[]>('/api/categories')
 }
 
+export function createCategory(payload: { label: string; color?: string; slug?: string; sort_order?: number }) {
+  return request<Category>('/api/categories', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateCategory(id: number, payload: { label?: string; color?: string; sort_order?: number }) {
+  return request<Category>(`/api/categories/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteCategory(id: number, moveTo?: number | null) {
+  const qs = moveTo != null ? `?move_to=${encodeURIComponent(String(moveTo))}` : ''
+  return request(`/api/categories/${id}${qs}`, { method: 'DELETE' })
+}
+
 export function listTags(q = '') {
   const qs = q ? `?q=${encodeURIComponent(q)}` : ''
   return request<Tag[]>(`/api/tags${qs}`)

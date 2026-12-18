@@ -2,6 +2,7 @@
   import { ColorIconPicker } from '@/entities/questline'
   import { ValueTable } from '@/entities/value'
   import SettingsBlock from './SettingsBlock.svelte'
+  import CategoriesBlock from './CategoriesBlock.svelte'
   import DefaultRunner from './DefaultRunner.svelte'
   import {
     wsx,
@@ -173,6 +174,14 @@
       {/if}
     {/if}
   </SettingsBlock>
+
+  {#if wsx.current}
+    <SettingsBlock title="Разделы журнала" hint="Категории верхнего уровня для квестов и квестлайнов этого пространства.">
+      {#key wsx.current}
+        <CategoriesBlock readonly={!isOwner} />
+      {/key}
+    </SettingsBlock>
+  {/if}
 
   {#if wsx.current}
     <SettingsBlock title="Переменные" hint="Имена для формул и команд этого пространства. Видны всем участникам, меняет владелец.">

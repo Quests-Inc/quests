@@ -40,6 +40,9 @@ type TemplateRef struct {
 // Register mounts every route of the context.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/categories", h.listCategories)
+	mux.HandleFunc("POST /api/categories", h.createCategory)
+	mux.HandleFunc("PATCH /api/categories/{id}", h.patchCategory)
+	mux.HandleFunc("DELETE /api/categories/{id}", h.deleteCategory)
 	mux.HandleFunc("GET /api/quests", h.listQuests)
 	mux.HandleFunc("POST /api/quests", h.createQuest)
 	mux.HandleFunc("GET /api/quests/{id}", h.getQuest)

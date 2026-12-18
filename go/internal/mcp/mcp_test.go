@@ -913,3 +913,41 @@ func TestRepoCreateSlugTaken(t *testing.T) {
 		t.Fatalf("taken slug: %s (isError=%v)", text, isErr)
 	}
 }
+
+func TestListCategoriesAndUpdateQuestCategory(t *testing.T) {
+	f := &fakeAPI{routes: map[string]string{
+		"GET /api/categories": `[{"id":5,"slug":"fun","label":"Развлечения","sort_order":4,"color":"#cc8844"}]`,
+		"PATCH /api/quests/9": `{"id":9,"status":"active","progress_label":"0 / 1"}`,
+	}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s,
+		call(1, "list_categories", `{}`),
+		call(2, "update_quest", `{"id":9,"category":"fun"}`),
+		call(3, "update_quest", `{"id":9,"category":"none"}`),
+		call(4, "update_quest", `{"id":9,"category":"fun","category_id":5}`),
+	)
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, `"slug":"fun"`) || !strings.Contains(text, `"total":1`) {
+		t.Fatalf("list_categories: %s (isError=%v)", text, isErr)
+	}
+	if text, isErr := result(t, resps[1]); isErr || !strings.Contains(text, `"ok":true`) {
+		t.Fatalf("update_quest by category: %s (isError=%v)", text, isErr)
+	}
+	if text, isErr := result(t, resps[2]); isErr || !strings.Contains(text, `"ok":true`) {
+		t.Fatalf("update_quest clear category: %s (isError=%v)", text, isErr)
+	}
+	if text, isErr := result(t, resps[3]); !isErr || !strings.Contains(text, "conflicts with category_id") {
+		t.Fatalf("conflict expected: %s", text)
+	}
+	var catGets, questPatches int
+	for _, k := range f.seen {
+		switch {
+		case strings.HasPrefix(k, "GET /api/categories?"):
+			catGets++
+		case strings.HasPrefix(k, "PATCH /api/quests/9?"):
+			questPatches++
+		}
+	}
+	if catGets < 2 || questPatches != 2 {
+		t.Fatalf("expected >=2 category GETs and 2 quest PATCHes, got %v", f.seen)
+	}
+}
