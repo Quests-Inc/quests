@@ -308,3 +308,15 @@ func TestSinkPropagatesOriginToEvents(t *testing.T) {
 		t.Fatal("timed out waiting for step_progress event")
 	}
 }
+
+func TestGraphSubjectIgnoresBoundSources(t *testing.T) {
+	g := graph.Graph{
+		Nodes: []graph.Node{
+			{ID: 1, Type: "source.signal"},
+			{ID: 2, Type: "source.template", Params: []byte(`{"id":10}`)},
+		},
+	}
+	if got := graphSubject(g); got != "" {
+		t.Fatalf("bound source.template must not require event subject, got %q", got)
+	}
+}

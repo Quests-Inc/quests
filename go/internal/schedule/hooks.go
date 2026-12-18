@@ -285,6 +285,10 @@ func hookSubject(g graph.Graph, h execution.Hook, event events.Payload, workspac
 func graphSubject(g graph.Graph) string {
 	for _, n := range g.Nodes {
 		if kind, ok := strings.CutPrefix(n.Type, "source."); ok && kind != "signal" {
+			var p graph.SourceParams
+			if json.Unmarshal(n.Params, &p) == nil && p.ID > 0 {
+				continue // bound to a specific entity by id, does not read the event's subject
+			}
 			return kind
 		}
 	}
