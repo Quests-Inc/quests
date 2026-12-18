@@ -2,6 +2,21 @@
 import type { Resolved } from "./refs.gen";
 
 //////////
+// source: categories.go
+
+export interface CategoryCreate {
+  Slug: string;
+  Label: string;
+  Color: string;
+  SortOrder?: number /* int */;
+}
+export interface CategoryPatch {
+  Label?: string;
+  Color?: string;
+  SortOrder?: number /* int */;
+}
+
+//////////
 // source: changelog.go
 
 /**
