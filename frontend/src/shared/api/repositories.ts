@@ -138,3 +138,45 @@ export async function browseRepositoryEntries(id: number, branch: string, path: 
   }
   return pending
 }
+
+export type PipelineJob = {
+  id: number
+  state: string
+  runner_label: string
+  exit_code?: number
+  timed_out?: boolean
+  progress_current?: number
+  progress_total?: number
+  log_tail?: string
+  stdout?: string
+  stderr?: string
+  started_at?: string
+  finished_at?: string
+}
+
+export type PipelineStep = {
+  id: number
+  title: string
+  done: boolean
+  progress_current: number
+  progress_total: number
+  run_on?: string
+  run_status?: string
+  job?: PipelineJob
+}
+
+export type PipelineQuest = {
+  id: number
+  title: string
+  status: string
+  pipeline_ref: string
+  pipeline_tip: string
+  created_at: string
+  updated_at: string
+  completed_at?: string
+  steps: PipelineStep[]
+}
+
+export async function listRepositoryPipelines(id: number): Promise<{ items: PipelineQuest[] }> {
+  return request<{ items: PipelineQuest[] }>(`/api/repositories/${id}/pipelines`)
+}

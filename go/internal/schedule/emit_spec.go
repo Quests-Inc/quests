@@ -47,6 +47,9 @@ type emitSpec struct {
 	Category        json.RawMessage // id, slug or label
 	Tags            json.RawMessage // [slug|id, …]
 	Automated       *bool
+	PipelineRepoID  *int64
+	PipelineRef     *string
+	PipelineTip     *string
 	Steps           []emitStepSpec
 	Ignored         []string // keys that are not part of the format (logged, not an error)
 }
@@ -61,7 +64,7 @@ var specKeys = map[string]bool{
 	"title": true, "description": true, "significance": true, "pinned": true,
 	"deadline_at": true, "duration_seconds": true, "questline": true, "questline_id": true,
 	"category": true, "category_id": true, "tags": true, "tag_ids": true,
-	"automated": true, "steps": true,
+	"automated": true, "pipeline_repo_id": true, "pipeline_ref": true, "pipeline_tip": true, "steps": true,
 }
 
 var stepSpecKeys = map[string]bool{
@@ -117,6 +120,7 @@ func decodeEmitSpec(raw map[string]json.RawMessage) (*emitSpec, error) {
 		{"title", &spec.Title}, {"description", &spec.Description}, {"significance", &spec.Significance},
 		{"pinned", &spec.Pinned}, {"deadline_at", &spec.DeadlineAt},
 		{"duration_seconds", &spec.DurationSeconds}, {"automated", &spec.Automated},
+		{"pipeline_repo_id", &spec.PipelineRepoID}, {"pipeline_ref", &spec.PipelineRef}, {"pipeline_tip", &spec.PipelineTip},
 	} {
 		if err := field(f.key, f.into); err != nil {
 			return nil, err
@@ -193,6 +197,9 @@ type resolvedSpec struct {
 	TagIDs          []int64
 	TagsSet         bool
 	Automated       *bool
+	PipelineRepoID  *int64
+	PipelineRef     string
+	PipelineTip     string
 	Steps           []journal.Step
 	Ignored         []string
 }
@@ -313,6 +320,13 @@ func resolveEmitSpec(ctx context.Context, st *store.Store, spec *emitSpec, lim a
 		}
 		rs.TagIDs, rs.TagsSet = ids, true
 	}
+	rs.PipelineRepoID = spec.PipelineRepoID
+	if spec.PipelineRef != nil {
+		rs.PipelineRef = strings.TrimSpace(*spec.PipelineRef)
+	}
+	if spec.PipelineTip != nil {
+		rs.PipelineTip = strings.TrimSpace(*spec.PipelineTip)
+	}
 	return rs, nil
 }
 
@@ -356,6 +370,11 @@ func applyResolvedSpec(ctx context.Context, st *store.Store, q *journal.Quest, t
 		if q.Pinned {
 			q.OverlayHidden = false
 		}
+	}
+	if rs.PipelineRepoID != nil {
+		q.PipelineRepoID = rs.PipelineRepoID
+		q.PipelineRef = rs.PipelineRef
+		q.PipelineTip = rs.PipelineTip
 	}
 	if rs.Automated != nil {
 		q.Automated = *rs.Automated

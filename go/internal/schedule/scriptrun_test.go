@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quests-inc/quests/go/internal/execution"
 	"github.com/quests-inc/quests/go/internal/execution/graph"
@@ -281,5 +282,29 @@ func TestPolledStepQueuesOneRunAtATime(t *testing.T) {
 	_ = r.Store.DB.QueryRow(`SELECT COUNT(*) FROM script_run`).Scan(&runs)
 	if len(jobs) != 1 || runs != 1 || jobs[0].RunID == nil {
 		t.Fatalf("one job and one run while the device is away: %d jobs, %d runs", len(jobs), runs)
+	}
+}
+
+func TestSinkPropagatesOriginToEvents(t *testing.T) {
+	r, q := pollRig(t, `echo 1`)
+	ctx := bg()
+	ch := make(chan events.Payload, 4)
+	r.Hub.OnPublish(func(p events.Payload) { ch <- p })
+
+	host := scriptHost{r: r, subj: runSubject{Origin: "hook:3"}}
+	in := map[string]graph.Token{
+		"ref":      {Type: graph.TRefStep, Value: graph.Ref{Kind: "step", ID: q.Steps[0].ID}},
+		"progress": {Type: graph.TInt, Value: int64(2)},
+	}
+	if err := host.Sink(ctx, graph.Node{Type: "sink.step_progress"}, in); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-ch:
+		if p["origin"] != "hook:3" {
+			t.Fatalf("expected origin=hook:3 on event, got %v", p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for step_progress event")
 	}
 }

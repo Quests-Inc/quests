@@ -51,6 +51,16 @@ The hook list says when each hook last ran and how, and how many times in the la
 «Запуски» ([`scripts.md`](scripts.md#the-run-log)). «Запустить на…» in the script editor makes up an event of a chosen kind
 about a chosen entity, to try a hook's script without waiting for the event.
 
+When a hook exceeds `max_per_hour`, `DisableHook` switches it off with `disabled_reason` (shown in the hooks list), logs it
+on the server, and publishes a minor `hook_disabled` HUD toast.
+
+## Gate, entity keys and memory
+
+- **Cooldown coalescing (`hookGate`)**: per `(hook, kind, entityKey)`, the first event fires immediately and subsequent events within `cooldown_sec` (at least `kindMinPause`) overwrite the pending callback so the latest state wins; `hookGate` counts coalesced events and logs when releasing.
+- **Per-entity key (`entityKey`)**: uses `note_id`, `step_id`, `quest_id`, `template_id`, or `owner_kind=owner_id`. New event families must populate one of these so cooldowns stay per-entity instead of sharing `-`.
+- **Silent events**: `Hub.Publish` defaults `sound` to `kind`; background/non-alert events should use `Hub.PublishSilent` (or an explicit empty `Sound`).
+- **In-memory state**: the event ring (64 entries) and `hookGate` state (`last`, `waiting`, `fires`) live in memory and are cleared on server restart.
+
 ## Deleting
 
 A deleted hook goes to the trash and stops firing; it comes back only after its script ([`trash.md`](trash.md)).

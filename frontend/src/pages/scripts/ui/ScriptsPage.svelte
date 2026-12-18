@@ -73,6 +73,16 @@
   const SUBJECT_WORDS: Record<string, string> = { step: 'шаг', note: 'заметка', template: 'шаблон', quest: 'квест', workspace: 'пространство' }
   let tryOpen = $state(false)
   let versionsOpen = $state(false)
+  let inspectorOpen = $state(false)
+  let prevSel: { node: number | null; edge: number | null } = { node: null, edge: null }
+  $effect(() => {
+    const node = ed.selectedNode
+    const edge = ed.selectedEdge
+    if ((node != null && node !== prevSel.node) || (edge != null && edge !== prevSel.edge)) {
+      inspectorOpen = true
+    }
+    prevSel = { node, edge }
+  })
   /** Code goes to a runner: a node of the code kind, or a saved script the server says needs one. */
   const needsRunner = $derived(
     ed.graph.nodes.some((n) => ed.meta(n.type).kind === 'code') ||
@@ -399,7 +409,6 @@
       <div class="scripts__work">
         <Palette {ed} {cv} onNewCode={newCode} />
         <div class="scripts__center">
-          <ProblemList problems={ed.problems} label={nodeLabel} onPick={(n) => ed.select(n)} />
           <ScriptCanvas
             {ed}
             {cv}
@@ -413,8 +422,26 @@
             scripts={scriptsList.items.filter((x) => x.id !== selectedId).map((x) => ({ id: x.id, title: x.title }))}
             onInsert={(k, id, at) => void insertGraph(k, id, at)}
           />
+          {#if ed.problems.length}
+            <div class="scripts__problems">
+              <ProblemList problems={ed.problems} label={nodeLabel} onPick={(n) => ed.select(n)} />
+            </div>
+          {/if}
+          {#if inspectorOpen}
+            <div class="scripts__drawer">
+              <Inspector {ed} {uses} onEditCustom={(t) => void editCustom(t)} onClose={() => (inspectorOpen = false)} />
+            </div>
+          {:else}
+            <button
+              type="button"
+              class="scripts__insp-btn"
+              title="Открыть панель свойств"
+              onclick={() => (inspectorOpen = true)}
+            >
+              <Icon name="settings" size={14} /> Свойства
+            </button>
+          {/if}
         </div>
-        <Inspector {ed} {uses} onEditCustom={(t) => void editCustom(t)} />
       </div>
 
     {/if}
@@ -635,11 +662,60 @@
     gap: 0.7rem;
   }
   .scripts__center {
+    position: relative;
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+  }
+  .scripts__problems {
+    position: absolute;
+    top: 0.6rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    width: min(32rem, calc(100% - 17rem));
+    pointer-events: none;
+  }
+  .scripts__problems :global(.problems) {
+    pointer-events: auto;
+  }
+  .scripts__drawer {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    width: 19rem;
+    max-width: calc(100% - 1.2rem);
+    z-index: 10;
+    border: 1px solid var(--color-border, #333);
+    border-radius: var(--pill-radius, 12px);
+    background: color-mix(in srgb, var(--color-bg-raised, #1a1a1a) 94%, transparent);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+  .scripts__insp-btn {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 8;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid var(--color-border, #333);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color-bg-raised, #1a1a1a) 90%, transparent);
+    backdrop-filter: blur(6px);
+    color: var(--color-fg, #ddd);
+    font: inherit;
+    font-size: var(--text-xs, 0.78rem);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .scripts__insp-btn:hover {
+    border-color: var(--color-accent, #c9a227);
+    color: #fff;
   }
   @media (max-width: 960px) {
     .scripts__main {

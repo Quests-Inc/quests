@@ -301,7 +301,18 @@ func customType(c Custom, res *inner) NodeType {
 				if label == "" {
 					label = f.Name
 				}
-				rows = append(rows, CardRow{Label: label, Value: cardCut(fieldCardText(f, vals[f.Name]))})
+				v := vals[f.Name]
+				if v == nil {
+					v = f.Default
+				}
+				widget := "text"
+				switch f.Type {
+				case "int":
+					widget = "number"
+				case "bool":
+					widget = "bool"
+				}
+				rows = append(rows, CardRow{Label: label, Value: cardCut(fieldCardText(f, vals[f.Name])), Key: f.Name, Widget: widget, Raw: v})
 			}
 			return rows
 		},

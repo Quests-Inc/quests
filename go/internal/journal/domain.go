@@ -158,6 +158,10 @@ type Quest struct {
 	Automated   bool
 	// FailureInbox: undismissed row in quest_failure_inbox (journal «Провалено»).
 	FailureInbox bool
+	// Dedicated CI pipeline link (separate from repository_link).
+	PipelineRepoID *int64
+	PipelineRef    string
+	PipelineTip    string
 
 	CategorySlug       *string
 	CategoryLabel      *string
@@ -218,6 +222,9 @@ type QuestCreate struct {
 	CategoryID         *int64       `json:"category_id"`
 	QuestlineID        *int64       `json:"questline_id"`
 	Automated          bool         `json:"automated"`
+	PipelineRepoID     *int64       `json:"pipeline_repo_id"`
+	PipelineRef        string       `json:"pipeline_ref"`
+	PipelineTip        string       `json:"pipeline_tip"`
 	Steps              []StepCreate `json:"steps"`
 	TagIDs             []int64      `json:"tag_ids"`
 }

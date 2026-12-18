@@ -17,6 +17,7 @@ const (
 	FamilyValue      = "value"
 	FamilyAttachment = "attachment"
 	FamilyTemplate   = "template"
+	FamilyRepository = "repository"
 )
 
 // Catalog is every kind of event hooks know. It is the one list the interface, the MCP tool and the ports of `source.signal` are built from.
@@ -41,6 +42,7 @@ var Catalog = []EventInfo{
 	{"template_emitted", FamilyTemplate, "шаблон выдал квест", []string{"template_id", "quest_id", "title", "period"}},
 	{"template_emit_failed", FamilyTemplate, "выдача шаблона провалилась", []string{"template_id", "title", "period", "detail"}},
 	{"template_period_skipped", FamilyTemplate, "период шаблона пропущен", []string{"template_id", "title", "period"}},
+	{"repository_pushed", FamilyRepository, "push в репозиторий", []string{"repository_id", "slug", "ref", "tip", "actor"}},
 }
 
 // EventFamily is the family of a kind, or "" for a kind the catalog does not know.

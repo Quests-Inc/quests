@@ -54,7 +54,7 @@ func (t *tailBuf) last(n int) string {
 
 const (
 	outputKeep = 512 << 10 // what is sent back per stream
-	tailKeep   = 2000      // log tail in a heartbeat
+	tailKeep   = 16 << 10  // log tail in a heartbeat
 )
 
 var progressLine = regexp.MustCompile(`(?m)^progress=(\d+) total=(\d+)\s*$`)

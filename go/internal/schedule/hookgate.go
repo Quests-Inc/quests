@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -12,15 +13,22 @@ import (
 // holds the next ones until the pause is over, then runs the latest of them (so the last edit of a busy note is not lost). Per
 // hook it counts the runs in the last hour; a hook that goes over the cap is switched off, with the reason on the hook.
 type hookGate struct {
-	mu      sync.Mutex
-	fires   map[int64][]time.Time
-	last    map[string]time.Time
-	waiting map[string]func(string)
-	now     func() time.Time
+	mu        sync.Mutex
+	fires     map[int64][]time.Time
+	last      map[string]time.Time
+	waiting   map[string]func(string)
+	coalesced map[string]int
+	now       func() time.Time
 }
 
 func newHookGate() *hookGate {
-	return &hookGate{fires: map[int64][]time.Time{}, last: map[string]time.Time{}, waiting: map[string]func(string){}, now: time.Now}
+	return &hookGate{
+		fires:     map[int64][]time.Time{},
+		last:      map[string]time.Time{},
+		waiting:   map[string]func(string){},
+		coalesced: map[string]int{},
+		now:       time.Now,
+	}
 }
 
 // kindMinPause is the shortest pause for events that arrive in bursts, whatever the hook asks.
@@ -42,6 +50,9 @@ func (g *hookGate) submit(h execution.Hook, kind, entity string, run func(string
 	if prev, ok := g.last[key]; ok && now.Sub(prev) < pause {
 		_, queued := g.waiting[key]
 		g.waiting[key] = run
+		if queued {
+			g.coalesced[key]++
+		}
 		g.mu.Unlock()
 		if !queued {
 			time.AfterFunc(pause-now.Sub(prev), func() { g.release(h, key) })
@@ -55,8 +66,13 @@ func (g *hookGate) submit(h execution.Hook, kind, entity string, run func(string
 func (g *hookGate) release(h execution.Hook, key string) {
 	g.mu.Lock()
 	run := g.waiting[key]
+	dropped := g.coalesced[key]
 	delete(g.waiting, key)
+	delete(g.coalesced, key)
 	g.mu.Unlock()
+	if dropped > 0 {
+		log.Printf("hooks: gate coalesced %d events for %s", dropped, key)
+	}
 	if run != nil {
 		g.fire(h, key, run)
 	}

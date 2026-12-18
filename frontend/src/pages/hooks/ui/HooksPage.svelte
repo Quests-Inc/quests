@@ -198,6 +198,9 @@
               <span>{h.script_title || `скрипт ${h.script_id}`}</span>
               {#if h.run_on}<span>{h.run_on}</span>{/if}
             </div>
+            {#if h.disabled_reason}
+              <p class="hookpage__warn">{h.disabled_reason}</p>
+            {/if}
             <button
               type="button"
               class="hookpage__runs hookpage__runs--{h.runs?.last_state ?? 'none'}"
@@ -397,6 +400,12 @@
   .hookpage__chip--warn {
     color: var(--color-danger, #b54a3a);
     border-color: currentColor;
+  }
+
+  .hookpage__warn {
+    margin: 0.25rem 0 0;
+    font-size: var(--text-xs, 0.78rem);
+    color: var(--color-danger, #b54a3a);
   }
   .hookpage__chip--link {
     background: transparent;

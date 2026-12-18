@@ -124,6 +124,12 @@ func (a *agent) execute(ctx context.Context, j *job) {
 	}
 
 	var stdout, stderr = &tailBuf{cap: outputKeep}, &tailBuf{cap: outputKeep}
+	if dropped := env["QUESTS_ENV_TRUNCATED"]; dropped != "" {
+		_, _ = fmt.Fprintf(stderr, "quests: предупреждение: окружение > 32 КиБ, отброшены переменные: %s\n", dropped)
+	}
+	if env["QUESTS_ENV_OVERFLOW"] == "1" {
+		_, _ = fmt.Fprintln(stderr, "quests: предупреждение: секреты и служебные переменные превысили 32 КиБ")
+	}
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	var serverCanceled bool

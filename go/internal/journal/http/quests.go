@@ -255,6 +255,9 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		Automated:        body.Automated,
+		PipelineRepoID:   body.PipelineRepoID,
+		PipelineRef:      strings.TrimSpace(body.PipelineRef),
+		PipelineTip:      strings.TrimSpace(body.PipelineTip),
 		Source:           httpx.RequestSource(r),
 	}
 	if len(body.Steps) == 0 {

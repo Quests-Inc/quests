@@ -1,6 +1,7 @@
 <script lang="ts">
   import { GraphMinimap, GraphTools } from '@/entities/graph'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
+  import Icon from '@/shared/ui/Icon.svelte'
   import { anchorOf, customIdOf, KIND_ORDER, KIND_TITLES, nodeKey, portColor, type ScriptNodeView, wirePath } from '@/entities/script'
   import type { End } from '@/shared/api/scriptgraph.gen.ts'
   import type { Canvas } from '../model/canvas.svelte.ts'
@@ -191,6 +192,32 @@
     return wirePath(anchorOf(a, ed.portsOf(p.from.node), 'out', p.from.port), p.cursor)
   }
 
+  // Collapsible port-type reference on the canvas (kept out of the palette so it never hides nodes).
+  const PORT_TYPES: { name: string; title: string; color: string }[] = [
+    ...(['int', 'float', 'str', 'bool', 'doc'] as const).map((t) => ({ name: t, title: t, color: portColor(t) })),
+    { name: 'ref', title: 'ссылка', color: portColor('ref<step>') },
+    { name: 'secrets', title: 'секреты', color: portColor('secrets') },
+    { name: 'any', title: 'любой', color: portColor('any') },
+  ]
+  const LEGEND_KEY = 'quests.script.legend.open'
+  let legendOpen = $state(
+    (() => {
+      try {
+        return localStorage.getItem(LEGEND_KEY) === '1'
+      } catch {
+        return false
+      }
+    })()
+  )
+  function toggleLegend() {
+    legendOpen = !legendOpen
+    try {
+      localStorage.setItem(LEGEND_KEY, legendOpen ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
+
   function onPort(side: 'in' | 'out', n: ScriptNodeView, port: string, e: PointerEvent | MouseEvent) {
     const end: End = { node: n.id, port }
     if (side === 'out') cv.startLink(end, e as PointerEvent)
@@ -251,6 +278,7 @@
       <ScriptNodeBox
         {n}
         ports={ed.portsOf(n.id)}
+        nodeParams={ed.graph.nodes.find((x) => x.id === n.id)?.params}
         selected={ed.selectedNode === n.id}
         picked={ed.picked.has(n.key)}
         problems={ed.problemNodes.get(n.id) ?? []}
@@ -258,6 +286,7 @@
         onDown={(e) => cv.gest.onCardDown(e, n)}
         {onPort}
         onFold={ed.toggleFold}
+        onCardChange={(id, nextParams) => void ed.paramsFromCard(id, nextParams)}
       />
     {/each}
   </div>
@@ -275,6 +304,23 @@
   {#if cv.mini}
     <GraphMinimap mini={cv.mini} onGo={cv.miniGo} />
   {/if}
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="scv__legend" class:scv__legend--open={legendOpen} onpointerdown={(e) => e.stopPropagation()}>
+    <div class="scv__legend-body" aria-hidden={!legendOpen}>
+      <div class="scv__legend-inner">
+        <ul>
+          {#each PORT_TYPES as t (t.name)}
+            <li><span class="scv__legend-dot" style:--c={t.color}></span>{t.title}</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+    <button type="button" class="scv__legend-btn" aria-expanded={legendOpen} onclick={toggleLegend}>
+      <span>Типы портов</span>
+      <span class="scv__legend-chev" aria-hidden="true"><Icon name="chevron-down" size={12} /></span>
+    </button>
+  </div>
 
   <GraphTools
     selectMode={cv.selectMode}
@@ -372,5 +418,91 @@
     min-height: 0;
     border: none;
     border-radius: 0;
+  }
+
+  .scv__legend {
+    position: absolute;
+    left: 0.6rem;
+    bottom: 0.6rem;
+    z-index: 5;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--color-border, #333);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color-bg-raised, #1a1a1a) 90%, transparent);
+    backdrop-filter: blur(6px);
+    font-size: var(--text-xs, 0.72rem);
+    color: var(--color-fg-muted, #aaa);
+  }
+
+  .scv__legend-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.2s ease,
+      opacity 0.2s ease;
+  }
+
+  .scv__legend--open .scv__legend-body {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .scv__legend-inner {
+    overflow: hidden;
+  }
+
+  .scv__legend-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem;
+    width: 100%;
+    padding: 0.1rem 0.15rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .scv__legend-btn:hover {
+    color: var(--color-fg, #eee);
+  }
+
+  .scv__legend-chev {
+    display: inline-flex;
+    align-items: center;
+    transform: rotate(180deg);
+    transition: transform 0.2s ease;
+  }
+
+  .scv__legend--open .scv__legend-chev {
+    transform: rotate(0deg);
+  }
+
+  .scv__legend ul {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 0.25rem 0.75rem;
+    margin: 0.15rem 0 0.45rem;
+    padding: 0 0 0.45rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    list-style: none;
+  }
+
+  .scv__legend li {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--color-fg, #ddd);
+  }
+
+  .scv__legend-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--c);
   }
 </style>

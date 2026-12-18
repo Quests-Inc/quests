@@ -6,7 +6,7 @@
  import Icon from '@/shared/ui/Icon.svelte'
  import EmptyState from '@/shared/ui/EmptyState.svelte'
  import {copyText} from '@/shared/lib/clipboard.ts'
- let {repo,initialPath='',onNavigate}:{repo:Repository,initialPath?:string,onNavigate?:()=>void}=$props()
+ let {repo,initialPath='',onNavigate,onLoaded}:{repo:Repository,initialPath?:string,onNavigate?:()=>void,onLoaded?:(view:RepositoryView)=>void}=$props()
  let branch=$state(''),commit=$state(''),path=$state(''),data=$state<RepositoryView|null>(null),error=$state(''),loading=$state(false),timesLoading=$state(false),revision=$state(0),force=$state(false),key=$state(''),hit=$state(''),hitFresh=$state('auto')
  $effect(()=>{const next=`${repo.id}:${repo.url}:${repo.branch}`;if(key!==next){key=next;branch=repo.branch;commit='';path=initialPath||'';data=null;hit=initialPath||'';hitFresh='auto'}})
  // Подсветка живёт до первого самостоятельного перехода пользователя внутри дерева.
@@ -17,6 +17,7 @@
  void browseRepository(id,b,p,abort.signal,c,refresh).then(result=>{
   if(abort.signal.aborted)return
   data=result
+  if(p===''&&c==='')onLoaded?.(result)
   // Файлы и коммиты уже на экране; времена последнего коммита по записям — самое медленное
   // (вызов провайдеру на каждую запись), поэтому едут вторым запросом после рендера.
   if(repo.kind!=='local'&&!result.empty) loadTimes(id,b,p,c,refresh,abort.signal)

@@ -15,6 +15,7 @@ import (
 
 	platformdb "github.com/quests-inc/quests/go/internal/platform/db"
 	"github.com/quests-inc/quests/go/internal/platform/egress"
+	"github.com/quests-inc/quests/go/internal/platform/events"
 	"github.com/quests-inc/quests/go/internal/platform/httpx"
 	"github.com/quests-inc/quests/go/internal/platform/secretbox"
 	"github.com/quests-inc/quests/go/internal/platform/slugs"
@@ -33,6 +34,7 @@ type Handler struct {
 	Egress        HTTPClient
 	RemoteEnabled func(context.Context) bool
 	RequireOwner  func(http.ResponseWriter, *http.Request, string) bool
+	Hub           *events.Hub
 	Quota         int64
 }
 type Record struct {
@@ -86,6 +88,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/repositories/{id}/links", h.link)
 	mux.HandleFunc("DELETE /api/repositories/{id}/links", h.unlink)
 	mux.HandleFunc("GET /api/repositories/{id}/browse", h.browse)
+	mux.HandleFunc("GET /api/repositories/{id}/pipelines", h.pipelines)
 	mux.HandleFunc("GET /api/repositories/{id}/git/{path...}", h.transport)
 	mux.HandleFunc("POST /api/repositories/{id}/git/{path...}", h.transport)
 }

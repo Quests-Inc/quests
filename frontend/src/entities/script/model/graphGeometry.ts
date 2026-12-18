@@ -3,21 +3,25 @@ import type { Graph } from '@/shared/api/scriptgraph.gen.ts'
 import type { NodePorts, PortsOf } from './graphEdit.ts'
 
 /** Sizes of a node box, in stage pixels: edges are drawn from these, not measured from the page. */
-export const NODE_W = 220
+export const NODE_W = 256
 export const HEAD_H = 30
 export const ROW_H = 24
-export const CARD_ROW_H = 18
+export const CARD_ROW_H = 28
+export const CARD_PAD_Y = 6
 export const PAD_B = 8
 const GAP_X = 90
 const GAP_Y = 36
 
-/** How many card rows a node shows between its head and its ports (a folded node shows the head only). */
-const cardRows = (p: NodePorts | undefined, collapsed = false) => (collapsed ? 0 : (p?.card?.length ?? 0))
+/** Height of the card widget block between the head and the ports (0 when collapsed or no rows). */
+export function cardBlockHeight(p: NodePorts | undefined, collapsed = false, rowH = CARD_ROW_H): number {
+  if (collapsed || !p?.card?.length) return 0
+  return p.card.length * rowH + CARD_PAD_Y
+}
 
-export function nodeHeight(p: NodePorts | undefined, collapsed = false): number {
+export function nodeHeight(p: NodePorts | undefined, collapsed = false, rowH = CARD_ROW_H): number {
   if (collapsed) return HEAD_H
   const rows = Math.max(p?.inputs.length ?? 0, p?.outputs.length ?? 0, 1)
-  return HEAD_H + cardRows(p) * CARD_ROW_H + rows * ROW_H + PAD_B
+  return HEAD_H + cardBlockHeight(p, false, rowH) + rows * ROW_H + PAD_B
 }
 
 /**
@@ -38,6 +42,7 @@ export interface ScriptNodeView {
   y: number
   w: number
   h: number
+  cardRowH: number
   /** the fields the map's node type requires, unused here */
   links: number
   depth: number
@@ -49,13 +54,22 @@ export const nodeKey = (id: number) => `n${id}`
 export function viewNodes(
   g: Graph,
   portsOf: PortsOf,
-  meta: (type: string) => { title: string; kind: string; color: string; trusted: boolean },
+  meta: (type: string) => {
+    title: string
+    kind: string
+    color: string
+    trusted: boolean
+    cardWidth?: number
+    cardRowHeight?: number
+  },
   collapsed: ReadonlySet<number> = new Set()
 ): ScriptNodeView[] {
   return g.nodes.map((n) => {
     const folded = collapsed.has(n.id)
-    const h = nodeHeight(portsOf(n.id), folded)
     const m = meta(n.type)
+    const w = m.cardWidth && m.cardWidth > 0 ? m.cardWidth : NODE_W
+    const cardRowH = m.cardRowHeight && m.cardRowHeight > 0 ? m.cardRowHeight : CARD_ROW_H
+    const h = nodeHeight(portsOf(n.id), folded, cardRowH)
     return {
       key: nodeKey(n.id),
       id: n.id,
@@ -65,10 +79,11 @@ export function viewNodes(
       color: m.color,
       trusted: m.trusted,
       collapsed: folded,
-      x: (n.x ?? 0) + NODE_W / 2,
+      x: (n.x ?? 0) + w / 2,
       y: (n.y ?? 0) + h / 2,
-      w: NODE_W,
+      w,
       h,
+      cardRowH,
       links: 0,
       depth: 0,
     }
@@ -93,7 +108,7 @@ export function commitPositions(g: Graph, views: Pick<ScriptNodeView, 'id' | 'x'
 
 /** Where a port's anchor is, in the world, for a node drawn at `v`. */
 export function anchorOf(
-  v: Pick<ScriptNodeView, 'x' | 'y' | 'w' | 'h'> & { collapsed?: boolean },
+  v: Pick<ScriptNodeView, 'x' | 'y' | 'w' | 'h'> & { collapsed?: boolean; cardRowH?: number },
   p: NodePorts | undefined,
   side: 'in' | 'out',
   port: string
@@ -104,9 +119,10 @@ export function anchorOf(
     0,
     list.findIndex((q) => q.name === port)
   )
+  const rowH = v.cardRowH && v.cardRowH > 0 ? v.cardRowH : CARD_ROW_H
   return {
     x: v.x + (side === 'out' ? v.w / 2 : -v.w / 2),
-    y: v.y - v.h / 2 + HEAD_H + cardRows(p) * CARD_ROW_H + i * ROW_H + ROW_H / 2,
+    y: v.y - v.h / 2 + HEAD_H + cardBlockHeight(p, false, rowH) + i * ROW_H + ROW_H / 2,
   }
 }
 

@@ -26,6 +26,9 @@ type NodeType struct {
 	// Card returns the rows the node shows on its card for the given parameters (ADR-0005): a short label and the value
 	// the node itself formats. Nil when the node shows none; wrong parameters mean no rows (Ports already says why).
 	Card func(params json.RawMessage) []CardRow
+	// CardWidth and CardRowHeight optionally override the editor's default card width and widget row height.
+	CardWidth     int
+	CardRowHeight int
 	// Ports returns the inputs and outputs for the given parameters, or says they are wrong.
 	Ports func(params json.RawMessage) (in, out []Port, err error)
 }
@@ -247,7 +250,10 @@ func oneOf(key string, allowed ...string) func(json.RawMessage) error {
 func (r Registry) Infos() []NodeInfo {
 	out := make([]NodeInfo, 0, len(r))
 	for _, t := range r {
-		out = append(out, NodeInfo{Name: t.Name, Title: t.Title, Kind: t.Kind, Trusted: t.Trusted, Network: t.Network, Description: t.Description, Fields: t.Fields})
+		out = append(out, NodeInfo{
+			Name: t.Name, Title: t.Title, Kind: t.Kind, Trusted: t.Trusted, Network: t.Network,
+			Description: t.Description, Fields: t.Fields, CardWidth: t.CardWidth, CardRowHeight: t.CardRowHeight,
+		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Kind != out[j].Kind {

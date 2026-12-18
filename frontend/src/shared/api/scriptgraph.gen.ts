@@ -4,12 +4,23 @@
 // source: card.go
 
 /**
+ * CardOption is one selectable choice for a CardRow with Widget="select".
+ */
+export interface CardOption {
+  value: string;
+  label: string;
+}
+/**
  * CardRow is one parameter a node shows on its card in the editor (ADR-0005): a short label and the value formatted by
- * the node itself. Display-only: a run never reads them; wrong parameters mean no rows (the ports answer already says why).
+ * the node itself. Display-only for runs, and optionally carries widget metadata so the editor can edit it inline.
  */
 export interface CardRow {
   label: string;
   value: string;
+  key?: string;
+  widget?: string;
+  options?: CardOption[];
+  raw?: any;
 }
 
 //////////
@@ -149,6 +160,11 @@ export interface NodeInfo {
    */
   description?: string;
   fields?: CustomField[];
+  /**
+   * CardWidth and CardRowHeight let a node override the editor's default card box width and row height.
+   */
+  card_width?: number /* int */;
+  card_row_height?: number /* int */;
 }
 
 //////////

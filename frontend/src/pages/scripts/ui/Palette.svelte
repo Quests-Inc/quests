@@ -1,18 +1,10 @@
 <script lang="ts">
-  import { KIND_COLORS, KIND_ORDER, KIND_TITLES, portColor } from '@/entities/script'
+  import { KIND_COLORS, KIND_ORDER, KIND_TITLES } from '@/entities/script'
   import type { ScriptEditor } from '../model/editor.svelte.ts'
   import type { Canvas } from '../model/canvas.svelte.ts'
 
   /** The node types, grouped by what they do. A click puts a node in the middle of the field. */
   let { ed, cv, onNewCode }: { ed: ScriptEditor; cv: Canvas; onNewCode?: () => void } = $props()
-
-  // The colour contract of ports and wires: what a dot of this colour carries (the same palette as portColor).
-  const TYPES: { name: string; title: string; color: string }[] = [
-    ...(['int', 'float', 'str', 'bool', 'doc'] as const).map((t) => ({ name: t, title: t, color: portColor(t) })),
-    { name: 'ref', title: 'ссылка', color: portColor('ref<step>') },
-    { name: 'secrets', title: 'секреты', color: portColor('secrets') },
-    { name: 'any', title: 'любой', color: portColor('any') },
-  ]
 
   const KEY = 'quests.script.palette.folded'
   function load(): Set<string> {
@@ -70,14 +62,6 @@
     {/if}
     </section>
   {/each}
-  <div class="pal__legend">
-    <h3>Типы портов</h3>
-    <ul>
-      {#each TYPES as t (t.name)}
-        <li><span class="pal__dot" style:--c={t.color}></span>{t.title}</li>
-      {/each}
-    </ul>
-  </div>
 </aside>
 
 <style>
@@ -178,36 +162,5 @@
   small {
     color: color-mix(in srgb, var(--color-fg, #e8e8e8) 65%, transparent);
     font-size: 0.65rem;
-  }
-  .pal__legend {
-    position: sticky;
-    bottom: 0;
-    padding: 0.5rem;
-    border-radius: var(--pill-radius, 12px);
-    background: var(--pill-bg, #0f0f0f);
-    box-shadow: 0 -4px 10px rgba(0, 0, 0, 0.35);
-  }
-  .pal__legend ul {
-    margin: 0.4rem 0 0;
-    padding: 0;
-    list-style: none;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.25rem 0.5rem;
-  }
-  .pal__legend li {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: var(--color-fg-muted, #9a9a9a);
-    font-size: var(--text-xs, 0.75rem);
-    white-space: nowrap;
-  }
-  .pal__dot {
-    flex: 0 0 auto;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
-    background: var(--c);
   }
 </style>

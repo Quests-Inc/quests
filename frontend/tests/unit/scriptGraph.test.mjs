@@ -164,11 +164,11 @@ test('геометрия: вид ноды (центр и размер), якор
   const meta = () => ({ title: 'Т', kind: 'source', color: '#7a9e3a', trusted: true })
   const g = { nodes: [{ id: 1, type: 't', x: 100, y: 50 }], edges: [] }
   const [v] = viewNodes(g, portsOf, meta)
-  expect(v).toMatchObject({ key: nodeKey(1), id: 1, w: 220, h: nodeHeight(PORTS[1]) })
-  expect(v.x).toBe(100 + 110) // центр = левый край + половина ширины
+  expect(v).toMatchObject({ key: nodeKey(1), id: 1, w: 256, h: nodeHeight(PORTS[1]) })
+  expect(v.x).toBe(100 + 128) // центр = левый край + половина ширины
   expect(v.y).toBe(50 + v.h / 2)
   const out = anchorOf(v, PORTS[1], 'out', 'ref')
-  expect(out).toEqual({ x: 100 + 220, y: 50 + 30 + 12 })
+  expect(out).toEqual({ x: 100 + 256, y: 50 + 30 + 12 })
   expect(anchorOf(v, PORTS[1], 'out', 'progress').y).toBe(50 + 30 + 2 * 24 + 12)
   expect(anchorOf(v, PORTS[3], 'in', 'in').x).toBe(100)
   expect(nodeHeight(PORTS[1])).toBe(30 + 4 * 24 + 8)
@@ -177,6 +177,17 @@ test('геометрия: вид ноды (центр и размер), якор
   const size = stageSize({ nodes: [{ id: 1, type: 't', x: 2000, y: 1000 }], edges: [] }, portsOf)
   expect(size.w).toBeGreaterThan(2200)
   expect(size.h).toBeGreaterThan(1100)
+
+  const [wide] = viewNodes(g, portsOf, () => ({
+    title: 'Т',
+    kind: 'source',
+    color: '#7a9e3a',
+    trusted: true,
+    cardWidth: 320,
+    cardRowHeight: 34,
+  }))
+  expect(wide.w).toBe(320)
+  expect(wide.cardRowH).toBe(34)
 })
 
 test('позиции, на которые холст утащил ноды, возвращаются в граф', () => {

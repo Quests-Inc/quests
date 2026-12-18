@@ -148,6 +148,12 @@ export interface Quest {
    * FailureInbox: undismissed row in quest_failure_inbox (journal «Провалено»).
    */
   FailureInbox: boolean;
+  /**
+   * Dedicated CI pipeline link (separate from repository_link).
+   */
+  PipelineRepoID?: number /* int64 */;
+  PipelineRef: string;
+  PipelineTip: string;
   CategorySlug?: string;
   CategoryLabel?: string;
   CategoryColor?: string;
@@ -205,6 +211,9 @@ export interface QuestCreate {
   category_id?: number /* int64 */;
   questline_id?: number /* int64 */;
   automated: boolean;
+  pipeline_repo_id?: number /* int64 */;
+  pipeline_ref: string;
+  pipeline_tip: string;
   steps: StepCreate[];
   tag_ids: number /* int64 */[];
 }

@@ -241,6 +241,8 @@ export function createScriptEditor() {
       kind: i?.kind ?? 'code',
       color: KIND_COLORS[i?.kind ?? ''] ?? '#888',
       trusted: i?.trusted ?? false,
+      cardWidth: i?.card_width,
+      cardRowHeight: i?.card_row_height,
     }
   }
 
@@ -374,7 +376,12 @@ export function createScriptEditor() {
     return true
   }
 
+  let cardEditTick = $state(0)
   const params = (id: number, p: unknown) => apply(setParams(graph, id, p))
+  const paramsFromCard = (id: number, p: unknown) => {
+    cardEditTick++
+    return params(id, p)
+  }
   const edge = (index: number, patch: Partial<Pick<Edge, 'alias' | 'optional'>>) => apply(setEdge(graph, index, patch))
 
   // A drag moves several nodes at once and reports each; they are one step of history.
@@ -522,7 +529,11 @@ export function createScriptEditor() {
     link,
     relink,
     removeEdge,
+    get cardEditTick() {
+      return cardEditTick
+    },
     params,
+    paramsFromCard,
     edge,
     moved,
     moveNode: (id: number, x: number, y: number) => apply(moveNode(graph, id, x, y)),

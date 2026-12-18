@@ -157,6 +157,25 @@ func (h *Handler) transport(w http.ResponseWriter, r *http.Request) {
 		}
 		actor, _ := identity.PrincipalFrom(r.Context())
 		log.Printf("repository push workspace=%d repository=%d actor=%d username=%q status=%d", wsctx.From(r.Context()), repo.ID, wsctx.UserFrom(r.Context()), actor.User.Username, buffer.status)
+		if buffer.status >= 200 && buffer.status < 300 && h.Hub != nil {
+			ref := repo.Branch
+			if ref == "" {
+				ref = "main"
+			}
+			tip := ""
+			if b, readErr := os.ReadFile(filepath.Join(dir, "refs", "heads", ref)); readErr == nil {
+				tip = strings.TrimSpace(string(b))
+			}
+			h.Hub.PublishSilent(wsctx.From(r.Context()), "repository_pushed", repo.Title, map[string]any{
+				"repository_id": repo.ID,
+				"slug":          repo.Slug,
+				"ref":           ref,
+				"tip":           tip,
+				"actor":         actor.User.Username,
+				"owner_kind":    "repository",
+				"owner_id":      repo.ID,
+			})
+		}
 		for key, values := range buffer.header {
 			w.Header()[key] = values
 		}

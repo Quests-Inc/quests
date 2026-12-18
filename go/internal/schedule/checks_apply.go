@@ -73,6 +73,7 @@ func (r *CheckRunner) applyProgress(ctx context.Context, q journal.Quest, st *jo
 		Detail: detail, Toast: toast, Source: "system",
 		Significance: string(updated.Significance), StepTitle: st.Title,
 		Automated: updated.Automated,
+		Origin:    originFrom(ctx),
 	})
 }
 
@@ -121,6 +122,7 @@ func (r *CheckRunner) onceSucceeded(ctx context.Context, q journal.Quest, st *jo
 		Detail: detail, Toast: true, Source: "system",
 		Significance: string(updated.Significance), StepTitle: st.Title,
 		Automated: updated.Automated,
+		Origin:    originFrom(ctx),
 	})
 }
 
@@ -144,5 +146,6 @@ func (r *CheckRunner) onceFailed(ctx context.Context, q journal.Quest, st *journ
 		Detail: "провалено", Toast: true, Source: "system",
 		Significance: string(updated.Significance), StepTitle: st.Title,
 		Automated: updated.Automated,
+		Origin:    originFrom(ctx),
 	})
 }

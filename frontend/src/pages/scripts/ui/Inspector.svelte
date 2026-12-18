@@ -24,7 +24,12 @@
   import JsonGetParams from './params/JsonGetParams.svelte'
 
   /** What the selected node or link is made of, and its parameters; with nothing selected, where the script is used. */
-  let { ed, onEditCustom, uses = [] }: { ed: ScriptEditor; onEditCustom?: (type: string) => void; uses?: ScriptUse[] } = $props()
+  let {
+    ed,
+    onEditCustom,
+    onClose,
+    uses = [],
+  }: { ed: ScriptEditor; onEditCustom?: (type: string) => void; onClose?: () => void; uses?: ScriptUse[] } = $props()
 
   const USE_WORDS: Record<string, string> = {
     step: 'Шаг',
@@ -83,11 +88,14 @@
       <h2>{meta.title} <small>№{node.id}</small></h2>
       <div class="detail__actions">
         <button type="button" class="btn btn--icon btn--danger" title="Удалить ноду" aria-label="Удалить ноду" onclick={() => void ed.remove()}><Icon name="delete" /></button>
+        {#if onClose}
+          <button type="button" class="btn btn--icon btn--ghost" title="Скрыть панель" aria-label="Скрыть панель" onclick={onClose}><Icon name="close" /></button>
+        {/if}
       </div>
     </div>
     <p class="explain">{node.type}{meta.trusted ? '' : ' · исполняется только на раннере'}</p>
     {#if ed.portsOf(node.id)?.error}<p class="insp__err">{ed.portsOf(node.id)?.error}</p>{/if}
-    {#key node.id}
+    {#key `${node.id}:${ed.cardEditTick}`}
       {#if node.type.startsWith('custom.')}
         <CustomParams fields={ed.infos.find((i) => i.name === node.type)?.fields ?? []} params={node.params as never} onChange={set} />
         {#if ed.infos.find((i) => i.name === node.type)?.description}<p class="explain">{ed.infos.find((i) => i.name === node.type)?.description}</p>{/if}
@@ -144,6 +152,9 @@
       <h2>Связь</h2>
       <div class="detail__actions">
         <button type="button" class="btn btn--icon btn--danger" title="Удалить связь" aria-label="Удалить связь" onclick={() => void ed.remove()}><Icon name="delete" /></button>
+        {#if onClose}
+          <button type="button" class="btn btn--icon btn--ghost" title="Скрыть панель" aria-label="Скрыть панель" onclick={onClose}><Icon name="close" /></button>
+        {/if}
       </div>
     </div>
     <p class="explain">№{edge.from.node}.{edge.from.port} → №{edge.to.node}.{edge.to.port}</p>
@@ -166,7 +177,12 @@
       <p class="explain">В окружении: <code>{EnvName(edge)}</code></p>
     {/if}
   {:else}
-    <div class="insp__head"><h2>Скрипт</h2></div>
+    <div class="insp__head">
+      <h2>Скрипт</h2>
+      {#if onClose}
+        <button type="button" class="btn btn--icon btn--ghost" title="Скрыть панель" aria-label="Скрыть панель" onclick={onClose}><Icon name="close" /></button>
+      {/if}
+    </div>
     <p class="explain">
       Выберите ноду или связь. Тяните от выхода (справа) ко входу (слева), чтобы связать; потяните занятый вход, чтобы
       отцепить связь (отпустить на поле — удалить), или правый клик по связи. Колесо — масштаб, фон тянется,
@@ -237,12 +253,14 @@
     white-space: nowrap;
   }
   .insp {
-    flex: 0 0 18rem;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
     overflow: auto;
     display: grid;
     align-content: start;
     gap: 0.6rem;
-    padding: 0 0.3rem 0.3rem;
+    padding: 0.75rem;
   }
   .insp__head {
     display: flex;

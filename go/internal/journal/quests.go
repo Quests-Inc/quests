@@ -301,12 +301,14 @@ func (s *Store) createQuest(ctx context.Context, q Quest, changeKind, changeDeta
 			title, description, status, significance, pinned, sort_order,
 			deadline_at, duration_seconds, expire_on_deadline, category_id, questline_id,
 			created_at, updated_at, completed_at, template_id, period_key, automated, source,
-			event_id, event_edge, event_dir, event_offset_seconds
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			event_id, event_edge, event_dir, event_offset_seconds,
+			pipeline_repo_id, pipeline_ref, pipeline_tip
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		q.Title, q.Description, string(q.Status), string(q.Significance), PinState(q.Pinned, q.OverlayHidden), q.SortOrder,
 		nullTime(q.DeadlineAt), nullInt(q.DurationSeconds), boolInt(ExpiresOnDeadline(q)), nullI64(q.CategoryID), nullI64(q.QuestlineID),
 		timeutil.ToDBUTC(q.CreatedAt), timeutil.ToDBUTC(q.UpdatedAt), nullTime(q.CompletedAt), nullI64(q.TemplateID), nullStr(q.PeriodKey), boolInt(q.Automated), nullStr(q.Source),
 		nullI64(q.EventID), nullStr(emptyStrPtr(q.EventEdge)), nullStr(emptyStrPtr(q.EventDir)), nullInt(q.EventOffset),
+		nullI64(q.PipelineRepoID), q.PipelineRef, q.PipelineTip,
 	)
 	if err != nil {
 		return Quest{}, err

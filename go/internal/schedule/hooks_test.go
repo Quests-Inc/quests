@@ -237,3 +237,30 @@ func TestHookWritingAVariableDoesNotLoop(t *testing.T) {
 		t.Fatalf("hook runs: %+v %v", runs, err)
 	}
 }
+
+func TestHookGateCountsCoalescedEvents(t *testing.T) {
+	g := newHookGate()
+	now := time.Unix(1000, 0)
+	g.now = func() time.Time { return now }
+	h := execution.Hook{ID: 9, CooldownSec: 10, MaxPerHour: 100}
+
+	var ran []string
+	g.submit(h, "quest_updated", "quest=1", func(over string) { ran = append(ran, "first:"+over) })
+	now = now.Add(time.Second)
+	g.submit(h, "quest_updated", "quest=1", func(over string) { ran = append(ran, "second:"+over) })
+	now = now.Add(time.Second)
+	g.submit(h, "quest_updated", "quest=1", func(over string) { ran = append(ran, "third:"+over) })
+
+	key := "9|quest_updated|quest=1"
+	g.mu.Lock()
+	coalesced := g.coalesced[key]
+	g.mu.Unlock()
+	if coalesced != 1 {
+		t.Fatalf("expected 1 coalesced (second overwritten by third), got %d", coalesced)
+	}
+	now = now.Add(10 * time.Second)
+	g.release(h, key)
+	if len(ran) != 2 || ran[0] != "first:" || ran[1] != "third:" {
+		t.Fatalf("expected [first: third:], got %v", ran)
+	}
+}

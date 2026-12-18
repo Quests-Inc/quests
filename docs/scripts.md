@@ -121,6 +121,24 @@ hooks, and the texts that embed it), each a link. «Запустить на…»
 - Right click on a script in the list: rename, purpose (second menu), «Запечь в кастомную ноду…» (a copy of the whole script), delete.
 - Ctrl / Cmd picks without the selection mode, in the script editor and on the map: ctrl+click a card, ctrl+drag a frame.
 
-The editor's port dots and wires are coloured by the type they carry (a legend sits under the palette); the code of a Code
-node and of a custom node's form is written with syntax highlighting (`shared/ui/CodeArea`, the same palette as markdown
-code blocks).
+The editor's port dots and wires are coloured by the type they carry (a collapsible legend sits at the bottom-left of the
+canvas); node cards show inline-editable widgets for their main parameters, and the right inspector opens as a floating
+drawer over the canvas. The code of a Code node and of a custom node's form is written with syntax highlighting
+(`shared/ui/CodeArea`, the same palette as markdown code blocks).
+
+## Timeouts, limits and versioning
+
+| Source | Execution timeout | Queue validity (`ValidFor`) |
+|---|---|---|
+| `hook` | 30–600 s (`timeout_sec`) | 24 h |
+| `once` step | up to 6 h | 24 h |
+| `emit` | 20 s | 24 h |
+| `poll` step | 60 s | 10 min |
+| `note` check | 60 s | 30 min |
+| `embed` / `try` | 60 s | 2 min |
+
+Subsequent Code nodes in a multi-node graph receive `ValidFor: 24h` (`bindingOfJob`).
+
+- **Environment cap (`MaxEnvBytes = 32 KiB`)**: at claim time, non-secret variables are trimmed (reverse alphabetical) if the environment exceeds 32 KiB. The server logs the trim/overflow for the administrator, sets `QUESTS_ENV_TRUNCATED` / `QUESTS_ENV_OVERFLOW=1` in the job environment, and `quests-runner` writes a warning to the job's `stderr`.
+- **Versioning**: bindings pin `(script_id, version)`; position-only edits (`moveOnly`) update `script_version` in place. Embedded scripts (`script=N{…}`) resolve the latest version on click and pin `script:<id>:<version>` while waiting for a runner. Custom nodes are not versioned: editing a custom node while a job is waiting causes `Resume` to fail instead of silently running a different graph.
+- **Signals (`SIGKILL`)**: on Unix (`exec_unix.go`), `quests-runner` kills the process group with `SIGKILL` (no `SIGTERM`) on timeout or cancellation; runner scripts should be idempotent.

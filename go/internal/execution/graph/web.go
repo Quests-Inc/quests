@@ -384,7 +384,7 @@ func (g Graph) UsesNetwork(reg Registry) []string {
 }
 
 // EventFamilies are the kinds of event `source.signal` can be set to read; `any` gives the common ports only.
-var EventFamilies = map[string]bool{"any": true, "quest": true, "step": true, "note": true, "value": true, "attachment": true, "template": true}
+var EventFamilies = map[string]bool{"any": true, "quest": true, "step": true, "note": true, "value": true, "attachment": true, "template": true, "repository": true}
 
 // EventSourceParams are the parameters of `source.signal`: which family of events the ports are shaped for (a hook script knows
 // what its hook waits for), and, for a variable, the kind of owner the `ref` output points at.
@@ -404,7 +404,7 @@ func eventSourcePorts(raw json.RawMessage) ([]Port, []Port, error) {
 		p.Family = "any"
 	}
 	if !EventFamilies[p.Family] {
-		return nil, nil, fmt.Errorf("параметр %q: any, quest, step, note, value, attachment или template", "family")
+		return nil, nil, fmt.Errorf("параметр %q: any, quest, step, note, value, attachment, template или repository", "family")
 	}
 	out := []Port{req("kind", TStr), req("title", TStr), req("detail", TStr), req("event", TDoc)}
 	switch p.Family {
@@ -427,6 +427,8 @@ func eventSourcePorts(raw json.RawMessage) ([]Port, []Port, error) {
 		out = append(out, req("attachment_id", TInt), req("owner_type", TStr), req("owner_id", TInt))
 	case "template":
 		out = append(out, req("ref", TRefTemplate), req("secrets", TSecret), req("template_id", TInt), req("period", TStr))
+	case "repository":
+		out = append(out, req("repository_id", TInt), req("slug", TStr), req("ref", TStr), req("tip", TStr), req("actor", TStr))
 	}
 	return nil, out, nil
 }

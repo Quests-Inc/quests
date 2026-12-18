@@ -80,7 +80,7 @@ async function rig() {
 test('ноды графа становятся карточками поля: центр и размер, как у карты', async () => {
   const { cv } = await rig()
   expect(cv.views.map((v) => v.id)).toEqual([1, 2, 3])
-  expect(cv.views.every((v) => v.w === 220 && v.h > 0)).toBe(true)
+  expect(cv.views.every((v) => v.w === 256 && v.h > 0)).toBe(true)
   expect(cv.view(2)?.type).toBe('code')
   expect(cv.view(99)).toBeUndefined()
   expect(cv.mini?.nodes).toHaveLength(3) // миникарта карты рисует и их

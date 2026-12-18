@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -134,7 +135,8 @@ func subjectEnv(j execution.RunnerJob, env map[string]string) map[string]string 
 // jobEnv is the environment a runner gets. Link inputs and the code node's own variables go in first. Named values
 // override those variables (so one script can read a note's REF). Secrets override values: a credential keeps the name.
 // Values are dropped, newest name last, when the whole environment would pass 32 KiB; secrets and QUESTS_* stay.
-func jobEnv(secrets, links, values map[string]string) map[string]string {
+// Returns the environment, the names of any dropped variables, and whether secrets/links alone still exceed MaxEnvBytes.
+func jobEnv(secrets, links, values map[string]string) (map[string]string, []string, bool) {
 	env := make(map[string]string, len(secrets)+len(links)+len(values))
 	for k, v := range links {
 		env[k] = v
@@ -151,13 +153,22 @@ func jobEnv(secrets, links, values map[string]string) map[string]string {
 		env[k] = v
 	}
 	if envBytes(env) <= graph.MaxEnvBytes {
-		return env
+		return env, nil, false
 	}
 	sort.Strings(droppable)
+	var dropped []string
 	for i := len(droppable) - 1; i >= 0 && envBytes(env) > graph.MaxEnvBytes; i-- {
 		delete(env, droppable[i])
+		dropped = append(dropped, droppable[i])
 	}
-	return env
+	overflow := envBytes(env) > graph.MaxEnvBytes
+	if len(dropped) > 0 {
+		env["QUESTS_ENV_TRUNCATED"] = strings.Join(dropped, ",")
+	}
+	if overflow {
+		env["QUESTS_ENV_OVERFLOW"] = "1"
+	}
+	return env, dropped, overflow
 }
 
 func envBytes(env map[string]string) int {
@@ -209,11 +220,20 @@ func (h *Handler) runnerPoll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if job != nil {
+			env, dropped, overflow := jobEnv(h.jobSecrets(r.Context(), *job), job.Env, h.jobValues(r.Context(), *job))
+			if len(dropped) > 0 {
+				log.Printf("runner job %d (ws=%d): env trimmed past %d KiB (dropped %d: %s)",
+					job.ID, wsctx.From(r.Context()), graph.MaxEnvBytes>>10, len(dropped), strings.Join(dropped, ", "))
+			}
+			if overflow {
+				log.Printf("runner job %d (ws=%d): secrets/links alone exceed %d KiB (%d bytes)",
+					job.ID, wsctx.From(r.Context()), graph.MaxEnvBytes>>10, envBytes(env))
+			}
 			writeJSON(w, 200, jobPayload{
 				ID: job.ID, LeaseID: job.LeaseID, LeaseSeconds: int(runnerLease / time.Second),
 				Kind: job.Kind, Title: job.Title, Command: job.Command, TimeoutSeconds: job.TimeoutSeconds,
 				AttemptNo: job.AttemptNo, QuestID: job.QuestID, StepID: job.StepID, TemplateID: job.TemplateID, NoteID: job.NoteID,
-				Env: subjectEnv(*job, jobEnv(h.jobSecrets(r.Context(), *job), job.Env, h.jobValues(r.Context(), *job))),
+				Env: subjectEnv(*job, env),
 			})
 			return
 		}

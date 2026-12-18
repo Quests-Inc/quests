@@ -10,11 +10,14 @@ import (
 )
 
 func TestJobEnvValuesOverrideCodeVarsSecretsWin(t *testing.T) {
-	env := jobEnv(
+	env, dropped, overflow := jobEnv(
 		map[string]string{"TOKEN": "secret"},
 		map[string]string{"REF": "baked", "QUESTS_IN_N1_X": "1"},
 		map[string]string{"REF": "from-note", "STR": "3", "TOKEN": "nope", "QUESTS_SUBJECT_ID": "9"},
 	)
+	if len(dropped) != 0 || overflow {
+		t.Fatalf("unexpected trim: dropped=%v overflow=%v", dropped, overflow)
+	}
 	if env["REF"] != "from-note" || env["STR"] != "3" || env["TOKEN"] != "secret" || env["QUESTS_IN_N1_X"] != "1" {
 		t.Fatalf("env = %v", env)
 	}
@@ -24,12 +27,25 @@ func TestJobEnvValuesOverrideCodeVarsSecretsWin(t *testing.T) {
 }
 
 func TestJobEnvDropsValuesPastTheCap(t *testing.T) {
-	env := jobEnv(nil, map[string]string{"KEEP": "1"}, map[string]string{"BIG": strings.Repeat("x", 40<<10)})
+	env, dropped, overflow := jobEnv(nil, map[string]string{"KEEP": "1"}, map[string]string{"BIG": strings.Repeat("x", 40<<10)})
 	if env["KEEP"] != "1" {
 		t.Fatalf("link lost: %v", env)
 	}
 	if _, ok := env["BIG"]; ok {
 		t.Fatal("oversized value kept")
+	}
+	if len(dropped) != 1 || dropped[0] != "BIG" || env["QUESTS_ENV_TRUNCATED"] != "BIG" || overflow {
+		t.Fatalf("expected BIG in dropped/QUESTS_ENV_TRUNCATED without overflow, got dropped=%v env=%v overflow=%v", dropped, env["QUESTS_ENV_TRUNCATED"], overflow)
+	}
+}
+
+func TestJobEnvReportsOverflowWhenSecretsExceedCap(t *testing.T) {
+	env, dropped, overflow := jobEnv(map[string]string{"SECRET": strings.Repeat("s", 40<<10)}, nil, map[string]string{"VAL": "1"})
+	if !overflow || env["QUESTS_ENV_OVERFLOW"] != "1" {
+		t.Fatalf("expected overflow=true and QUESTS_ENV_OVERFLOW=1, got overflow=%v", overflow)
+	}
+	if len(dropped) != 1 || dropped[0] != "VAL" {
+		t.Fatalf("expected VAL dropped, got %v", dropped)
 	}
 }
 

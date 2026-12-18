@@ -273,6 +273,9 @@ func (h *Hub) Publish(kind string, opts PublishOpts) Payload {
 	for k, v := range opts.Extra {
 		payload[k] = v
 	}
+	if opts.Origin != "" {
+		payload["origin"] = opts.Origin
+	}
 	h.recent = append(h.recent, payload)
 	if len(h.recent) > HistorySize {
 		h.recent = h.recent[len(h.recent)-HistorySize:]
@@ -358,6 +361,7 @@ type PublishOpts struct {
 	Significance string
 	StepTitle    string
 	Automated    bool
+	Origin       string
 	Extra        map[string]any
 }
 

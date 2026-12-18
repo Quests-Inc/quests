@@ -112,7 +112,22 @@ func (h scriptHost) Source(ctx context.Context, n graph.Node) (map[string]any, e
 	return nil, fmt.Errorf("источник %q ещё не подключён", n.Type)
 }
 
+type originCtxKey struct{}
+
+func withOrigin(ctx context.Context, origin string) context.Context {
+	if origin == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, originCtxKey{}, origin)
+}
+
+func originFrom(ctx context.Context) string {
+	s, _ := ctx.Value(originCtxKey{}).(string)
+	return s
+}
+
 func (h scriptHost) Sink(ctx context.Context, n graph.Node, in map[string]graph.Token) error {
+	ctx = withOrigin(ctx, h.subj.Origin)
 	switch n.Type {
 	case "sink.note_verdict":
 		return h.r.sinkNoteVerdict(ctx, in)

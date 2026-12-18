@@ -31,14 +31,16 @@
     display: flex;
     align-items: flex-start;
     gap: 0.6rem;
-    max-height: 7rem;
+    max-height: 6.5rem;
     overflow: auto;
-    padding: 0.55rem 0.85rem;
+    padding: 0.5rem 0.8rem;
     border: 1px solid color-mix(in srgb, var(--color-danger, #b54a3a) 55%, var(--color-border, #333));
     border-radius: var(--pill-radius, 12px);
-    background: color-mix(in srgb, var(--color-danger, #b54a3a) 14%, var(--pill-bg, #0f0f0f));
+    background: color-mix(in srgb, var(--color-danger, #b54a3a) 18%, color-mix(in srgb, var(--pill-bg, #0f0f0f) 92%, transparent));
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
     color: var(--color-danger, #b54a3a);
-    font-size: var(--text-sm, 0.875rem);
+    font-size: var(--text-xs, 0.8rem);
   }
   .problems__icon {
     flex: none;

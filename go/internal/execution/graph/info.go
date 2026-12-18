@@ -26,4 +26,7 @@ type NodeInfo struct {
 	// Description and Fields: of a custom node; Fields are what the inspector offers to edit.
 	Description string        `json:"description,omitempty"`
 	Fields      []CustomField `json:"fields,omitempty"`
+	// CardWidth and CardRowHeight let a node override the editor's default card box width and row height.
+	CardWidth     int `json:"card_width,omitempty"`
+	CardRowHeight int `json:"card_row_height,omitempty"`
 }

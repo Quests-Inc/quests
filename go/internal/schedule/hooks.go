@@ -142,6 +142,15 @@ func (r *CheckRunner) DispatchHooks(p events.Payload) {
 					log.Printf("hooks: switch off %d: %v", h.ID, err)
 				}
 				log.Printf("hooks: hook %d switched off: %s", h.ID, over)
+				if r.Hub != nil {
+					silent := ""
+					r.Hub.Publish("hook_disabled", events.PublishOpts{
+						Workspace: ws, Title: h.Name, Detail: over,
+						Toast: true, Source: "system", Sound: &silent,
+						Significance: "insignificant", Automated: true,
+						Extra: map[string]any{"hook_id": h.ID},
+					})
+				}
 				return
 			}
 			if err := r.startHook(ctx, h, p, ws, chain); err != nil {

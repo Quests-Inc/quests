@@ -211,7 +211,8 @@ func (r *CheckRunner) noteChanged(ctx context.Context, id int64, title, detail s
 	silent := ""
 	r.Hub.Publish("note_updated", events.PublishOpts{
 		Workspace: wsctx.From(ctx), Title: title, Toast: false, Source: "system", Sound: &silent,
-		Extra: map[string]any{"note_id": id},
+		Origin: originFrom(ctx),
+		Extra:  map[string]any{"note_id": id},
 	})
 }
 
