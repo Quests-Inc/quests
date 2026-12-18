@@ -32,6 +32,7 @@ type settledEmit struct {
 	Applied bool          `json:"applied,omitempty"`
 	Closed  bool          `json:"closed,omitempty"`
 	RollID  int64         `json:"roll_id,omitempty"`
+	QuestID int64         `json:"quest_id,omitempty"`
 	FailMsg string        `json:"fail_msg,omitempty"`
 	Err     string        `json:"err,omitempty"` // why this attempt failed, retried or not
 	Spec    *resolvedSpec `json:"spec,omitempty"`
@@ -96,11 +97,33 @@ func (r *CheckRunner) sinkTemplate(ctx context.Context, subj runSubject, n graph
 		msg, _ := in["message"].Value.(string)
 		execErr = errors.New(msg)
 	}
-	res, err := settleEmitAttempt(ctx, r.Store, tmpl, subj.Period, when, out, info, execErr)
+	periodKey := subj.Period
+	immediate := periodKey == ""
+	if immediate {
+		prefix := "run"
+		if subj.SourceKind == execution.RunSourceHook {
+			prefix = "hook"
+		}
+		periodKey = fmt.Sprintf("%s:%d:%d", prefix, subj.RunID, when.UnixNano())
+	}
+	res, err := settleEmitAttempt(ctx, r.Store, tmpl, periodKey, when, out, info, execErr)
 	if err != nil {
 		return err
 	}
-	raw, err := json.Marshal(settledEmit{Applied: true, RollID: res.RollID, FailMsg: res.FailMsg, Err: res.Err, Spec: res.Spec})
+	settled := settledEmit{Applied: true, RollID: res.RollID, FailMsg: res.FailMsg, Err: res.Err, Spec: res.Spec}
+	if immediate {
+		if execErr != nil {
+			return execErr
+		}
+		if res.Spec != nil {
+			qid, cerr := createQuestFromTemplate(ctx, r.Store, r.Hub, tmpl, periodKey, when, nil, res.Spec, res.RollID, "По скрипту ("+periodKey+")", "скрипт")
+			if cerr != nil {
+				return cerr
+			}
+			settled.QuestID = qid
+		}
+	}
+	raw, err := json.Marshal(settled)
 	if err != nil {
 		return err
 	}

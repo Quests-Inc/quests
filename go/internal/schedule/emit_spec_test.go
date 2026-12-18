@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"encoding/json"
 	"math/rand"
 	"reflect"
 	"strings"
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	"github.com/quests-inc/quests/go/internal/automation"
+	"github.com/quests-inc/quests/go/internal/execution"
+	"github.com/quests-inc/quests/go/internal/execution/graph"
 	"github.com/quests-inc/quests/go/internal/journal"
 	"github.com/quests-inc/quests/go/internal/platform/events"
 	"github.com/quests-inc/quests/go/internal/platform/pgtest"
@@ -250,5 +253,63 @@ func TestMaterializeDueHonoursTemplateLimits(t *testing.T) {
 	var status, msg string
 	if err := st.DB.QueryRow(`SELECT status, message FROM templateemitattempt WHERE template_id = 9`).Scan(&status, &msg); err != nil || status != "bad_spec" || !strings.Contains(msg, "2 steps, limit 1") {
 		t.Fatalf("attempt = %q %q (%v)", status, msg, err)
+	}
+}
+
+func TestSinkTemplateCreateFromHookMaterializesImmediately(t *testing.T) {
+	ctx := bg()
+	st := openEmitSpecDB(t)
+	r := NewCheckRunner(st, events.New())
+
+	insertTemplate(t, st, 10, `title, freq, timezone, enabled, emit_mode`, `'CI · Пайплайн', 'daily', 'UTC', 0, 'fixed'`)
+
+	rawGraph := json.RawMessage(`{
+		"nodes": [
+			{"id": 1, "type": "source.signal"},
+			{"id": 2, "type": "source.template", "params": {"id": 10}},
+			{"id": 3, "type": "sink.template_create"}
+		],
+		"edges": [
+			{"from": {"node": 1, "port": "event"}, "to": {"node": 3, "port": "doc"}},
+			{"from": {"node": 2, "port": "ref"}, "to": {"node": 3, "port": "ref"}}
+		]
+	}`)
+	sc, err := st.Execution.CreateScript(ctx, "hook-ci", "hook", rawGraph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g graph.Graph
+	if err := json.Unmarshal(rawGraph, &g); err != nil {
+		t.Fatal(err)
+	}
+	runID, _, err := r.startRunID(ctx, "hook:8", &sc.ID, g, runSubject{
+		Type:       "workspace",
+		ID:         1,
+		Event:      map[string]any{"title": "CI · demo (main)", "steps": []any{map[string]any{"title": "lint"}}},
+		SourceKind: execution.RunSourceHook,
+		SourceID:   8,
+		Origin:     "hook:8",
+	}, runBinding{})
+	if err != nil {
+		t.Fatalf("startRunID: %v", err)
+	}
+	if runID == 0 {
+		t.Fatal("expected non-zero runID")
+	}
+
+	var qid int64
+	var title string
+	if err := st.DB.QueryRow(`SELECT id, title FROM quest WHERE template_id = 10`).Scan(&qid, &title); err != nil {
+		t.Fatalf("quest not created: %v", err)
+	}
+	if title != "CI · demo (main)" {
+		t.Fatalf("quest title = %q, want %q", title, "CI · demo (main)")
+	}
+	var outcome string
+	if err := st.DB.QueryRow(`SELECT outcome FROM templateemitroll WHERE template_id = 10`).Scan(&outcome); err != nil {
+		t.Fatalf("emit roll missing: %v", err)
+	}
+	if outcome != "materialized" {
+		t.Fatalf("roll outcome = %q, want materialized", outcome)
 	}
 }

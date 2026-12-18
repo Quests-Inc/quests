@@ -403,28 +403,7 @@ func materializeManual(ctx context.Context, st *store.Store, hub *events.Hub, te
 	if err != nil {
 		return 0, err
 	}
-	tzName := tmpl.Timezone
-	if tzName == "" {
-		tzName = defaultTZ()
-	}
-	loc, err := time.LoadLocation(tzName)
-	if err != nil {
-		loc, _ = time.LoadLocation(defaultTZ())
-		if loc == nil {
-			loc = time.UTC
-		}
-	}
-	localNow := now.In(loc)
 	key := fmt.Sprintf("%s%d", manualPeriodPrefix, now.UnixNano())
-
-	emitMode := strings.ToLower(strings.TrimSpace(tmpl.EmitMode))
-	var deadline *time.Time
-	var duration *int
-	if emitMode == "surprise" || emitMode == "random" || emitMode == "chance" {
-		deadline, duration = surpriseDeadline(tmpl, now)
-	} else {
-		deadline, duration = fixedDeadline(tmpl, localNow, loc)
-	}
 
 	usePool := emitUsesPool(ctx, st, tmpl)
 	var poolRollID int64
@@ -442,6 +421,40 @@ func materializeManual(ctx context.Context, st *store.Store, hub *events.Hub, te
 		poolRollID = res.RollID
 		spec = res.Spec
 	}
+	return createQuestFromTemplate(ctx, st, hub, tmpl, key, now, rng, spec, poolRollID, "Ручной эмит ("+key+")", "ручной эмит")
+}
+
+// createQuestFromTemplate materializes a quest from a template and an optional resolvedSpec, attaches tags,
+// marks any emit roll as materialized, and publishes quest_appeared / template_emitted.
+func createQuestFromTemplate(ctx context.Context, st *store.Store, hub *events.Hub, tmpl templateRow, key string, now time.Time, rng *rand.Rand, spec *resolvedSpec, poolRollID int64, detail, emitAction string) (int64, error) {
+	if rng == nil {
+		rng = rand.New(rand.NewSource(time.Now().UnixNano()))
+	}
+	if now.IsZero() {
+		now = timeutil.NowUTC()
+	}
+	tzName := tmpl.Timezone
+	if tzName == "" {
+		tzName = defaultTZ()
+	}
+	loc, err := time.LoadLocation(tzName)
+	if err != nil {
+		loc, _ = time.LoadLocation(defaultTZ())
+		if loc == nil {
+			loc = time.UTC
+		}
+	}
+	localNow := now.In(loc)
+
+	emitMode := strings.ToLower(strings.TrimSpace(tmpl.EmitMode))
+	var deadline *time.Time
+	var duration *int
+	if emitMode == "surprise" || emitMode == "random" || emitMode == "chance" {
+		deadline, duration = surpriseDeadline(tmpl, now)
+	} else {
+		deadline, duration = fixedDeadline(tmpl, localNow, loc)
+	}
+
 	var steps []journal.Step
 	if spec != nil && len(spec.Steps) > 0 {
 		steps = spec.Steps
@@ -496,7 +509,7 @@ func materializeManual(ctx context.Context, st *store.Store, hub *events.Hub, te
 	if err := attachTags(ctx, st, tmpl, createdQ.ID, spec); err != nil {
 		return 0, err
 	}
-	if usePool && poolRollID != 0 {
+	if poolRollID != 0 {
 		st.Automation.MarkEmitRollMaterialized(ctx, poolRollID, now)
 	}
 	qid := createdQ.ID
@@ -506,14 +519,15 @@ func materializeManual(ctx context.Context, st *store.Store, hub *events.Hub, te
 			QuestID:      &qid,
 			Title:        createdQ.Title,
 			Description:  createdQ.Description,
-			Detail:       "Ручной эмит (" + key + ")",
+			Detail:       detail,
 			Toast:        true,
 			Source:       "system",
 			Significance: string(createdQ.Significance),
 			Automated:    createdQ.Automated,
 			Sound:        strPtr("quest_created"),
+			Origin:       originFrom(ctx),
 		})
-		publishTemplateEvent(ctx, hub, "template_emitted", tmpl, key, "ручной эмит", &qid)
+		publishTemplateEvent(ctx, hub, "template_emitted", tmpl, key, emitAction, &qid)
 	}
 	return qid, nil
 }

@@ -99,7 +99,7 @@ func (h *Handler) pipelines(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stepRows, err := h.DB.QueryContext(r.Context(), `
-		SELECT s.id, s.quest_id, s.title, s.done, s.progress_current, s.progress_total, s.run_on, s.run_status
+		SELECT s.id, s.quest_id, s.title, s.progress_current, s.progress_total, s.run_on, s.run_status
 		FROM queststep s
 		JOIN quest q ON q.id = s.quest_id
 		WHERE q.pipeline_repo_id = ? AND q.workspace_id = ? AND q.deleted_at IS NULL
@@ -114,13 +114,12 @@ func (h *Handler) pipelines(w http.ResponseWriter, r *http.Request) {
 	for stepRows.Next() {
 		var st PipelineStep
 		var qid int64
-		var done int
 		var runOn, runStatus sql.NullString
-		if err := stepRows.Scan(&st.ID, &qid, &st.Title, &done, &st.ProgressCurrent, &st.ProgressTotal, &runOn, &runStatus); err != nil {
+		if err := stepRows.Scan(&st.ID, &qid, &st.Title, &st.ProgressCurrent, &st.ProgressTotal, &runOn, &runStatus); err != nil {
 			httpx.WriteErr(w, 500, err.Error())
 			return
 		}
-		st.Done = done != 0
+		st.Done = st.ProgressTotal > 0 && st.ProgressCurrent >= st.ProgressTotal
 		if runOn.Valid && runOn.String != "" {
 			st.RunOn = &runOn.String
 		}
