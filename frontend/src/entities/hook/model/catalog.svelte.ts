@@ -33,6 +33,7 @@ export const FAMILY_WORDS: Record<string, string> = {
   value: 'Переменная',
   attachment: 'Вложение',
   template: 'Шаблон',
+  repository: 'Репозиторий',
 }
 
 /** Event kinds with the short aliases (`complete`, `note`…) unfolded into the kinds they mean. */
