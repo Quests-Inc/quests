@@ -27,8 +27,8 @@
         width: 220,
         errorCorrectionLevel: 'M',
       })
-    } catch (e: any) {
-      error = e?.message || 'не удалось сгенерировать QR'
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'не удалось сгенерировать QR'
     } finally {
       busy = false
     }

@@ -44,6 +44,94 @@
   }
 }
 
+.attpage .attpage__chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.3rem;
+  border: 1px solid var(--color-border, #333);
+  border-radius: var(--radius-sm, 3px);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.65rem;
+  color: var(--color-fg-muted, #9a9a9a);
+}
+
+.attpage .attpage__chip--warn {
+  color: var(--color-danger, #b54a3a);
+  border-color: currentColor;
+}
+
+.attpage .attpage__chip--fresh {
+  color: var(--color-accent, #c9a227);
+  border-color: currentColor;
+}
+
+.attpage .attpage__acts {
+  flex: 0 0 auto;
+  display: flex;
+  opacity: 0.35;
+  transition: opacity 0.12s;
+}
+
+.attpage .attpage__item:hover .attpage__acts,
+.attpage .attpage__item--on .attpage__acts,
+.attpage .attpage__item:focus-within .attpage__acts {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .attpage .attpage__acts {
+    opacity: 1;
+  }
+}
+
+.attpage .attpage__ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md, 4px);
+  background: transparent;
+  color: var(--color-fg-muted, #9a9a9a);
+  text-decoration: none;
+}
+
+.attpage .attpage__ico:hover:not(:disabled) {
+  color: var(--color-fg, #e8e8e8);
+  background: color-mix(in srgb, var(--color-fg, #e8e8e8) 8%, transparent);
+}
+
+.attpage .attpage__ico--danger:hover:not(:disabled) {
+  color: var(--color-danger, #b54a3a);
+  background: color-mix(in srgb, var(--color-danger, #b54a3a) 14%, transparent);
+}
+
+.attpage .attpage__ico:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.attpage .attpage__file-input {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .attpage--detail .attpage__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .attpage--detail .attpage__list {
+    display: none;
+  }
+
+  .attpage .attpage__item {
+    padding-inline: 0.75rem;
+  }
+}
+
 .attpage .attpage__select {
   display: inline-flex;
   align-items: center;

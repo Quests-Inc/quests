@@ -52,8 +52,8 @@
   async function load() {
     try {
       tokens = (await fetchTokens())?.tokens ?? []
-    } catch (e: any) {
-      error = e?.message || 'не удалось загрузить токены'
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'не удалось загрузить токены'
     }
   }
   onMount(load)
@@ -75,8 +75,8 @@
       kind = ''
       ttlDays = 90
       await load()
-    } catch (e: any) {
-      error = e?.message || 'не удалось создать токен'
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'не удалось создать токен'
     } finally {
       busy = false
     }
@@ -88,8 +88,8 @@
     try {
       await revokeToken(t.id)
       tokens = tokens.filter((x) => x.id !== t.id)
-    } catch (e: any) {
-      error = e?.message || 'не удалось отозвать'
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'не удалось отозвать'
     }
   }
 
@@ -98,8 +98,8 @@
     try {
       await revokeExpiredTokens()
       await load()
-    } catch (e: any) {
-      error = e?.message || 'не удалось очистить просроченные'
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'не удалось очистить просроченные'
     }
   }
 

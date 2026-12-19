@@ -80,6 +80,10 @@
     { id: 'owner', label: 'По владельцу' },
     { id: 'type', label: 'По типу' },
   ] as const
+  const VIEWS = [
+    { id: 'list', label: 'Список', icon: 'list' },
+    { id: 'cards', label: 'Карточки', icon: 'grid' },
+  ] as const
 
   let search = $state('')
   let sort = $state('new')
@@ -91,9 +95,7 @@
   function openSort() {
     if (!sortButton) return
     const rect = sortButton.getBoundingClientRect()
-    sortX = rect.left
-    sortY = rect.bottom + 4
-    sortOpen = true
+    sortX = rect.left; sortY = rect.bottom + 4; sortOpen = true
   }
   let groupBy = $state<'none' | 'owner' | 'type'>('none')
   let groupOpen = $state(false)
@@ -105,14 +107,8 @@
   function openGroup() {
     if (!groupButton) return
     const rect = groupButton.getBoundingClientRect()
-    groupX = rect.left
-    groupY = rect.bottom + 4
-    groupOpen = true
+    groupX = rect.left; groupY = rect.bottom + 4; groupOpen = true
   }
-  const VIEWS = [
-    { id: 'list', label: 'Список', icon: 'list' },
-    { id: 'cards', label: 'Карточки', icon: 'grid' },
-  ] as const
   let view = $state<'list' | 'cards'>('cards')
   let viewIndex = $derived(VIEWS.findIndex((v) => v.id === view))
   let nextView = $derived(VIEWS[(viewIndex + 1) % VIEWS.length])
@@ -717,28 +713,6 @@
     font-weight: 600;
   }
 
-  .attpage__chip {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 0.3rem;
-    border: 1px solid var(--color-border, #3a3a3a);
-    border-radius: var(--radius-sm, 3px);
-    font-family: var(--font-mono, monospace);
-    font-size: 0.65rem;
-    color: var(--color-fg-muted, #9a9a9a);
-  }
-
-  .attpage__chip--warn {
-    color: var(--color-danger, #b54a3a);
-    border-color: currentColor;
-  }
-
-  .attpage__chip--fresh {
-    color: var(--color-accent, #c9a227);
-    border-color: currentColor;
-  }
-
   .attpage__cmt {
     margin: 0;
     font-size: var(--text-xs, 0.75rem);
@@ -761,73 +735,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .attpage__acts {
-    flex: 0 0 auto;
-    display: flex;
-    opacity: 0.35;
-    transition: opacity 0.12s;
-  }
-
-  .attpage__item:hover .attpage__acts,
-  .attpage__item--on .attpage__acts,
-  .attpage__item:focus-within .attpage__acts {
-    opacity: 1;
-  }
-
-  @media (hover: none) {
-    .attpage__acts {
-      opacity: 1;
-    }
-  }
-
-  :global(.attpage__ico) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.9rem;
-    height: 1.9rem;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-md, 4px);
-    background: transparent;
-    color: var(--color-fg-muted, #9a9a9a);
-    text-decoration: none;
-  }
-
-  :global(.attpage__ico):hover:not(:disabled) {
-    color: var(--color-fg, #e8e8e8);
-    background: color-mix(in srgb, var(--color-fg, #e8e8e8) 8%, transparent);
-  }
-
-  :global(.attpage__ico--danger):hover:not(:disabled) {
-    color: var(--color-danger, #b54a3a);
-    background: color-mix(in srgb, var(--color-danger, #b54a3a) 14%, transparent);
-  }
-
-  :global(.attpage__ico):disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  .attpage__file-input {
-    display: none;
-  }
-
-  /* Narrow screens: the panel takes over the whole page, ✕ returns to the list. */
-  @media (max-width: 860px) {
-    .attpage--detail .attpage__split {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .attpage--detail .attpage__list {
-      display: none;
-    }
-
-    .attpage__item {
-      padding-inline: 0.75rem;
-    }
   }
 
   /* Keep the open item distinct inside a multi-selection, including on hover. */

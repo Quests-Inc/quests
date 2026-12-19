@@ -111,8 +111,8 @@ export function groupByOwner(files: any[], ownerLabel: (a: any) => string) {
 }
 
 /** Files grouped by file kind label (e.g. from fileKind(a)), groups ordered by label. */
-export function groupByFileType(files: any[], typeOf: (a: any) => { key: string; label: string }) {
-  const m = new Map<string, { key: string; kind: string; id: number; title: string; files: any[] }>()
+export function groupByFileType<T>(files: T[], typeOf: (a: T) => { key: string; label: string }) {
+  const m = new Map<string, { key: string; kind: string; id: number; title: string; files: T[] }>()
   for (const a of files) {
     const { key, label } = typeOf(a)
     let g = m.get(key)
