@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import Picker from './Picker.svelte'
 
   /**
    * Where a command runs: one device or an ordered list. With several, the command goes to the first one that is
@@ -69,21 +70,15 @@
     </ol>
   {/if}
   {#if rest.length || !chosen.length}
-    <select
-      class="rpick__add"
-      aria-label={chosen.length ? 'Добавить устройство' : label}
+    <Picker
+      options={rest.map((r) => ({ id: r.label, label: `${r.label}${r.online ? '' : r.registered ? ' (офлайн)' : ' (не подключён)'}` }))}
       value=""
-      onchange={(e) => {
-        const v = e.currentTarget.value
-        if (v) set([...chosen, v])
-        e.currentTarget.value = ''
-      }}
-    >
-      <option value="" disabled>{chosen.length ? '+ ещё устройство (запасное)' : 'выберите устройство'}</option>
-      {#each rest as r (r.label)}
-        <option value={r.label}>{r.label}{r.online ? '' : r.registered ? ' (офлайн)' : ' (не подключён)'}</option>
-      {/each}
-    </select>
+      noneLabel={chosen.length ? '+ ещё устройство (запасное)' : 'выберите устройство'}
+      label={chosen.length ? 'Добавить устройство' : label}
+      searchable={rest.length > 6}
+      showDot={false}
+      onChange={(v) => { if (v) set([...chosen, v]) }}
+    />
   {/if}
   {#if chosen.length > 1}
     <p class="rpick__hint">Команда уйдёт на первое доступное устройство сверху и перейдёт к следующему, если оно не отвечает.</p>

@@ -26,11 +26,13 @@ test('default runner uses registered choices and preserves ordered fallback runn
     await tick()
     flushSync()
     expect(target.querySelector('input[type=text]')).toBeNull()
-    const select = target.querySelector('select')!
-    expect([...select.options].map((o) => o.value)).toEqual(['', 'laptop'])
-    expect(select.textContent).toContain('офлайн')
-    select.value = 'laptop'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    const trigger = target.querySelector('button.picker') as HTMLButtonElement
+    trigger.click()
+    await tick()
+    flushSync()
+    const opts = [...target.querySelectorAll('[role="option"]')]
+    expect(opts.map((o) => o.textContent?.trim())).toEqual(['+ ещё устройство (запасное)', 'laptop (офлайн)'])
+    ;(opts[1] as HTMLButtonElement).click()
     flushSync()
     target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await tick()

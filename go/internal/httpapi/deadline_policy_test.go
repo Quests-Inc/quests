@@ -73,17 +73,25 @@ func TestDeadlineSourceAndPolicyParity(t *testing.T) {
 	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	hard := create(map[string]any{"deadline_at": past, "duration_seconds": 0, "expire_on_deadline": true})
 	soft := create(map[string]any{"deadline_at": past, "duration_seconds": 3600, "expire_on_deadline": false})
+	fail := create(map[string]any{"deadline_at": past, "duration_seconds": 0, "deadline_action": "fail"})
+	if hard.DeadlineAction != "expire" || soft.DeadlineAction != "none" || fail.DeadlineAction != "fail" || !fail.ExpireOnDeadline {
+		t.Fatalf("unexpected deadline_action: hard=%s soft=%s fail=%s", hard.DeadlineAction, soft.DeadlineAction, fail.DeadlineAction)
+	}
+	due, err := s.Store.Journal.ActiveQuestsPastDeadline(t.Context(), time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
 	ids, err := s.Store.Journal.ActiveQuestIDsPastDeadline(t.Context(), time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(ids, hard.ID) || slices.Contains(ids, soft.ID) {
-		t.Fatalf("expiry still depends on window: %v", ids)
+	if !slices.Contains(ids, hard.ID) || !slices.Contains(ids, fail.ID) || slices.Contains(ids, soft.ID) {
+		t.Fatalf("expiry still depends on window: %v (due=%+v)", ids, due)
 	}
-	if hard.TimerTone == nil || *hard.TimerTone != "overdue" || soft.TimerTone != nil || soft.Urgent {
-		t.Fatalf("past deadline presentation: hard=%+v soft=%+v", hard, soft)
+	if hard.TimerTone == nil || *hard.TimerTone != "overdue" || fail.TimerTone == nil || *fail.TimerTone != "overdue" || soft.TimerTone != nil || soft.Urgent {
+		t.Fatalf("past deadline presentation: hard=%+v soft=%+v fail=%+v", hard, soft, fail)
 	}
-	for _, body := range []map[string]any{{"duration_seconds": -1}, {"expire_on_deadline": "yes"}, {"event_id": event["id"], "event_offset_seconds": -1}} {
+	for _, body := range []map[string]any{{"duration_seconds": -1}, {"expire_on_deadline": "yes"}, {"deadline_action": "archive"}, {"event_id": event["id"], "event_offset_seconds": -1}} {
 		w := doJSON(t, h, "PATCH", fmt.Sprintf("/api/quests/%d", fixed.ID), body, nil)
 		if w.Code != 422 {
 			t.Fatalf("invalid options accepted: %d %s", w.Code, w.Body.String())

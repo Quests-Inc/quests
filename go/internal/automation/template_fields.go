@@ -7,8 +7,75 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/quests-inc/quests/go/internal/journal"
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 )
+
+// TemplateRead is a quest template as the API sends it.
+type TemplateRead struct {
+	ID               int64          `json:"id"`
+	Title            string         `json:"title"`
+	Description      string         `json:"description"`
+	Pinned           bool           `json:"pinned"`
+	OverlayHidden    bool           `json:"overlay_hidden"`
+	SortOrder        int            `json:"sort_order"`
+	Freq             string         `json:"freq"`
+	Weekdays         string         `json:"weekdays"`
+	Monthdays        string         `json:"monthdays"`
+	CycleLength      int            `json:"cycle_length"`
+	CycleStart       string         `json:"cycle_start"`
+	CycleDays        string         `json:"cycle_days"`
+	Enabled          bool           `json:"enabled"`
+	Timezone         string         `json:"timezone"`
+	Significance     string         `json:"significance"`
+	EmitMode         string         `json:"emit_mode"`
+	EmitChance       float64        `json:"emit_chance"`
+	EmitLimits       map[string]any `json:"emit_limits"`
+	DurationSecs     *int           `json:"duration_seconds"`
+	ExpireOnDeadline bool           `json:"expire_on_deadline"`
+	DeadlineAction   string         `json:"deadline_action"`
+	DeadlineTime     *string        `json:"deadline_time"`
+	EmitWindowFrom   *string        `json:"emit_window_start"`
+	EmitWindowTo     *string        `json:"emit_window_end"`
+	EmitPoolCmd      *string        `json:"emit_pool_command"`
+	EmitRunOn        *string        `json:"emit_run_on"`
+	// ScriptID is the script that makes the quest instead of emit_pool_command (ADR-0003), read from its binding.
+	ScriptID         *int64  `json:"script_id"`
+	CategoryID       *int64  `json:"category_id"`
+	QuestlineID      *int64  `json:"questline_id"`
+	CategorySlug     *string `json:"category_slug"`
+	CategoryLabel    *string `json:"category_label"`
+	CategoryColor    *string `json:"category_color"`
+	QuestlineTitle   *string `json:"questline_title"`
+	QuestlineColor   *string `json:"questline_color"`
+	QuestlineIcon    *string `json:"questline_icon"`
+	QuestlineIconURL *string `json:"questline_icon_url"`
+	Automated        bool    `json:"automated"`
+	// EmitPoolLastOutcome is the outcome of the latest emit_pool roll, once there was one.
+	EmitPoolLastOutcome *string            `json:"emit_pool_last_outcome"`
+	CreatedAt           *string            `json:"created_at"`
+	UpdatedAt           *string            `json:"updated_at"`
+	Steps               []TemplateStepRead `json:"steps"`
+	Tags                []journal.Tag      `json:"tags"`
+}
+
+// TemplateStepRead is one step of a template.
+type TemplateStepRead struct {
+	ID                   int64   `json:"id"`
+	TemplateID           int64   `json:"template_id"`
+	Title                string  `json:"title"`
+	Description          string  `json:"description"`
+	SortOrder            int     `json:"sort_order"`
+	ProgressMin          int     `json:"progress_min"`
+	ProgressMax          int     `json:"progress_max"`
+	CheckCommand         *string `json:"check_command"`
+	CheckIntervalSeconds *int    `json:"check_interval_seconds"`
+	WaitPrevious         bool    `json:"wait_previous"`
+	RunMode              string  `json:"run_mode"`
+	RunOn                *string `json:"run_on"`
+	// ScriptID is the script the quest's step runs instead of a command (ADR-0003).
+	ScriptID *int64 `json:"script_id"`
+}
 
 func parseTagIDsFromBody(body map[string]any) ([]int64, bool, error) {
 	if raw, ok := body["tag_ids"]; ok {
@@ -55,11 +122,32 @@ func coerceInt64Slice(raw any) ([]int64, error) {
 	return out, nil
 }
 
+func parseTemplateDeadlineAction(body map[string]any, fallback string) (string, error) {
+	if rawAct, hasAct := body["deadline_action"]; hasAct && rawAct != nil {
+		sAct, ok := rawAct.(string)
+		if !ok {
+			return "", errBad("deadline_action must be one of: none, expire, fail")
+		}
+		parsed, valid := journal.ParseDeadlineAction(sAct)
+		if !valid {
+			return "", errBad("deadline_action must be one of: none, expire, fail")
+		}
+		return parsed, nil
+	}
+	if _, hasExp := body["expire_on_deadline"]; hasExp {
+		if asBool(body["expire_on_deadline"], true) {
+			return journal.DeadlineExpire, nil
+		}
+		return journal.DeadlineNone, nil
+	}
+	return fallback, nil
+}
+
 func scanTemplate(row rowScanner) (TemplateRead, error) {
 	var trMonthdays, trCycleStart, trCycleDays string
 	var trCycleLength int
 	var id int64
-	var title, desc, freq, weekdays, tz, sig, emitMode string
+	var title, desc, freq, weekdays, tz, sig, emitMode, deadlineAction string
 	var pinned, enabled, sortOrder, automated, expireOnDeadline int
 	var dur sql.NullInt64
 	var deadline, ewStart, ewEnd, emitPoolCommand, emitLimits, emitRunOn sql.NullString
@@ -70,7 +158,7 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 	var lTitle, lColor, lIcon, lCustom, lUpdated sql.NullString
 	var lID sql.NullInt64
 	err := row.Scan(
-		&id, &title, &desc, &pinned, &sortOrder, &dur, &expireOnDeadline, &freq, &weekdays, &trMonthdays, &trCycleLength, &trCycleStart, &trCycleDays,
+		&id, &title, &desc, &pinned, &sortOrder, &dur, &expireOnDeadline, &deadlineAction, &freq, &weekdays, &trMonthdays, &trCycleLength, &trCycleStart, &trCycleDays,
 		&enabled, &tz, &deadline, &sig, &emitMode, &emitChance,
 		&ewStart, &ewEnd, &emitPoolCommand, &emitLimits, &emitRunOn,
 		&catID, &lineID,
@@ -81,7 +169,8 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 		return TemplateRead{}, err
 	}
 	tr := TemplateRead{
-		ExpireOnDeadline: expireOnDeadline != 0,
+		ExpireOnDeadline: deadlineAction != "none" && (deadlineAction != "" || expireOnDeadline != 0),
+		DeadlineAction:   deadlineAction,
 		ID:               id, Title: title, Description: desc, Pinned: pinned > 0, OverlayHidden: pinned < 0, SortOrder: sortOrder,
 		Monthdays: trMonthdays, CycleLength: trCycleLength, CycleStart: trCycleStart, CycleDays: trCycleDays,
 		Freq: freq, Weekdays: weekdays, Enabled: enabled != 0, Timezone: tz,

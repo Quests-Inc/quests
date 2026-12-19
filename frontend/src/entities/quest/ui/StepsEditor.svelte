@@ -187,7 +187,16 @@
 
   .steps-ed__progress input[type='number'] {
     width: 3.4rem;
+    padding-inline: 0.35rem;
     text-align: center;
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  .steps-ed__progress input[type='number']::-webkit-inner-spin-button,
+  .steps-ed__progress input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
   }
 
   .steps-ed__row .steps-ed__range {

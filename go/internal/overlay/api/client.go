@@ -49,6 +49,7 @@ type Quest struct {
 	DeadlineAt       *string `json:"deadline_at"`
 	DurationSeconds  *int    `json:"duration_seconds"`
 	ExpireOnDeadline *bool   `json:"expire_on_deadline"`
+	DeadlineAction   string  `json:"deadline_action"`
 	CategorySlug     string  `json:"category_slug"`
 	Urgent           bool    `json:"urgent"`
 	Steps            []Step  `json:"steps"`

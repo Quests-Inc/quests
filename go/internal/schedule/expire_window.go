@@ -30,39 +30,47 @@ func deadlineSetWithOpenWindow(q journal.Quest) bool {
 	return !start.After(timeutil.EnsureUTC(q.UpdatedAt).Add(windowStartSynthSkew))
 }
 
-// ExpireOverdue marks active quests past deadline as expired and publishes events.
+// ExpireOverdue marks active quests past deadline as expired or failed and publishes events.
 func ExpireOverdue(ctx context.Context, st *store.Store, hub *events.Hub) ([]int64, error) {
 	now := timeutil.NowUTC()
-	ids, err := st.Journal.ActiveQuestIDsPastDeadline(ctx, now)
+	due, err := st.Journal.ActiveQuestsPastDeadline(ctx, now)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) == 0 {
+	if len(due) == 0 {
 		return nil, nil
 	}
 
-	expired := make([]int64, 0, len(ids))
-	for _, id := range ids {
-		q, err := st.Journal.GetQuest(ctx, id)
+	expired := make([]int64, 0, len(due))
+	for _, item := range due {
+		q, err := st.Journal.GetQuest(ctx, item.ID)
 		if err != nil {
 			continue
 		}
 		if q.Status != journal.StatusActive {
 			continue
 		}
-		q.Status = journal.StatusExpired
+		nextStatus := journal.StatusExpired
+		evKind := "quest_expired"
+		detail := "просрочено"
+		if item.Action == journal.DeadlineFail {
+			nextStatus = journal.StatusFailed
+			evKind = "quest_failed"
+			detail = "провалено после срока"
+		}
+		q.Status = nextStatus
 		q.UpdatedAt = now
-		updated, err := st.Journal.UpdateQuest(ctx, q, "quest_expired", "просрочено")
+		updated, err := st.Journal.UpdateQuest(ctx, q, evKind, detail)
 		if err != nil {
 			return expired, err
 		}
 		qid := updated.ID
-		hub.Publish("quest_expired", events.PublishOpts{
+		hub.Publish(evKind, events.PublishOpts{
 			Workspace:    wsctx.From(ctx),
 			QuestID:      &qid,
 			Title:        updated.Title,
 			Description:  updated.Description,
-			Detail:       "просрочено",
+			Detail:       detail,
 			Toast:        true,
 			Source:       "system",
 			Significance: string(updated.Significance),

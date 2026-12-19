@@ -60,6 +60,17 @@ export interface ChangeEvent {
 }
 
 //////////
+// source: deadline.go
+
+export const DeadlineNone = "none";
+export const DeadlineExpire = "expire";
+export const DeadlineFail = "fail";
+export interface DeadlineDue {
+  ID: number /* int64 */;
+  Action: string;
+}
+
+//////////
 // source: domain.go
 
 export type QuestStatus = string;
@@ -141,6 +152,7 @@ export interface Quest {
   DeadlineAt?: string;
   DurationSeconds?: number /* int */;
   ExpireOnDeadline?: boolean;
+  DeadlineAction: string;
   /**
    * Event binding. When EventID is set, DeadlineAt is derived from that event
    * independently of the urgency window and expiry policy.
@@ -219,6 +231,7 @@ export interface QuestCreate {
   deadline_at?: string;
   duration_seconds?: number /* int */;
   expire_on_deadline?: boolean;
+  deadline_action?: string;
   event_id?: number /* int64 */;
   event_edge: string;
   event_dir: string;
@@ -348,6 +361,7 @@ export interface QuestRead {
   deadline_at?: string;
   duration_seconds?: number /* int */;
   expire_on_deadline: boolean;
+  deadline_action: string;
   event_id?: number /* int64 */;
   event_edge: string;
   event_dir: string;

@@ -258,7 +258,7 @@
           <span class="btn__text">Добавить</span>
         </button>
       </form>
-      <p class="hint">Подпись на бейдже — до 6 символов; slug не меняется после создания.</p>
+      <p class="explain">Подпись на бейдже — до 6 символов; slug не меняется после создания.</p>
     {/if}
   </div>
 </ModalShell>

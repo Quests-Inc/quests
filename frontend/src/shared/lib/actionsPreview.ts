@@ -17,6 +17,7 @@ const FIELD_LABELS: Record<string, string> = {
   deadline_at: 'дедлайн',
   duration_seconds: 'окно, сек',
   expire_on_deadline: 'автопросрочка',
+  deadline_action: 'после срока',
   event_id: 'событие',
   event_edge: 'край события',
   event_dir: 'направление сдвига',

@@ -6,6 +6,7 @@
   import { valueTypeColor, valueTypeLabel } from '@/shared/lib/valueTip.ts'
   import ModalShell from './ModalShell.svelte'
   import ModalHead from './ModalHead.svelte'
+  import Picker from './Picker.svelte'
 
   let {
     open = false,
@@ -95,11 +96,14 @@
     <div class="value-edit__top">
       <label class="field">
         <span class="label">Тип</span>
-        <select bind:value={type} disabled={readonly || busy}>
-          {#each TYPES as item (item)}
-            <option value={item} style:color={valueTypeColor(item)}>{valueTypeLabel(item)}</option>
-          {/each}
-        </select>
+        <Picker
+          options={TYPES.map((item) => ({ id: item, label: valueTypeLabel(item), color: valueTypeColor(item) }))}
+          bind:value={type}
+          label="Тип"
+          disabled={readonly || busy}
+          searchable={false}
+          allowNone={false}
+        />
       </label>
     </div>
     <p class="value-edit__hint">Число или да/нет, либо формула: + − * / % , ! && || и сравнения, деление целых округляет вниз. Строка: текст как есть; с + или сравнением — формула; в кавычках — всегда текст.</p>

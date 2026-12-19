@@ -132,7 +132,7 @@
             disabled={phase === 'loading'}
             onkeydown={onPromptKeydown}
           />
-          <p class="hint">
+          <p class="explain">
             @ + название — подставить существующий квест/квестлайн/шаг. Ctrl/Cmd+Enter — сгенерировать план.
             Ничего не запишется без подтверждения.
           </p>
@@ -147,7 +147,7 @@
         </div>
       {:else}
         <div class="modal__body">
-          <p class="hint">Проверь план перед применением — можно вернуться и переформулировать.</p>
+          <p class="explain">Проверь план перед применением — можно вернуться и переформулировать.</p>
           <ul class="tree">
             {#each tree.questlines as line (line.id)}
               <li class="node node--questline">

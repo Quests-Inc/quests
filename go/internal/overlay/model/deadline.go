@@ -44,6 +44,9 @@ func deadlineState(q api.Quest, now time.Time) timeutil.DeadlineState {
 		return timeutil.DeadlineState{}
 	}
 	expire := q.ExpireOnDeadline == nil || *q.ExpireOnDeadline
+	if q.DeadlineAction != "" {
+		expire = q.DeadlineAction != "none"
+	}
 	return timeutil.DeadlineAt(&d, q.DurationSeconds, expire, now)
 }
 

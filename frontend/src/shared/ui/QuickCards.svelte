@@ -61,8 +61,9 @@
   }
 
   .qc__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--space-2, 0.5rem);
   }
 
@@ -70,6 +71,8 @@
     display: flex;
     align-items: flex-start;
     gap: var(--space-2, 0.5rem);
+    flex: 0 1 14.5rem;
+    width: min(100%, 14.5rem);
     padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
     background: var(--color-bg-raised, #1a1a1a);
     border: 1px solid var(--color-border, #333333);

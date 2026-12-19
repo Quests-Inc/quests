@@ -231,12 +231,25 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 			catID = c
 		}
 	}
-	expires := true
-	if body.ExpireOnDeadline != nil {
-		expires = *body.ExpireOnDeadline
+	deadlineAction := journal.DeadlineExpire
+	if body.DeadlineAction != nil {
+		act, ok := journal.ParseDeadlineAction(*body.DeadlineAction)
+		if !ok {
+			writeErr(w, http.StatusUnprocessableEntity, "deadline_action must be one of: none, expire, fail")
+			return
+		}
+		deadlineAction = act
+	} else if body.ExpireOnDeadline != nil {
+		if *body.ExpireOnDeadline {
+			deadlineAction = journal.DeadlineExpire
+		} else {
+			deadlineAction = journal.DeadlineNone
+		}
 	}
+	expires := deadlineAction != journal.DeadlineNone
 	q := journal.Quest{
 		ExpireOnDeadline: &expires,
+		DeadlineAction:   deadlineAction,
 		Title:            body.Title,
 		Description:      body.Description,
 		Status:           body.Status,

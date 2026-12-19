@@ -2,6 +2,7 @@
   import SettingsBlock from './SettingsBlock.svelte'
   import EmptyState from '@/shared/ui/EmptyState.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
+  import Picker from '@/shared/ui/Picker.svelte'
   import Toggle from '@/shared/ui/Toggle.svelte'
   import { setTextSuggestOn, setTextSuggestWords, textSuggestOn, textSuggestWords } from '@/shared/model/textSuggest.svelte.ts'
   import {
@@ -133,13 +134,18 @@
           </label>
           <label class="field">
             <span>Провайдер</span>
-            <select bind:value={provider}>
-              {#each info.providers as p (p.id)}
-                <option value={p.id} disabled={p.id === 'local' && !info.local_allowed}>
-                  {p.label}{p.id === 'local' && !info.local_allowed ? ' — выключено на сервере' : ''}
-                </option>
-              {/each}
-            </select>
+            <Picker
+              options={info.providers.map((p) => ({
+                id: p.id,
+                label: `${p.label}${p.id === 'local' && !info.local_allowed ? ' — выключено на сервере' : ''}`,
+                disabled: p.id === 'local' && !info.local_allowed,
+              }))}
+              bind:value={provider}
+              label="Провайдер"
+              searchable={false}
+              allowNone={false}
+              showDot={false}
+            />
           </label>
           {#if preset?.editable_base}
             <label class="field">
@@ -187,16 +193,16 @@
         <div class="role">
           <label class="field">
             <span>{role.label}</span>
-            <select
-              value={role.agent_id ?? ''}
+            <Picker
+              options={info.agents.map((a) => ({ id: String(a.id), label: a.name }))}
+              value={role.agent_id != null ? String(role.agent_id) : ''}
+              noneLabel="Не назначен"
+              label={role.label}
               disabled={busy}
-              onchange={(e) => assign(role.id, e.currentTarget.value)}
-            >
-              <option value="">Не назначен</option>
-              {#each info.agents as a (a.id)}
-                <option value={a.id}>{a.name}</option>
-              {/each}
-            </select>
+              searchable={false}
+              showDot={false}
+              onChange={(v) => assign(role.id, v)}
+            />
             <span class="muted">{role.hint}</span>
           </label>
           <details class="role-settings">

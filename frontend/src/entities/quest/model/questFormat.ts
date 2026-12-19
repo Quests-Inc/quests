@@ -37,7 +37,8 @@ export function questTimer(q: any, nowMs: number) {
   const rem = remainingFromDeadline(q.deadline_at, nowMs)
   if (rem == null) return null
   if (rem <= 0) {
-    const overdue = q.expire_on_deadline ?? true
+    const action = q.deadline_action ?? ((q.expire_on_deadline ?? true) ? 'expire' : 'none')
+    const overdue = action !== 'none'
     return {
       rem,
       label: overdue ? 'просрочено' : 'срок наступил',

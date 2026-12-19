@@ -21,6 +21,7 @@ type QuestRead struct {
 	DeadlineAt         *string      `json:"deadline_at"`
 	DurationSeconds    *int         `json:"duration_seconds"`
 	ExpireOnDeadline   bool         `json:"expire_on_deadline"`
+	DeadlineAction     string       `json:"deadline_action"`
 	EventID            *int64       `json:"event_id"`
 	EventEdge          string       `json:"event_edge"`
 	EventDir           string       `json:"event_dir"`
@@ -110,6 +111,7 @@ func ToQuestRead(q Quest, now time.Time) QuestRead {
 		DeadlineAt:         toISO(q.DeadlineAt),
 		DurationSeconds:    q.DurationSeconds,
 		ExpireOnDeadline:   ExpiresOnDeadline(q),
+		DeadlineAction:     QuestDeadlineAction(q),
 		EventID:            q.EventID,
 		EventEdge:          q.EventEdge,
 		EventDir:           q.EventDir,

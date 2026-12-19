@@ -27,6 +27,7 @@ export const QUEST_KEYS = [
   'deadline_at',
   'duration_seconds',
   'expire_on_deadline',
+  'deadline_action',
   'event_id',
   'event_edge',
   'event_dir',

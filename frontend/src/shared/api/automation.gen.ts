@@ -63,6 +63,7 @@ export interface TemplateRead {
   emit_limits: { [key: string]: any};
   duration_seconds?: number /* int */;
   expire_on_deadline: boolean;
+  deadline_action: string;
   deadline_time?: string;
   emit_window_start?: string;
   emit_window_end?: string;

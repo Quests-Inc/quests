@@ -48,13 +48,32 @@ func (h *Handler) applyQuestDates(w http.ResponseWriter, r *http.Request, raw ma
 	if q.Status != journal.StatusCompleted {
 		q.CompletedAt = nil
 	}
-	if v, ok := raw["expire_on_deadline"]; ok {
+	if v, ok := raw["deadline_action"]; ok {
+		var rawAct string
+		if err := json.Unmarshal(v, &rawAct); err != nil || string(v) == "null" {
+			writeErr(w, 422, "deadline_action must be one of: none, expire, fail")
+			return false
+		}
+		act, valid := journal.ParseDeadlineAction(rawAct)
+		if !valid {
+			writeErr(w, 422, "deadline_action must be one of: none, expire, fail")
+			return false
+		}
+		q.DeadlineAction = act
+		expires := act != journal.DeadlineNone
+		q.ExpireOnDeadline = &expires
+	} else if v, ok := raw["expire_on_deadline"]; ok {
 		var expires bool
 		if err := json.Unmarshal(v, &expires); err != nil || string(v) == "null" {
 			writeErr(w, 422, "expire_on_deadline must be boolean")
 			return false
 		}
 		q.ExpireOnDeadline = &expires
+		if expires {
+			q.DeadlineAction = journal.DeadlineExpire
+		} else {
+			q.DeadlineAction = journal.DeadlineNone
+		}
 	}
 	requestedDuration := q.DurationSeconds
 	if deadlineTouched || durationExplicit || (q.DeadlineAt != nil && q.DurationSeconds == nil) {

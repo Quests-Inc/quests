@@ -23,15 +23,23 @@
     label = '',
     disabled = false,
     id = undefined,
+    searchable = true,
+    allowNone = true,
+    inline = false,
+    showDot = true,
     onChange,
   }: {
     kind?: string,
-    options: { id: string, label: string, color?: string }[],
+    options: { id: string, label: string, color?: string, disabled?: boolean }[],
     value?: string,
     noneLabel?: string,
     label?: string,
     disabled?: boolean,
     id?: string,
+    searchable?: boolean,
+    allowNone?: boolean,
+    inline?: boolean,
+    showDot?: boolean,
     onChange?: (id: string) => void,
   } = $props()
 
@@ -43,7 +51,7 @@
   let searchEl = $state((null as HTMLInputElement | null))
   let listEl = $state((null as HTMLUListElement | null))
 
-  let all = $derived([{ id: '', label: noneLabel, color: '' }, ...options])
+  let all = $derived(allowNone ? [{ id: '', label: noneLabel, color: '' }, ...options] : options)
   let current = $derived(all.find((o) => o.id === value) ?? all[0])
   const remoteSearch = createEntitySearch(() => kind && open && query.trim() ? {q:query,types:[kind],allowed:{[kind]:options.map(o=>Number(o.id)).filter(Number.isSafeInteger)}} : null)
   let shown = $derived.by(() => {
@@ -53,7 +61,7 @@
   })
 
   function place() {
-    if (open && triggerEl && popEl) placePopover(triggerEl, popEl, { matchWidth: true })
+    if (open && triggerEl && popEl) placePopover(triggerEl, popEl, { matchWidth: !inline })
   }
 
   async function openList() {
@@ -63,7 +71,8 @@
     active = Math.max(0, all.findIndex((o) => o.id === value))
     await tick()
     place()
-    searchEl?.focus()
+    if (searchable) searchEl?.focus()
+    else listEl?.focus()
     scrollActiveIntoView()
   }
 
@@ -72,7 +81,8 @@
     if (refocus) triggerEl?.focus()
   }
 
-  function pick(opt: { id: any; label?: string; color?: string }) {
+  function pick(opt: { id: any; label?: string; color?: string; disabled?: boolean }) {
+    if (opt.disabled) return
     value = opt.id
     onChange?.(opt.id)
     close()
@@ -122,6 +132,7 @@
   bind:this={triggerEl}
   type="button"
   class="picker"
+  class:picker--inline={inline}
   {id}
   {disabled}
   aria-haspopup="listbox"
@@ -130,30 +141,41 @@
   onclick={() => (open ? close() : openList())}
   onkeydown={onTriggerKey}
 >
-  <span
-    class="picker__dot"
-    class:picker__dot--none={!current.color}
-    style:--dot={current.color || null}
-    aria-hidden="true"
-  ></span>
+  {#if showDot}
+    <span
+      class="picker__dot"
+      class:picker__dot--none={!current.color}
+      style:--dot={current.color || null}
+      aria-hidden="true"
+    ></span>
+  {/if}
   <span class="picker__label">{current.label}</span>
   <span class="picker__chev" aria-hidden="true"><Icon name="chevron-down" size={12} /></span>
 </button>
 
 {#if open}
   <div bind:this={popEl} class="picker__pop" data-own-escape>
-    <input
-      bind:this={searchEl}
-      class="picker__search"
-      type="search"
-      placeholder="Поиск…"
-      aria-label={label ? `Поиск: ${label}` : 'Поиск'}
-      bind:value={query}
-      oninput={() => (active = 0)}
-      onkeydown={onSearchKey}
-    />
-    <SearchState pending={remoteSearch.pending} error={remoteSearch.error} />
-      <ul bind:this={listEl} class="picker__list" role="listbox" aria-label={label || undefined}>
+    {#if searchable}
+      <input
+        bind:this={searchEl}
+        class="picker__search"
+        type="search"
+        placeholder="Поиск…"
+        aria-label={label ? `Поиск: ${label}` : 'Поиск'}
+        bind:value={query}
+        oninput={() => (active = 0)}
+        onkeydown={onSearchKey}
+      />
+      <SearchState pending={remoteSearch.pending} error={remoteSearch.error} />
+    {/if}
+      <ul
+        bind:this={listEl}
+        class="picker__list"
+        role="listbox"
+        aria-label={label || undefined}
+        tabindex={searchable ? undefined : -1}
+        onkeydown={searchable ? undefined : onSearchKey}
+      >
       {#each shown as opt, i (opt.id)}
         <li role="none">
           <button
@@ -161,6 +183,7 @@
             class="picker__opt"
             class:picker__opt--on={opt.id === value}
             data-active={i === active}
+            disabled={opt.disabled}
             role="option"
             aria-selected={opt.id === value}
             tabindex="-1"
@@ -168,12 +191,14 @@
             onpointermove={() => (active = i)}
             onclick={() => pick(opt)}
           >
-            <span
-              class="picker__dot"
-              class:picker__dot--none={!opt.color}
-              style:--dot={opt.color || null}
-              aria-hidden="true"
-            ></span>
+            {#if showDot}
+              <span
+                class="picker__dot"
+                class:picker__dot--none={!opt.color}
+                style:--dot={opt.color || null}
+                aria-hidden="true"
+              ></span>
+            {/if}
             <span class="picker__label">{opt.label}</span>
             {#if opt.id === value}<Icon name="check" size={12} />{/if}
           </button>
@@ -203,6 +228,11 @@
     font-size: var(--text-sm, 0.875rem);
     text-align: left;
     cursor: pointer;
+  }
+
+  .picker--inline {
+    width: auto;
+    flex: 0 1 auto;
   }
 
   .picker:focus-visible {
@@ -287,7 +317,7 @@
     width: 100%;
     padding: 0.4rem 0.5rem;
     border: 0;
-    border-radius: var(--radius-sm, 2px);
+    border-radius: max(0px, calc(var(--radius-lg, 12px) - 0.35rem));
     background: transparent;
     color: var(--color-fg-muted, #9a9a9a);
     font-family: var(--font-ui, sans-serif);

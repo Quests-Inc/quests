@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '@/shared/ui/Icon.svelte'
+  import Picker from '@/shared/ui/Picker.svelte'
   import { toast } from '@/shared/lib/toasts.svelte.ts'
   import { createScript, installStarterNodes } from '@/shared/api/client.ts'
   import type { CustomNode } from '@/shared/api/execution.gen.ts'
@@ -77,15 +78,17 @@
 
 <div class="spick formscope">
   <div class="spick__row">
-    <select aria-label={label} bind:value onchange={() => onchange?.()}>
-      <option value="">скрипт не выбран</option>
-      {#each options as s (s.id)}
-        <option value={String(s.id)}>{s.title}{s.needs_runner ? '' : ' · на сервере'}</option>
-      {/each}
-      {#if !known}
-        <option value={String(value)}>скрипт {value} (не найден)</option>
-      {/if}
-    </select>
+    <Picker
+      options={[
+        ...options.map((s) => ({ id: String(s.id), label: `${s.title}${s.needs_runner ? '' : ' · на сервере'}` })),
+        ...(!known ? [{ id: String(value), label: `скрипт ${value} (не найден)` }] : []),
+      ]}
+      bind:value
+      noneLabel="скрипт не выбран"
+      {label}
+      showDot={false}
+      onChange={() => onchange?.()}
+    />
     <button type="button" class="btn btn--ghost" aria-expanded={menu} title="Создать скрипт из готовой ноды и выбрать его" onclick={() => void toggle()}>
       <Icon name="add" size={14} /> Из ноды
     </button>

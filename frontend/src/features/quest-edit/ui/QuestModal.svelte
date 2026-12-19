@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DeadlineOptions from '@/shared/ui/DeadlineOptions.svelte'
+  import DeadlineOptions, { type DeadlineAction } from '@/shared/ui/DeadlineOptions.svelte'
   import {
     QUEST_SIGNIFICANCES,
     QUEST_STATUSES,
@@ -89,7 +89,7 @@
   let deadlineMinute = $state('00')
   let durationHours = $state('')
   let durationMinutes = $state('')
-  let expireOnDeadline = $state(true)
+  let deadlineAction = $state<DeadlineAction>('expire')
   /** Off = no deadline. */
   let deadlineOn = $state(false)
   /** time = «за окно до срока»; event = «за/через время до/после края события». */
@@ -208,6 +208,7 @@
     deadline_at: any
     duration_seconds: number
     expire_on_deadline?: boolean
+    deadline_action?: DeadlineAction
     event_id?: number | null
     event_edge?: string
     event_dir?: string
@@ -241,7 +242,7 @@
       deadlineDate = ''
     }
     ;({ hours: durationHours, minutes: durationMinutes } = secondsToParts(q?.duration_seconds))
-    expireOnDeadline = q ? (q.expire_on_deadline ?? Number(q.duration_seconds)>0) : true
+    deadlineAction = q ? (q.deadline_action ?? ((q.expire_on_deadline ?? Number(q.duration_seconds) > 0) ? 'expire' : 'none')) : 'expire'
     deadlineMode = q?.event_id ? 'event' : 'time'
     eventId = q?.event_id ? String(q.event_id) : ''
     eventEdge = q?.event_edge === 'end' ? 'end' : 'start'
@@ -341,7 +342,7 @@
         tag_ids: selectedTags.map((t) => t.id),
         deadline_at,
         event_id: null,
-        expire_on_deadline:expireOnDeadline,
+        deadline_action: deadlineAction,
       }
       if (!deadlineOn) {
         payload.duration_seconds = null
@@ -581,37 +582,41 @@
           </div>
         {:else}
           <div class="inline-line deadline-phrase deadline-phrase--event">
-            <label>
-              <span class="sr-only">Когда</span>
-              <select bind:value={eventDir} aria-label="Когда">
-                <option value="before">За</option>
-                <option value="after">Через</option>
-              </select>
-            </label>
+            <Picker
+              options={[{ id: 'before', label: 'За' }, { id: 'after', label: 'Через' }]}
+              bind:value={eventDir}
+              label="Когда"
+              searchable={false}
+              allowNone={false}
+              showDot={false}
+              inline
+            />
             <DurationInput bind:hours={offsetHours} bind:minutes={offsetMinutes} label="Сдвиг" />
             <span>{eventDir === 'after' ? 'после' : 'до'}</span>
-            <label>
-              <span class="sr-only">Край</span>
-              <select bind:value={eventEdge} aria-label="Край события">
-                <option value="start">начала</option>
-                <option value="end">конца</option>
-              </select>
-            </label>
-            <label class="deadline-event">
-              <span class="sr-only">Событие</span>
-              <select bind:value={eventId} aria-label="Событие">
-                <option value="">событие</option>
-                {#each events as o (o.id)}
-                  <option value={String(o.id)}>{o.title}</option>
-                {/each}
-              </select>
-            </label>
+            <Picker
+              options={[{ id: 'start', label: 'начала' }, { id: 'end', label: 'конца' }]}
+              bind:value={eventEdge}
+              label="Край события"
+              searchable={false}
+              allowNone={false}
+              showDot={false}
+              inline
+            />
+            <div class="deadline-event">
+              <Picker
+                options={events.map((o) => ({ id: String(o.id), label: o.title }))}
+                bind:value={eventId}
+                noneLabel="событие"
+                label="Событие"
+                showDot={false}
+              />
+            </div>
           </div>
           {#if events.length === 0}
-            <p class="hint">События задаются на календаре.</p>
+            <p class="explain">События задаются на календаре.</p>
           {/if}
         {/if}
-        <DeadlineOptions bind:hours={durationHours} bind:minutes={durationMinutes} bind:expire={expireOnDeadline} />
+        <DeadlineOptions bind:hours={durationHours} bind:minutes={durationMinutes} bind:action={deadlineAction} />
       {/if}
     </FormSection>
 

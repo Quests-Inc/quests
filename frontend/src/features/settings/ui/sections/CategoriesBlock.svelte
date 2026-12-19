@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createCategory, deleteCategory, listCategories, updateCategory } from '@/shared/api/quests'
   import type { Category } from '@/shared/api/journal.gen'
+  import Picker from '@/shared/ui/Picker.svelte'
 
   let { readonly = false }: { readonly?: boolean } = $props()
 
@@ -180,12 +181,15 @@
           {#if deletingId === c.id}
             <div class="cats__confirm">
               <span class="cats__note">Квесты и квестлайны:</span>
-              <select bind:value={moveTo} disabled={busy} aria-label="Куда перенести сущности">
-                <option value="">Сбросить в «Без раздела»</option>
-                {#each items.filter((x) => x.id !== c.id) as other (other.id)}
-                  <option value={String(other.id)}>Перенести в «{other.label}»</option>
-                {/each}
-              </select>
+              <Picker
+                options={items.filter((x) => x.id !== c.id).map((other) => ({ id: String(other.id), label: `Перенести в «${other.label}»`, color: other.color }))}
+                bind:value={moveTo}
+                noneLabel="Сбросить в «Без раздела»"
+                label="Куда перенести сущности"
+                disabled={busy}
+                searchable={false}
+                inline
+              />
               <button type="button" class="btn btn--danger-solid" disabled={busy} onclick={() => confirmDelete(c.id)}>Удалить</button>
               <button type="button" class="btn btn--ghost" disabled={busy} onclick={() => (deletingId = null)}>Отмена</button>
             </div>

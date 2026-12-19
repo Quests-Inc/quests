@@ -1,5 +1,5 @@
 <script lang="ts">
-  import DeadlineOptions from '@/shared/ui/DeadlineOptions.svelte'
+  import DeadlineOptions, { type DeadlineAction } from '@/shared/ui/DeadlineOptions.svelte'
   import RunnerPicker from '@/shared/ui/RunnerPicker.svelte'
   import {
     QUEST_SIGNIFICANCES,
@@ -63,7 +63,7 @@
   let editing = $state((null as any | null))
   let title = $state('')
   let description = $state('')
-  let expireOnDeadline = $state(true)
+  let deadlineAction = $state<DeadlineAction>('expire')
   let tagCatalog: { id: number, slug: string, label: string, color?: string }[] = $state([])
   let selectedTags: { id: number, slug: string, label: string, color?: string }[] = $state([])
   /** HUD presence of created quests: 'default' | 'always' | 'never'. */
@@ -232,7 +232,7 @@
       deadlineHour = d.hour
       deadlineMinute = d.minute
     }
-    expireOnDeadline = t ? (t.expire_on_deadline ?? Number(t.duration_seconds)>0) : true
+    deadlineAction = t ? (t.deadline_action ?? ((t.expire_on_deadline ?? Number(t.duration_seconds) > 0) ? 'expire' : 'none')) : 'expire'
     ;({ hours: durationHours, minutes: durationMinutes } = secondsToParts(t?.duration_seconds))
     steps = t?.steps?.length ? t.steps.map((s: any) => templateStepDraft(s)) : [templateStepDraft()]
     selectedTags = Array.isArray(t?.tags) ? t.tags.map((x: any) => ({ ...x })) : []
@@ -353,7 +353,7 @@
         emit_window_end: `${windowEndHour}:${windowEndMinute}`,
         deadline_time: null as string | null,
         duration_seconds,
-        expire_on_deadline:expireOnDeadline,
+        deadline_action: deadlineAction,
       }
     }
     const deadline_time = hasDeadline ? `${deadlineHour}:${deadlineMinute}` : null
@@ -365,7 +365,7 @@
       emit_window_end: null,
       deadline_time,
       duration_seconds: deadline_time ? (duration_seconds ?? 0) : null,
-      expire_on_deadline:expireOnDeadline,
+      deadline_action: deadlineAction,
     }
   }
 
@@ -630,7 +630,7 @@
           </div>
         {/if}
 
-        <DeadlineOptions showWindow={emitMode === 'fixed' && hasDeadline} bind:hours={durationHours} bind:minutes={durationMinutes} bind:expire={expireOnDeadline} label="Помечать созданные квесты просроченными после срока" />
+        <DeadlineOptions showWindow={emitMode === 'fixed' && hasDeadline} bind:hours={durationHours} bind:minutes={durationMinutes} bind:action={deadlineAction} label="После срока" />
         <div class="inline-line tz-line">
           <span class="hint">часовой пояс</span>
           {#if tzEditing}
@@ -713,7 +713,7 @@
 
       <FormSection title="Шаги" summary={stepsSummary} bind:open={secSteps}>
         {#if hasPool}
-          <p class="hint">Пока задана команда, шаги берутся из её квеста — эти запасные, на случай если она не напечатала шаги.</p>
+          <p class="explain">Пока задана команда, шаги берутся из её квеста — эти запасные, на случай если она не напечатала шаги.</p>
         {/if}
         <StepsEditor bind:steps variant="template" />
       </FormSection>

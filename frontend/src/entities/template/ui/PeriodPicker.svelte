@@ -34,7 +34,7 @@
               <button type="button" class="period-day" class:period-day--on={monthdays.has(day)} aria-pressed={monthdays.has(day)} onclick={()=>{const next=new Set(monthdays);next.has(day)?next.delete(day):next.add(day);monthdays=next}}>{day}</button>
             {/each}
           </div>
-          <p class="hint">Выберите числа месяца. Если даты нет в месяце, выпуск пропускается.</p>
+          <p class="explain">Выберите числа месяца. Если даты нет в месяце, выпуск пропускается.</p>
         {:else if freq === 'cycle'}
           <div class="field-row">
             <label class="field"><span class="label">Дней в цикле</span><input type="number" min="1" max="366" step="1" required bind:value={cycleLength} /></label>
@@ -45,7 +45,7 @@
               <button type="button" class="period-day" class:period-day--on={cycleDays.has(day)} aria-pressed={cycleDays.has(day)} onclick={()=>{const next=new Set(cycleDays);next.has(day)?next.delete(day):next.add(day);cycleDays=next}}>{day}</button>
             {/each}
           </div>
-          <p class="hint">Выберите дни выпуска. Цикл повторяется с начальной даты. Для 2/2: 4 дня, выпуск в дни 1 и 2.</p>
+          <p class="explain">Выберите дни выпуска. Цикл повторяется с начальной даты. Для 2/2: 4 дня, выпуск в дни 1 и 2.</p>
         {/if}
 
 <style>

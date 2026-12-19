@@ -172,6 +172,24 @@
   color-scheme: dark;
 }
 
+:is(.modal, .formscope) textarea {
+  resize: vertical;
+}
+
+:is(.modal, .formscope) textarea::-webkit-resizer {
+  background: linear-gradient(
+    -45deg,
+    transparent 3px,
+    var(--color-fg-subtle, #6e6e6e) 3px,
+    var(--color-fg-subtle, #6e6e6e) 4px,
+    transparent 4px,
+    transparent 7px,
+    var(--color-fg-subtle, #6e6e6e) 7px,
+    var(--color-fg-subtle, #6e6e6e) 8px,
+    transparent 8px
+  );
+}
+
 :is(.modal, .formscope) :is(input, textarea, select):focus-visible {
   outline: 1px solid var(--color-accent, #c9a227);
   outline-offset: 1px;

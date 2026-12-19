@@ -140,6 +140,7 @@ type Quest struct {
 	DeadlineAt       *time.Time
 	DurationSeconds  *int
 	ExpireOnDeadline *bool
+	DeadlineAction   string
 	// Event binding. When EventID is set, DeadlineAt is derived from that event
 	// independently of the urgency window and expiry policy.
 	EventID     *int64
@@ -215,6 +216,7 @@ type QuestCreate struct {
 	DeadlineAt         *string      `json:"deadline_at"`
 	DurationSeconds    *int         `json:"duration_seconds"`
 	ExpireOnDeadline   *bool        `json:"expire_on_deadline"`
+	DeadlineAction     *string      `json:"deadline_action"`
 	EventID            *int64       `json:"event_id"`
 	EventEdge          string       `json:"event_edge"`
 	EventDir           string       `json:"event_dir"`

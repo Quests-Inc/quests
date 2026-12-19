@@ -33,6 +33,7 @@ type templateFields struct {
 	EmitLimits       map[string]int `json:"emit_limits,omitempty" desc:"max_steps, max_title, max_description, max_command"`
 	DeadlineTime     *string        `json:"deadline_time,omitempty"`
 	ExpireOnDeadline *bool          `json:"expire_on_deadline,omitempty" desc:"created quests expire after due, independently of their urgency window"`
+	DeadlineAction   *string        `json:"deadline_action,omitempty" enum:"none,expire,fail" desc:"after deadline: none (keep active), expire (default), or fail"`
 	DurationSeconds  *int           `json:"duration_seconds,omitempty"`
 	Significance     *string        `json:"significance,omitempty" enum:"insignificant,common,uncommon,epic,legendary"`
 	Pinned           *bool          `json:"pinned,omitempty"`
@@ -311,7 +312,7 @@ func runEmitPool(ctx context.Context, command string, env map[string]string) map
 			break
 		}
 		known := map[string]bool{"title": true, "description": true, "significance": true, "pinned": true, "deadline_at": true,
-			"duration_seconds": true, "expire_on_deadline": true, "questline": true, "questline_id": true, "category": true, "category_id": true,
+			"duration_seconds": true, "expire_on_deadline": true, "deadline_action": true, "questline": true, "questline_id": true, "category": true, "category_id": true,
 			"tags": true, "tag_ids": true, "automated": true, "steps": true}
 		var ignored []string
 		for k := range v {
