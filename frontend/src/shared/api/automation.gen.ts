@@ -37,7 +37,7 @@ export interface EmitLimits {
 }
 
 //////////
-// source: templates.go
+// source: template_fields.go
 
 /**
  * TemplateRead is a quest template as the API sends it.
