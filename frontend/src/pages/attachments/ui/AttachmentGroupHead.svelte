@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '@/shared/ui/Icon.svelte'
 
-  /** Заголовок группы вложений: стрелка сворачивает группу, название открывает владельца. */
+  /** Заголовок группы вложений: стрелка сворачивает группу, название открывает владельца (если передан onOpen). */
   let {
     kind,
     title,
@@ -9,7 +9,7 @@
     folded,
     onToggle,
     onOpen,
-  }: { kind: string; title: string; count: number; folded: boolean; onToggle: () => void; onOpen: () => void } = $props()
+  }: { kind: string; title: string; count: number; folded: boolean; onToggle: () => void; onOpen?: () => void } = $props()
 </script>
 
 <div class="agh">
@@ -23,8 +23,8 @@
   >
     <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
   </button>
-  <button type="button" class="agh__open" title="Открыть владельца" onclick={onOpen}>
-    <span class="agh__kind">{kind}</span>
+  <button type="button" class="agh__open" title={onOpen ? 'Открыть владельца' : (folded ? 'Развернуть группу' : 'Свернуть группу')} onclick={onOpen ?? onToggle}>
+    {#if kind}<span class="agh__kind">{kind}</span>{/if}
     <span class="agh__title">{title}</span>
     <span class="agh__n">{count}</span>
   </button>

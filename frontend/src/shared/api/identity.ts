@@ -102,12 +102,19 @@ export function fetchTokens() {
 }
 
 /** The secret comes back once, in `token`. */
-export function createToken(name: string) {
-  return request('/api/tokens', { method: 'POST', body: JSON.stringify({ name }) })
+export function createToken(
+  name: string,
+  meta: { kind?: string; description?: string; device_id?: string; ttl_days?: number } = {}
+) {
+  return request('/api/tokens', { method: 'POST', body: JSON.stringify({ name, ...meta }) })
 }
 
 export function revokeToken(id: number) {
   return request(`/api/tokens/${id}`, { method: 'DELETE' })
+}
+
+export function revokeExpiredTokens() {
+  return request('/api/tokens/expired', { method: 'DELETE' })
 }
 
 export function renameWorkspace(id: number, name: string) {

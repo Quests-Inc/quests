@@ -7,6 +7,17 @@
   padding: 1rem;
 }
 
+.attpage .attpage__list.attpage__list--cards .attpage__group {
+  grid-column: 1 / -1;
+}
+
+.attpage .attpage__list.attpage__list--cards .attpage__group-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  padding-top: 0.5rem;
+}
+
 .attpage .attpage__list.attpage__list--cards .empty {
   grid-column: 1 / -1;
 }

@@ -21,13 +21,16 @@ val ciVersionCode = (project.findProperty("qcVersionCode") as String?)?.toIntOrN
 android {
     namespace = "com.quests.hud"
     compileSdk = 34
+    (project.findProperty("qcBuildTools") as String?)?.takeIf { it.isNotBlank() }?.let {
+        buildToolsVersion = it
+    }
 
     defaultConfig {
         applicationId = "com.quests.hud"
         minSdk = 26
         targetSdk = 34
         versionCode = ciVersionCode ?: 1
-        versionName = "0.1"
+        versionName = "0.2"
     }
 
     signingConfigs {
@@ -80,4 +83,5 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

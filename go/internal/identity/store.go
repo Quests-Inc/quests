@@ -321,58 +321,107 @@ type TokenInfo struct {
 	LastUsedAt *string
 }
 
+// DefaultTokenTTLDays is the default lifetime for self-service API tokens.
+const DefaultTokenTTLDays = 90
+
+// TokenMeta holds optional lifecycle and bookkeeping fields for an API token.
+type TokenMeta struct {
+	Kind        string
+	Description string
+	DeviceID    string
+	TTLDays     int // 0 = no expiration
+}
+
 // CreateAPIToken returns the secret exactly once; only its hash is persisted.
-// workspaceID pins the token to a workspace (0 = the user's first one).
+// workspaceID sets the token's default workspace (strictly pinned on /git/*).
 func (s *Store) CreateAPIToken(userID int64, name string, workspaceID int64) (string, error) {
+	secret, _, _, err := s.CreateOrRotateAPIToken(userID, name, workspaceID, TokenMeta{})
+	return secret, err
+}
+
+// CreateOrRotateAPIToken creates a new token, or rotates the active token bound
+// to meta.DeviceID (when non-empty) so automatic clients never pile up duplicates.
+func (s *Store) CreateOrRotateAPIToken(userID int64, name string, workspaceID int64, meta TokenMeta) (string, *string, bool, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "unnamed"
 	}
+	kind := strings.TrimSpace(strings.ToLower(meta.Kind))
+	desc := strings.TrimSpace(meta.Description)
+	deviceID := strings.TrimSpace(meta.DeviceID)
+	var devArg any
+	if deviceID != "" {
+		devArg = deviceID
+	}
+	now := timeutil.NowUTC()
+	nowDB := timeutil.ToDBUTC(now)
+	var (
+		expiresAt *string
+		expArg    any
+	)
+	if meta.TTLDays > 0 {
+		exp := timeutil.ToDBUTC(now.Add(time.Duration(meta.TTLDays) * 24 * time.Hour))
+		expiresAt = &exp
+		expArg = exp
+	}
+
 	secret, hash, err := tokens.New()
 	if err != nil {
-		return "", err
+		return "", nil, false, err
 	}
+	var wsArg any
 	if workspaceID > 0 {
 		ok, err := s.IsMember(userID, workspaceID)
 		if err != nil {
-			return "", err
+			return "", nil, false, err
 		}
 		if !ok {
-			return "", ErrNotMember
+			return "", nil, false, ErrNotMember
 		}
-		_, err = s.DB.Exec(
-			`INSERT INTO apitoken (user_id, name, token_hash, created_at, workspace_id) VALUES (?, ?, ?, ?, ?)`,
-			userID, name, hash, timeutil.ToDBUTC(timeutil.NowUTC()), workspaceID,
+		wsArg = workspaceID
+	}
+
+	if deviceID != "" {
+		res, err := s.DB.Exec(
+			`UPDATE apitoken
+			    SET name = ?, token_hash = ?, created_at = ?, last_used_at = NULL,
+			        workspace_id = ?, kind = ?, description = ?, expires_at = ?
+			  WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL`,
+			name, hash, nowDB, wsArg, kind, desc, expArg, userID, deviceID,
 		)
 		if err != nil {
-			return "", err
+			return "", nil, false, err
 		}
-		return secret, nil
-
+		if n, _ := res.RowsAffected(); n > 0 {
+			return secret, expiresAt, true, nil
+		}
 	}
+
 	_, err = s.DB.Exec(
-		`INSERT INTO apitoken (user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?)`,
-		userID, name, hash, timeutil.ToDBUTC(timeutil.NowUTC()),
+		`INSERT INTO apitoken (user_id, name, token_hash, created_at, workspace_id, device_id, kind, description, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, name, hash, nowDB, wsArg, devArg, kind, desc, expArg,
 	)
 	if err != nil {
-		return "", err
+		return "", nil, false, err
 	}
-	return secret, nil
+	return secret, expiresAt, false, nil
 }
 
 func (s *Store) LookupAPIToken(secret string) (User, string, error) {
 	var (
-		u      User
-		name   string
-		pinned sql.NullInt64
+		u         User
+		name      string
+		pinned    sql.NullInt64
+		expiresAt sql.NullString
 	)
 	hash := tokens.Hash(secret)
 	err := s.DB.QueryRow(
-		`SELECT u.id, u.username, u.is_active, t.name, t.workspace_id
+		`SELECT u.id, u.username, u.is_active, t.name, t.workspace_id, t.expires_at
 		   FROM apitoken t JOIN appuser u ON u.id = t.user_id
 		  WHERE t.token_hash = ? AND t.revoked_at IS NULL`,
 		hash,
-	).Scan(&u.ID, &u.Username, &u.IsActive, &name, &pinned)
+	).Scan(&u.ID, &u.Username, &u.IsActive, &name, &pinned, &expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, "", ErrNoUser
 	}
@@ -381,6 +430,11 @@ func (s *Store) LookupAPIToken(secret string) (User, string, error) {
 	}
 	if !u.IsActive {
 		return User{}, "", ErrNoUser
+	}
+	if expiresAt.Valid && expiresAt.String != "" {
+		if exp, err := timeutil.ParseFlexible(expiresAt.String); err == nil && !timeutil.NowUTC().Before(exp) {
+			return User{}, "", ErrNoUser
+		}
 	}
 	if u.WorkspaceID, err = s.resolveWorkspace(u.ID, pinned, true); err != nil {
 		return User{}, "", ErrNoUser
@@ -434,16 +488,21 @@ func (s *Store) DeleteUser(id int64) error {
 const MaxUserTokens = 25
 
 type UserToken struct {
-	ID         int64   `json:"id"`
-	Name       string  `json:"name"`
-	CreatedAt  string  `json:"created_at"`
-	LastUsedAt *string `json:"last_used_at"`
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"`
+	Description string  `json:"description"`
+	DeviceID    *string `json:"device_id"`
+	ExpiresAt   *string `json:"expires_at"`
+	Expired     bool    `json:"expired"`
+	CreatedAt   string  `json:"created_at"`
+	LastUsedAt  *string `json:"last_used_at"`
 }
 
-// ListUserTokens returns the user's live tokens that work in the workspace. A token
-// not pinned to any workspace works in the user's first one.
+// ListUserTokens returns the user's non-revoked tokens that default to the workspace.
+// A token not pinned to any workspace defaults to the user's first one.
 func (s *Store) ListUserTokens(userID, workspaceID int64) ([]UserToken, error) {
-	q := `SELECT id, name, created_at, last_used_at FROM apitoken WHERE user_id = ? AND revoked_at IS NULL`
+	q := `SELECT id, name, kind, description, device_id, expires_at, created_at, last_used_at FROM apitoken WHERE user_id = ? AND revoked_at IS NULL`
 	args := []any{userID}
 	def, err := s.resolveWorkspace(userID, sql.NullInt64{}, false)
 	if err != nil {
@@ -462,22 +521,59 @@ func (s *Store) ListUserTokens(userID, workspaceID int64) ([]UserToken, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	now := timeutil.NowUTC()
 	out := []UserToken{}
 	for rows.Next() {
 		var t UserToken
-		if err := rows.Scan(&t.ID, &t.Name, &t.CreatedAt, &t.LastUsedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &t.Description, &t.DeviceID, &t.ExpiresAt, &t.CreatedAt, &t.LastUsedAt); err != nil {
 			return nil, err
+		}
+		if t.ExpiresAt != nil && *t.ExpiresAt != "" {
+			if exp, err := timeutil.ParseFlexible(*t.ExpiresAt); err == nil && !now.Before(exp) {
+				t.Expired = true
+			}
 		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
-// CountUserTokens counts the user's live tokens in every workspace.
+// CountUserTokens counts the user's live (non-revoked, non-expired) tokens in every workspace.
 func (s *Store) CountUserTokens(userID int64) (int, error) {
+	nowDB := timeutil.ToDBUTC(timeutil.NowUTC())
 	var n int
-	err := s.DB.QueryRow(`SELECT COUNT(*) FROM apitoken WHERE user_id = ? AND revoked_at IS NULL`, userID).Scan(&n)
+	err := s.DB.QueryRow(
+		`SELECT COUNT(*) FROM apitoken WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at = '' OR expires_at > ?)`,
+		userID, nowDB,
+	).Scan(&n)
 	return n, err
+}
+
+// HasActiveDeviceToken reports whether the user already has a non-revoked token for deviceID.
+func (s *Store) HasActiveDeviceToken(userID int64, deviceID string) (bool, error) {
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return false, nil
+	}
+	var n int
+	err := s.DB.QueryRow(
+		`SELECT COUNT(*) FROM apitoken WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL`,
+		userID, deviceID,
+	).Scan(&n)
+	return n > 0, err
+}
+
+// RevokeExpiredUserTokens revokes every expired token owned by userID.
+func (s *Store) RevokeExpiredUserTokens(userID int64) (int64, error) {
+	nowDB := timeutil.ToDBUTC(timeutil.NowUTC())
+	res, err := s.DB.Exec(
+		`UPDATE apitoken SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND expires_at IS NOT NULL AND expires_at <> '' AND expires_at <= ?`,
+		nowDB, userID, nowDB,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // RevokeUserToken revokes one of the user's own tokens (never someone else's).

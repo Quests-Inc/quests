@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#000000</color>
+    <color name="ic_launcher_background">#121212</color>
+
+    <!-- Gruvbox-yellow dark palette matching the web service -->
+    <color name="quests_bg">#121212</color>
+    <color name="quests_bg_raised">#1a1a1a</color>
+    <color name="quests_bg_hover">#242424</color>
+    <color name="quests_border">#333333</color>
+    <color name="quests_fg">#e8e8e8</color>
+    <color name="quests_fg_muted">#9a9a9a</color>
+    <color name="quests_accent">#c9a227</color>
+    <color name="quests_accent_fg">#121212</color>
+    <color name="quests_ok">#7fb069</color>
+    <color name="quests_danger">#b54a3a</color>
 </resources>

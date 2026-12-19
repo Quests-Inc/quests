@@ -110,6 +110,21 @@ export function groupByOwner(files: any[], ownerLabel: (a: any) => string) {
   return [...m.values()].sort((x, y) => x.title.localeCompare(y.title, 'ru'))
 }
 
+/** Files grouped by file kind label (e.g. from fileKind(a)), groups ordered by label. */
+export function groupByFileType(files: any[], typeOf: (a: any) => { key: string; label: string }) {
+  const m = new Map<string, { key: string; kind: string; id: number; title: string; files: any[] }>()
+  for (const a of files) {
+    const { key, label } = typeOf(a)
+    let g = m.get(key)
+    if (!g) {
+      g = { key: `type:${key}`, kind: 'type', id: 0, title: label, files: [] }
+      m.set(key, g)
+    }
+    g.files.push(a)
+  }
+  return [...m.values()].sort((x, y) => x.title.localeCompare(y.title, 'ru'))
+}
+
 /** Containers require explicit consent even if their MIME was detected as text. */
 export function isTextPreview(a: { filename: string; content_type_detected?: string }) {
   const ext = a.filename.split('.').pop()?.toLowerCase() || ''

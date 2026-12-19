@@ -28,8 +28,20 @@
 }
 
 .attpage .attpage__search {
-  flex: 1 1 14rem;
+  flex: 1 1 12rem;
   min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .attpage .attpage__search {
+    flex: 1 1 100%;
+  }
+
+  .attpage .attpage__select {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0.4rem;
+  }
 }
 
 .attpage .attpage__select {

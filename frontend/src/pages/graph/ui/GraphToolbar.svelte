@@ -166,6 +166,14 @@
   .graph__matches button:hover { background: color-mix(in srgb, var(--color-fg, #e8e8e8) 8%, transparent); }
   @media (max-width: 720px) {
     .graph__pick { flex-basis: 100%; }
-    .graph__visibility { border: 0; padding: 0; }
+    .graph__visibility {
+      border: 0;
+      padding: 0;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+    }
+    .graph__visibility::-webkit-scrollbar { display: none; }
   }
 </style>

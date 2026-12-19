@@ -137,19 +137,19 @@
   {disabled}
   aria-haspopup="listbox"
   aria-expanded={open}
-  aria-label={label ? `${label}: ${current.label}` : undefined}
+  aria-label={label ? `${label}: ${current?.label ?? noneLabel}` : undefined}
   onclick={() => (open ? close() : openList())}
   onkeydown={onTriggerKey}
 >
   {#if showDot}
     <span
       class="picker__dot"
-      class:picker__dot--none={!current.color}
-      style:--dot={current.color || null}
+      class:picker__dot--none={!current?.color}
+      style:--dot={current?.color || null}
       aria-hidden="true"
     ></span>
   {/if}
-  <span class="picker__label">{current.label}</span>
+  <span class="picker__label">{current?.label ?? noneLabel}</span>
   <span class="picker__chev" aria-hidden="true"><Icon name="chevron-down" size={12} /></span>
 </button>
 

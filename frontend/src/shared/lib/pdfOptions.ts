@@ -116,6 +116,17 @@ export function restorePdfOptions(value: unknown): PdfOptions | null {
   return pdfOptionsError(o) ? null : o
 }
 export function savePdfBlob(blob: Blob, filename: string) {
+  const bridge = window.QuestsAndroid
+  if (bridge?.saveDataUrl) {
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        bridge.saveDataUrl?.(reader.result, filename, blob.type || 'application/pdf')
+      }
+    }
+    reader.readAsDataURL(blob)
+    return
+  }
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

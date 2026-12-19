@@ -4,7 +4,7 @@
 // surface that handles touch on its own (the map), no dialog or menu on top.
 
 /** Clearly horizontal and long enough: 1 = finger went left (next tab), -1 = right, 0 = not a swipe. */
-export function swipeDir(dx: number, dy: number, { min = 60, ratio = 1.5 } = {}) {
+export function swipeDir(dx: number, dy: number, { min = 90, ratio = 2.2 } = {}) {
   if (Math.abs(dx) < min || Math.abs(dx) < Math.abs(dy) * ratio) return 0
   return dx < 0 ? 1 : -1
 }

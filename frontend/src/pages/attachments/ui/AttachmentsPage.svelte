@@ -4,10 +4,9 @@
   import EmptyState from '@/shared/ui/EmptyState.svelte'
   import PageLayout from '@/shared/ui/PageLayout.svelte'
   import PageToolbar from '@/shared/ui/PageToolbar.svelte'
-  import OptionPills from '@/shared/ui/OptionPills.svelte'
   import './attachmentCards.css'
   import './attachmentToolbar.css'
-  import { parseQuery, passes, tokenValues, setToken, hasToken, helpLine } from '@/shared/lib/searchFlags.ts'
+  import { parseQuery, passes, setToken, hasToken, helpLine } from '@/shared/lib/searchFlags.ts'
   import FlagHints from '@/shared/ui/FlagHints.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
   import AttachmentGroupHead from './AttachmentGroupHead.svelte'
@@ -19,7 +18,7 @@
   import AttachmentPanel from './AttachmentPanel.svelte'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
-  import { AttachmentPreview, ATT_SPEC, attachmentCatalog, extOf, flattenAttachmentIndex, formatSize, formatWhen, groupByOwner, isRaster, ownerKind, sortAttachments } from '@/entities/attachment'
+  import { AttachmentPreview, ATT_SPEC, attachmentCatalog, extOf, flattenAttachmentIndex, formatSize, formatWhen, groupByFileType, groupByOwner, isRaster, ownerKind, sortAttachments } from '@/entities/attachment'
   import { noteCatalog } from '@/entities/note'
   import { ensureQuestIds, questCatalog } from '@/entities/quest'
   import { EntityHistory } from '@/entities/history'
@@ -64,13 +63,6 @@
     if (ids.length) void ensureQuestIds(ids).catch(() => {})
   })
 
-  const KINDS = [
-    { id: 'all', label: 'Все' },
-    { id: 'quest', label: 'Квесты' },
-    { id: 'questline', label: 'Квестлайны' },
-    { id: 'note', label: 'Заметки' },
-    { id: 'workspace', label: 'Без привязки' },
-  ]
   const KIND_ONE: Record<string, string> = { quest: 'Квест', questline: 'Квестлайн', note: 'Заметка', workspace: 'Без привязки' }
   const SORTS = [
     { id: 'new', label: 'Сначала новые' },
@@ -79,10 +71,15 @@
     { id: 'size', label: 'По размеру' },
   ]
   const STATES = [
-    { id: 'active', label: 'Активные' },
-    { id: 'hidden', label: 'Скрытые' },
-    { id: 'all', label: 'Все' },
-  ]
+    { id: 'active', label: 'Активные', icon: 'eye' },
+    { id: 'hidden', label: 'Скрытые', icon: 'eye-off' },
+    { id: 'all', label: 'Все', icon: 'layers' },
+  ] as const
+  const GROUP_MODES = [
+    { id: 'none', label: 'Без групп' },
+    { id: 'owner', label: 'По владельцу' },
+    { id: 'type', label: 'По типу' },
+  ] as const
 
   let search = $state('')
   let sort = $state('new')
@@ -98,13 +95,25 @@
     sortY = rect.bottom + 4
     sortOpen = true
   }
+  let groupBy = $state<'none' | 'owner' | 'type'>('none')
+  let groupOpen = $state(false)
+  let groupX = $state(0)
+  let groupY = $state(0)
+  let groupButton = $state<HTMLButtonElement | null>(null)
+  let groupChoices = $derived(GROUP_MODES.map((g) => ({ id: g.id, label: g.label, checked: g.id === groupBy })))
+  let grouped = $derived(groupBy !== 'none')
+  function openGroup() {
+    if (!groupButton) return
+    const rect = groupButton.getBoundingClientRect()
+    groupX = rect.left
+    groupY = rect.bottom + 4
+    groupOpen = true
+  }
   const VIEWS = [
     { id: 'list', label: 'Список', icon: 'list' },
-    { id: 'grouped', label: 'По владельцу', icon: 'folder' },
     { id: 'cards', label: 'Карточки', icon: 'grid' },
   ] as const
-  let view = $state<'list' | 'grouped' | 'cards'>('grouped')
-  let grouped = $derived(view === 'grouped')
+  let view = $state<'list' | 'cards'>('cards')
   let viewIndex = $derived(VIEWS.findIndex((v) => v.id === view))
   let nextView = $derived(VIEWS[(viewIndex + 1) % VIEWS.length])
   let versionInput = $state((null as HTMLInputElement | null))
@@ -129,17 +138,16 @@
   }
 
   let parsedSearch = $derived(parseQuery(search, ATT_SPEC))
-  let kindFilter = $derived(tokenValues(parsedSearch, 'owner')[0] ?? 'all')
-  let stateFilter = $derived(hasToken(parsedSearch, 'flag', 'hidden') ? 'hidden' : hasToken(parsedSearch, 'show', 'all') ? 'all' : 'active')
-  function setKind(id: string) {
-    search = setToken(search, 'owner', id === 'all' ? [] : [id])
-  }
+  let stateFilter = $derived<'active' | 'hidden' | 'all'>(hasToken(parsedSearch, 'flag', 'hidden') ? 'hidden' : hasToken(parsedSearch, 'show', 'all') ? 'all' : 'active')
+  let stateIndex = $derived(STATES.findIndex((s) => s.id === stateFilter))
+  let nextState = $derived(STATES[(stateIndex + 1) % STATES.length])
   function setState(id: string) {
     search = setToken(setToken(search, 'flag', id === 'hidden' ? ['hidden'] : []), 'show', id === 'all' ? ['all'] : [])
   }
 
   let hiddenCount = $derived(attachments.filter((a) => a.hidden).length)
   let activeCount = $derived(attachments.length - hiddenCount)
+  let stateCount = $derived(stateFilter === 'active' ? activeCount : stateFilter === 'hidden' ? hiddenCount : attachments.length)
 
   let eligible = $derived.by(() => {
     const out = attachments.filter((a) => {
@@ -154,8 +162,14 @@
 
 
   let groups = $derived.by(() => {
-    if (!grouped) return []
-    return groupByOwner(filtered, ownerLabel)
+    if (groupBy === 'owner') return groupByOwner(filtered, ownerLabel)
+    if (groupBy === 'type') {
+      return groupByFileType(filtered, (a) => {
+        const fk = fileKind(a)
+        return { key: fk.label, label: fk.label }
+      })
+    }
+    return []
   })
 
   let selected = $derived(attachments.find((a) => a.id === selectedId) ?? null)
@@ -323,6 +337,34 @@
         <Icon name="chevron-down" size={12} />
       </button>
       <button
+        bind:this={groupButton}
+        type="button"
+        class="attpage__select"
+        aria-label="Группировка"
+        aria-haspopup="menu"
+        aria-expanded={groupOpen}
+        onclick={() => groupOpen ? (groupOpen = false) : openGroup()}
+        onkeydown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            openGroup()
+          }
+        }}
+      >
+        <span>{GROUP_MODES.find((g) => g.id === groupBy)?.label}</span>
+        <Icon name="chevron-down" size={12} />
+      </button>
+      <button
+        type="button"
+        class="attpage__view"
+        data-state={stateFilter}
+        aria-label={`Состояние: ${STATES[stateIndex].label} (${stateCount}). Переключить: ${nextState.label}`}
+        title={`Состояние: ${STATES[stateIndex].label} (${stateCount}). Следующее: ${nextState.label}`}
+        onclick={() => setState(nextState.id)}
+      >
+        <Icon name={STATES[stateIndex].icon} size={18} />
+      </button>
+      <button
         type="button"
         class="attpage__view"
         data-view={view}
@@ -334,10 +376,6 @@
       </button>
     </PageToolbar>
     <FlagHints value={search} spec={ATT_SPEC} parsed={parsedSearch} onPick={(v) => (search = v)} />
-    <PageToolbar>
-      <OptionPills options={KINDS.map(k => ({id:k.id,label:k.label}))} value={kindFilter} onToggle={(v) => setKind(v as typeof kindFilter)} label="Тип владельца" compact wrap />
-      <OptionPills options={STATES.map(s => ({id:s.id,label:`${s.label} (${s.id === 'active' ? activeCount : s.id === 'hidden' ? hiddenCount : attachments.length})`}))} value={stateFilter} onToggle={(v) => setState(v as typeof stateFilter)} label="Состояние" compact wrap />
-    </PageToolbar>
 
     {/snippet}
 
@@ -356,17 +394,19 @@
           {@const isFolded = foldedGroups.has(String(g.key))}
           <section class="attpage__group">
             <AttachmentGroupHead
-              kind={KIND_ONE[g.kind]}
+              kind={g.kind === 'type' ? '' : (KIND_ONE[g.kind] || '')}
               title={g.title}
               count={g.files.length}
               folded={isFolded}
               onToggle={() => foldedGroups.toggle(String(g.key))}
-              onOpen={() => onOpenOwner?.(g.kind, g.id)}
+              onOpen={g.kind === 'type' || g.kind === 'workspace' ? undefined : () => onOpenOwner?.(g.kind, g.id)}
             />
             {#if !isFolded}
-              {#each g.files as a (a.id)}
-                {@render row(a, false)}
-              {/each}
+              <div class="attpage__group-items">
+                {#each g.files as a (a.id)}
+                  {@render row(a, groupBy !== 'owner')}
+                {/each}
+              </div>
             {/if}
           </section>
         {/each}
@@ -555,6 +595,19 @@
   onClose={() => {
     sortOpen = false
     sortButton?.focus()
+  }}
+/>
+
+<ContextMenu
+  open={groupOpen}
+  anchor={groupButton}
+  x={groupX}
+  y={groupY}
+  items={groupChoices}
+  onSelect={(id) => (groupBy = id as 'none' | 'owner' | 'type')}
+  onClose={() => {
+    groupOpen = false
+    groupButton?.focus()
   }}
 />
 

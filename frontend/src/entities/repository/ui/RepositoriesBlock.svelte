@@ -22,6 +22,13 @@
  let title=$state(''),kind=$state('local'),url=$state(''),branch=$state('main'),token=$state(''),attachId=$state(''),quota=$state(0),tokenSaved=$state(false),removeToken=$state(false)
  let refreshNo=$state(0)
  let detailTab=$state<'code'|'pipelines'>('code')
+ let helpOpen=$state(false)
+ const localHelpPrefix=$derived.by(()=>{
+  const sample=repos.find(r=>r.kind==='local'&&r.url)
+  const raw=sample?.url?.startsWith('/')?`${location.origin}${sample.url}`:sample?.url||`${location.origin}/git/workspace-1/`
+  const base=raw.slice(0,raw.lastIndexOf('/')+1)
+  return `git config --global url."${base}".insteadOf "q:"`
+ })
  type RepoPreview={title:string;author:string;date:string;branch:string}
  const PREVIEWS_KEY='quests.repo.previews.v1'
  function loadPreviews():Record<number,RepoPreview>{try{const raw=JSON.parse(localStorage.getItem(PREVIEWS_KEY)??'{}');return raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}}catch{return{}}}
@@ -72,12 +79,45 @@
      {#if last}<span class="repo-row__meta"><span class="repo-row__commit" title={`${last.author} · ${last.title}`}>{last.title}</span><span class="repo-row__time">{ago(last.date)}</span></span>{/if}
     </button>{/each}
    </div>
+   <div class="repo-sidebar__foot">
+    <button type="button" class="repo-help-btn" onclick={()=>helpOpen=true}>
+     <Icon name="help" size={15}/>
+     <span>Справка по Git</span>
+    </button>
+   </div>
   </aside>{/snippet}
   <section class="repo-detail" aria-label="Репозиторий">
    {#if activeRepo}<header class="repo-detail__head"><h1 oncontextmenu={e=>context(e,activeRepo)}>{activeRepo.title}</h1><div class="repo-detail__tabs" role="tablist" aria-label="Раздел репозитория"><button type="button" role="tab" aria-selected={detailTab==='code'} class:repo-tab--on={detailTab==='code'} onclick={()=>detailTab='code'}>Код</button><button type="button" role="tab" aria-selected={detailTab==='pipelines'} class:repo-tab--on={detailTab==='pipelines'} onclick={()=>detailTab='pipelines'}>Пайплайны</button></div><button type="button" class="repo-settings" title="Редактировать репозиторий" aria-label="Редактировать репозиторий" onclick={()=>openEdit(activeRepo)}><Icon name="edit" size={18}/></button></header><div class="repo-detail__body">{#if detailTab==='pipelines'}<RepositoryPipelines repoId={activeRepo.id}/>{:else}{#key activeRepo}<RepositoryBrowser repo={activeRepo} initialPath={deepPath} onNavigate={()=>deepPath=''} onLoaded={v=>recordPreview(activeRepo.id,v)}/>{/key}{/if}</div>{:else}<EmptyState variant="panel" title="Репозитории" hint="Выберите репозиторий для просмотра дерева." />{/if}
   </section>
  </SidebarLayout>
 {/if}
+<ModalShell open={helpOpen} onClose={()=>helpOpen=false} labelledby="repo-help-title" maxWidth="38rem">
+ <ModalHead id="repo-help-title" title="Справка по Git в Quests" onClose={()=>helpOpen=false}/>
+ <div class="repo-help">
+  <section class="repo-help__card">
+   <h3>Доступ и права</h3>
+   <p class="hint">Для локальных Git-репозиториев используется логин аккаунта Quests и его API-токен для этого пространства (Настройки → Подключения). Для <code>push</code> нужны права владельца.</p>
+  </section>
+  <section class="repo-help__card">
+   <h3>Короткие адреса <code>q:</code></h3>
+   <p class="hint">Один раз выполните на своём компьютере для этого пространства:</p>
+   <div class="repo-help__cmd">
+    <code>{localHelpPrefix}</code>
+    <button type="button" class="repo-help__copy" title="Копировать" aria-label="Копировать настройку q:" onclick={()=>copyText(localHelpPrefix)}><Icon name="copy" size={15}/></button>
+   </div>
+   <p class="hint">После этого можно клонировать как <code>git clone q:&lt;slug&gt;.git</code>.</p>
+  </section>
+  <section class="repo-help__card">
+   <h3>Не вводить токен каждый раз</h3>
+   <p class="hint">Разовая настройка git на вашей машине — токен запомнится после первого push:</p>
+   <div class="repo-help__cmd">
+    <code>git config --global credential.helper store</code>
+    <button type="button" class="repo-help__copy" title="Копировать" aria-label="Копировать credential.helper" onclick={()=>copyText('git config --global credential.helper store')}><Icon name="copy" size={15}/></button>
+   </div>
+   <p class="hint">Токен ляжет в <code>~/.git-credentials</code> открытым текстом (только на своей машине). Если работаете с несколькими пространствами, добавьте <code>git config --global credential.useHttpPath true</code>. Ненадолго и без записи на диск — <code>git config --global credential.helper 'cache --timeout 14400'</code>.</p>
+  </section>
+ </div>
+</ModalShell>
 <ContextMenu open={Boolean(menu)} x={menu?.x??0} y={menu?.y??0} items={[{id:'ref',label:`Копировать repo=${menu?.repo.id??''}`,icon:'copy'},{id:'edit',label:'Изменить',icon:'edit'},{id:'source',label:'Копировать источник',icon:'terminal'},{id:'link',label:'Копировать ссылку',icon:'attachment'}]} onSelect={menuAction} onClose={()=>menu=null}/>
 <ModalShell open={creating} onClose={()=>{if(!busy)creating=false}} closeDisabled={busy} labelledby="repo-create-title" maxWidth="38rem"><ModalHead id="repo-create-title" title={editingId===null?"Новый репозиторий":"Настройки репозитория"} onClose={()=>creating=false} closeDisabled={busy}/><form class="modal__form" onsubmit={create}>
  <label class="field"><span class="label">Название</span><input required bind:value={title} maxlength="200"/></label>
@@ -119,5 +159,17 @@
  .repo-row__meta{display:flex;align-items:baseline;gap:.5rem;min-width:0;font-size:.75rem;color:var(--color-fg-muted)}
  .repo-row__commit{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.repo-row__time{flex:none;white-space:nowrap}
  .repo-detail{min-width:0;min-height:0;overflow:auto}.repo-detail__head{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:1.5rem 2rem 1rem;border-bottom:1px solid var(--color-border)}.repo-detail h1{margin:0;font-size:1.5rem;overflow-wrap:anywhere;flex:1 1 auto}.repo-detail__tabs{display:inline-flex;gap:.25rem;padding:.2rem;border:1px solid var(--color-border);border-radius:10px;background:var(--color-bg-raised,#141414)}.repo-detail__tabs button{padding:.25rem .65rem;border:0;border-radius:7px;background:transparent;color:var(--color-fg-muted);font:inherit;font-size:.8rem;cursor:pointer}.repo-detail__tabs button.repo-tab--on{background:color-mix(in srgb,var(--color-accent) 18%,var(--color-bg));color:var(--color-accent);font-weight:600}.repo-detail__body{padding:1.5rem 2rem}.repo-empty{padding:1rem;margin:0}.repo-error{color:var(--color-danger)}
+ .repo-sidebar__foot{flex:none;border-top:1px solid var(--color-border);padding:.45rem .6rem}
+ .repo-help-btn{display:flex;align-items:center;justify-content:center;gap:.45rem;width:100%;padding:.45rem .55rem;border:0;border-radius:var(--radius-md,6px);background:transparent;color:var(--color-fg-muted);font:inherit;font-size:.82rem;line-height:1;cursor:pointer}
+ .repo-help-btn :global(.icon){display:block;flex:none;transform:translateY(-0.5px)}
+ .repo-help-btn:hover{color:var(--color-fg);background:color-mix(in srgb,var(--color-fg) 6%,transparent)}
+ .repo-help{display:grid;gap:.75rem;padding:1rem 1.25rem 1.25rem;font-family:var(--font-ui)}
+ .repo-help__card{display:grid;gap:.45rem;padding:.8rem .95rem;border:1px solid var(--color-border);border-radius:var(--radius-lg,10px);background:var(--color-bg,#121212)}
+ .repo-help__card h3{margin:0;font-size:.9rem;color:var(--color-fg)}
+ .repo-help__card .hint{margin:0;line-height:1.45}
+ .repo-help__cmd{display:flex;align-items:center;gap:.5rem;padding:.35rem .45rem .35rem .65rem;border:1px solid var(--color-border);border-radius:var(--radius-md,6px);background:var(--color-bg-raised,#1a1a1a)}
+ .repo-help__cmd code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.78rem;color:var(--color-fg)}
+ .repo-help__copy{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.9rem;height:1.9rem;padding:0;border:0;border-radius:var(--radius-md,6px);background:transparent;color:var(--color-fg-muted);cursor:pointer}
+ .repo-help__copy:hover{color:var(--color-accent)}
  @media(max-width:45rem){.repo-detail__head,.repo-detail__body{padding:1rem}}
 </style>

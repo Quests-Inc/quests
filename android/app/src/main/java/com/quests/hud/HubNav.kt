@@ -8,8 +8,11 @@ package com.quests.hud
  */
 object HubNav {
     const val TAB_JOURNAL = "journal"
+    const val EXTRA_QUEST_ID = "extra_quest_id"
 
     var pendingTab: String? = null
+    var pendingQuestId: Int? = null
+    var pendingPair: PairPayload? = null
 
     /** Set by the settings page (after saving, or its reload button): the
      * SPA hub reloads the page on its next onResume even if the base URL is

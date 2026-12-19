@@ -9,9 +9,11 @@ import (
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
 
-// WorkspaceHeader lets a client pick one of its workspaces per request. Tokens
-// are pinned to a workspace at creation; sessions switch via POST
-// /api/workspaces/{id}/switch. The header is checked against membership.
+// WorkspaceHeader lets a client pick one of its workspaces per request on /api/*.
+// A token's workspace_id is its default workspace on /api/* (callers may switch
+// to any workspace the user is a member of via this header). Strict pinning to
+// the token's workspace_id is enforced only on /git/* transport. Sessions switch
+// via POST /api/workspaces/{id}/switch.
 const WorkspaceHeader = "X-Quests-Workspace"
 
 // withWorkspace puts the caller's workspace on the request context, which the

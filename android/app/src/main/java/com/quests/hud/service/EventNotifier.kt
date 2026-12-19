@@ -46,6 +46,7 @@ object EventNotifier {
             notifId,
             Intent(context, HubActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (questId > 0) putExtra(com.quests.hud.HubNav.EXTRA_QUEST_ID, questId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

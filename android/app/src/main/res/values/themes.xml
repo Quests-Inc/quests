@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.QuestsHud" parent="Theme.MaterialComponents.DayNight.NoActionBar" />
+    <style name="Theme.QuestsHud" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/quests_accent</item>
+        <item name="colorPrimaryVariant">@color/quests_accent</item>
+        <item name="colorOnPrimary">@color/quests_accent_fg</item>
+        <item name="colorSecondary">@color/quests_accent</item>
+        <item name="colorOnSecondary">@color/quests_accent_fg</item>
+        <item name="colorSurface">@color/quests_bg_raised</item>
+        <item name="colorOnSurface">@color/quests_fg</item>
+        <item name="android:windowBackground">@color/quests_bg</item>
+        <item name="android:colorBackground">@color/quests_bg</item>
+        <item name="android:statusBarColor">@color/quests_bg</item>
+        <item name="android:navigationBarColor">@color/quests_bg</item>
+        <item name="android:textColorPrimary">@color/quests_fg</item>
+        <item name="android:textColorSecondary">@color/quests_fg_muted</item>
+        <item name="android:textColorHint">@color/quests_fg_muted</item>
+    </style>
 </resources>

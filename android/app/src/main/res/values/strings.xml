@@ -2,8 +2,30 @@
 <resources>
     <string name="app_name">Quests HUD</string>
 
+    <string name="welcome_title">Quests</string>
+    <string name="welcome_subtitle">Подключение к личному серверу</string>
+    <string name="welcome_qr_title">Вход по QR-коду</string>
+    <string name="welcome_qr_hint">QR передаст адрес шлюза и имя пользователя — после сканирования потребуется подтвердить вход.</string>
+    <string name="action_scan_qr">Сканировать QR</string>
+    <string name="qr_scan_prompt">Наведи камеру на QR в настройках Quests</string>
+    <string name="status_qr_invalid">QR не распознан как ссылка подключения Quests</string>
+    <string name="status_qr_paired">Сервер найден: %1$s. Нажми «Перезагрузить сайт», чтобы войти — токен устройства выпустится автоматически (либо введи его вручную).</string>
+    <string name="status_qr_paired_details">Сервер найден: %1$s (%2$s). Нажми «Перезагрузить сайт», чтобы войти — токен устройства выпустится автоматически (либо введи его вручную).</string>
+    <string name="qr_detail_user">пользователь: %1$s</string>
+    <string name="qr_detail_ws">пространство: %1$s</string>
+    <string name="status_site_label">Сайт</string>
+    <string name="status_site_unknown">не настроен</string>
+    <string name="status_site_checking">проверка…</string>
+    <string name="status_site_ok">доступен</string>
+    <string name="status_site_error">недоступен</string>
+    <string name="status_service_label">Сервис</string>
+    <string name="status_service_running">работает</string>
+    <string name="status_service_stopped">остановлен</string>
+    <string name="section_manual_setup">Ручная настройка</string>
+    <string name="section_controls">Управление</string>
+
     <string name="label_api_base">API URL</string>
-    <string name="hint_api_base">https://quests.… или http://100.x.x.x:8765</string>
+    <string name="hint_api_base">https://quests.example.com</string>
     <string name="label_api_token">QUESTS_API_TOKEN</string>
     <string name="hint_api_token">bearer token (optional if auth disabled)</string>
 
@@ -38,4 +60,11 @@
     <string name="event_eyebrow_expired">Задание просрочено</string>
     <string name="event_action_complete">Завершить</string>
     <string name="event_action_postpone_min">%1$dм</string>
+
+    <string name="download_in_progress">Скачивание файла…</string>
+    <string name="download_started">Скачивание: %1$s</string>
+    <string name="download_saved">Сохранено: %1$s</string>
+    <string name="download_cancelled">Сохранение отменено</string>
+    <string name="download_failed">Не удалось сохранить файл: %1$s</string>
+    <string name="file_chooser_error">Не удалось открыть выбор файла: %1$s</string>
 </resources>

@@ -97,7 +97,7 @@
         {:else if active === 'assistant'}
           <AssistantSection />
         {:else if active === 'connections' && onLogout}
-          <ConnectionsSection />
+          <ConnectionsSection {username} />
         {:else if active === 'account' && onLogout}
           <AccountSection {username} {onLogout} />
         {/if}

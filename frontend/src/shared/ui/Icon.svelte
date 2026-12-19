@@ -26,6 +26,7 @@
   import flag from '@/assets/icons/flag.svg?raw'
   import folder from '@/assets/icons/folder.svg?raw'
   import grid from '@/assets/icons/grid.svg?raw'
+  import help from '@/assets/icons/help.svg?raw'
   import key from '@/assets/icons/key.svg?raw'
   import tag from '@/assets/icons/tag.svg?raw'
   import lock from '@/assets/icons/lock.svg?raw'
@@ -96,6 +97,7 @@
     flag,
     folder,
     grid,
+    help,
     key,
     tag,
     lock,

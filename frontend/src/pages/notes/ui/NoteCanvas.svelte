@@ -460,6 +460,8 @@
           oninput={() => assist.schedule()}
           oncontextmenu={(e) => {
             if (ed.detail?.is_sample) return
+            // On touch / coarse-pointer devices, keep the native Copy/Paste/Select menu.
+            if ((typeof PointerEvent !== 'undefined' && e instanceof PointerEvent && e.pointerType === 'touch') || matchMedia('(pointer: coarse)').matches) return
             e.preventDefault()
             const ta = e.currentTarget
             if (ta instanceof HTMLTextAreaElement) savedCaret = { a: ta.selectionStart ?? 0, b: ta.selectionEnd ?? 0 }

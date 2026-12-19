@@ -35,6 +35,7 @@ class QuestsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         prefs = PrefsStore(this)
         createOngoingChannel()
         EventNotifier.ensureChannel(this)
@@ -48,6 +49,7 @@ class QuestsService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        isRunning = false
         job.cancel()
         super.onDestroy()
     }
@@ -172,6 +174,9 @@ class QuestsService : Service() {
 
     companion object {
         private const val TAG = "QuestsService"
+        @Volatile
+        var isRunning: Boolean = false
+
         private const val ONGOING_CHANNEL_ID = "quests_hud"
         private const val ONGOING_NOTIFICATION_ID = 1
         private const val ONGOING_POLL_MS = 60_000L

@@ -69,11 +69,13 @@ test('переключатель коммитов меняет дерево, ф�
   expect(target.querySelector('.repo-file .fki')?.getAttribute('aria-label')).toBe('Код / текст')
   expect(target.querySelector('.repo-message[title="Edit main"]')).not.toBeNull()
   expect(target.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-13T10:00:00Z')
-  const commits = target.querySelector('[aria-label="Коммит репозитория"]') as HTMLSelectElement
-  flushSync(() => {
-    commits.selectedIndex = 1
-    commits.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  const commits = target.querySelector<HTMLButtonElement>('[aria-label^="Коммит репозитория"]')!
+  flushSync(() => commits.click())
+  await settle()
+  const firstCommit = [...target.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) =>
+    b.textContent?.includes(sha.slice(0, 8))
+  )!
+  flushSync(() => firstCommit.click())
   await settle()
   expect(requests.some((url) => url.includes('commit=' + sha))).toBe(true)
   const folder = [...target.querySelectorAll('button')].find((b) => b.textContent?.includes('src/'))!
