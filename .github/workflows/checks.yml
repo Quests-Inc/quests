@@ -42,7 +42,7 @@ jobs:
           uv sync --locked --group dev
           just lint-py lint-sh
 
-  test:
+  test-go:
     runs-on: ubuntu-latest
     # Production runs on PostgreSQL: the db/migration tests need a real server.
     services:
@@ -61,11 +61,6 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
 
       - uses: actions/setup-go@v5
         with:
@@ -87,14 +82,36 @@ jobs:
           go tool tygo generate
           git diff --exit-code -- ../frontend/src/shared/api
 
+  test-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
       - name: Sync + pytest
         run: |
           uv sync --locked --group dev --all-extras
           uv run pytest
 
+  test-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
 
       - name: Frontend (lint, format, tests, build)
         working-directory: frontend
