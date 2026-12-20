@@ -69,6 +69,21 @@
       await refresh()
     })
 
+  function onCodeInput(action: () => void, allowRecovery = false) {
+    if (error) error = ''
+    if (!allowRecovery) {
+      const digits = code.replace(/\D/g, '').slice(0, 6)
+      if (digits !== code) code = digits
+      if (digits.length === 6 && !busy) action()
+      return
+    }
+    const clean = code.replace(/[\s-]/g, '')
+    if (/^\d{6}$/.test(clean) && !busy) {
+      code = clean
+      action()
+    }
+  }
+
   const groups = (s: string) => s.replace(/(.{4})/g, '$1 ').trim()
 
   async function copyCodes() {
@@ -107,7 +122,16 @@
           <code class="secret">{groups(setup.secret)}</code>
           <label class="field">
             <span>Код из приложения</span>
-            <input type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" bind:value={code} placeholder="123456" />
+            <input
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              spellcheck="false"
+              bind:value={code}
+              oninput={() => onCodeInput(confirm, false)}
+              placeholder="123456"
+            />
           </label>
         </div>
       </div>
@@ -120,7 +144,13 @@
       {#if ask}
         <label class="field">
           <span>{ask === 'disable' ? 'Код для отключения' : 'Код для новых кодов восстановления'} (из приложения или код восстановления)</span>
-          <input type="text" autocomplete="one-time-code" spellcheck="false" bind:value={code} />
+          <input
+            type="text"
+            autocomplete="one-time-code"
+            spellcheck="false"
+            bind:value={code}
+            oninput={() => onCodeInput(submitAsk, true)}
+          />
         </label>
         <div class="actions">
           <button

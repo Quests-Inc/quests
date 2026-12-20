@@ -107,7 +107,7 @@ func (h *Handler) postLoginMFA(w http.ResponseWriter, r *http.Request) {
 	key := httpx.ClientKey(r)
 	if ok, retryIn := h.Limiter.Allow(key); !ok {
 		w.Header().Set("Retry-After", httpx.FormatRetryAfter(retryIn))
-		httpx.WriteErr(w, http.StatusTooManyRequests, "слишком много попыток входа, повторите позже")
+		httpx.WriteErrCode(w, http.StatusTooManyRequests, "rate_limited", "Слишком много попыток входа, повторите позже")
 		return
 	}
 	var body struct {
@@ -115,13 +115,13 @@ func (h *Handler) postLoginMFA(w http.ResponseWriter, r *http.Request) {
 		Code  string `json:"code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
-		httpx.WriteErr(w, http.StatusBadRequest, "invalid JSON")
+		httpx.WriteErrCode(w, http.StatusBadRequest, "invalid_json", "Некорректный запрос")
 		return
 	}
 	tk, ok := h.mfa.attempt(body.Token)
 	if !ok {
 		h.Limiter.RecordFailure(key)
-		httpx.WriteErr(w, http.StatusUnauthorized, "сессия входа истекла или попытки кончились — введите логин и пароль заново")
+		httpx.WriteErrCode(w, http.StatusUnauthorized, "mfa_expired", "Сессия входа истекла или попытки кончились — введите логин и пароль заново")
 		return
 	}
 	user := strings.ToLower(tk.username)
@@ -132,10 +132,10 @@ func (h *Handler) postLoginMFA(w http.ResponseWriter, r *http.Request) {
 		h.Limiter.RecordFailure(key)
 		h.Limiter.RecordUserFailure(user)
 		if errors.Is(err, identity.ErrBadCode) {
-			httpx.WriteErr(w, http.StatusUnauthorized, "Неверный код")
+			httpx.WriteErrCode(w, http.StatusUnauthorized, "mfa_invalid_code", "Неверный код")
 			return
 		}
-		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	h.mfa.spend(body.Token)
@@ -176,13 +176,15 @@ func (h *Handler) mfaFail(w http.ResponseWriter, u identity.User, err error) {
 	switch {
 	case errors.Is(err, identity.ErrBadCode):
 		h.Limiter.RecordUserFailure("mfa:" + strconv.FormatInt(u.ID, 10))
-		httpx.WriteErr(w, http.StatusUnprocessableEntity, "Неверный код")
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "mfa_invalid_code", "Неверный код")
 	case errors.Is(err, identity.ErrMFAUnavailable):
-		httpx.WriteErr(w, http.StatusConflict, err.Error())
-	case errors.Is(err, identity.ErrMFAEnabled), errors.Is(err, identity.ErrMFANotPending):
-		httpx.WriteErr(w, http.StatusConflict, err.Error())
+		httpx.WriteErrCode(w, http.StatusConflict, "mfa_unavailable", "Двухфакторный вход недоступен на этом сервере")
+	case errors.Is(err, identity.ErrMFAEnabled):
+		httpx.WriteErrCode(w, http.StatusConflict, "mfa_already_enabled", "Двухфакторный вход уже включён")
+	case errors.Is(err, identity.ErrMFANotPending):
+		httpx.WriteErrCode(w, http.StatusConflict, "mfa_not_pending", "Настройка двухфакторного входа не начата")
 	default:
-		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 	}
 }
 

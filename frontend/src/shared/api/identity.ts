@@ -19,6 +19,17 @@ export function loginMfa(mfaToken: string, code: string) {
   return postSignIn('/api/auth/login/mfa', { mfa_token: mfaToken, code })
 }
 
+export class ApiError extends Error {
+  code?: string
+  status?: number
+  constructor(message: string, code?: string, status?: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.status = status
+  }
+}
+
 async function postSignIn(path: string, payload: object) {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
@@ -27,20 +38,50 @@ async function postSignIn(path: string, payload: object) {
     body: JSON.stringify(payload),
   })
   const text = await res.text()
-  let data = null
+  let data: { detail?: string; code?: string; mfa_required?: boolean; mfa_token?: string; username?: string } | null =
+    null
   try {
     data = text ? JSON.parse(text) : null
   } catch {
     /* fall through to a generic message */
   }
   if (!res.ok) {
-    throw new Error(data?.detail || `Не удалось войти (HTTP ${res.status})`)
+    throw new ApiError(data?.detail || `Не удалось войти (HTTP ${res.status})`, data?.code, res.status)
   }
   return data
 }
 
 export function logout() {
   return request('/api/auth/logout', { method: 'POST' })
+}
+
+export type SessionRow = {
+  id: number
+  user_agent: string
+  created_at: string
+  last_seen_at: string | null
+  expires_at: string
+  current: boolean
+}
+
+export function fetchSessions() {
+  return request<{ sessions: SessionRow[] }>('/api/auth/sessions')
+}
+
+export function revokeSession(id: number) {
+  return request(`/api/auth/sessions/${id}`, { method: 'DELETE' })
+}
+
+export function revokeOtherSessions() {
+  return request('/api/auth/sessions/revoke-others', { method: 'POST' })
+}
+
+export function changePassword(currentPassword: string, newPassword: string, revokeOthers = false) {
+  return postSignIn('/api/auth/password', {
+    current_password: currentPassword,
+    new_password: newPassword,
+    revoke_others: revokeOthers,
+  })
 }
 
 // --- workspaces (isolated data spaces of one account) ---

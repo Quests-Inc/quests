@@ -166,12 +166,12 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.Limiter.TryInvite(httpx.ClientKey(r)) {
-		httpx.WriteErr(w, http.StatusTooManyRequests, "слишком много попыток, повторите позже")
+		httpx.WriteErrCode(w, http.StatusTooManyRequests, "rate_limited", "Слишком много попыток, повторите позже")
 		return
 	}
 	secret := r.PathValue("token")
 	if _, _, err := h.Auth.InviteInfo(r.Context(), secret); err != nil {
-		httpx.WriteErr(w, http.StatusNotFound, identity.ErrInviteInvalid.Error())
+		httpx.WriteErrCode(w, http.StatusNotFound, "invite_invalid", "Ссылка недействительна, уже использована или устарела")
 		return
 	}
 
@@ -191,13 +191,13 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		u, err := h.Auth.CreateUser(body.Username, body.Password)
 		switch {
 		case errors.Is(err, identity.ErrUserExists):
-			httpx.WriteErr(w, http.StatusConflict, "такой логин уже занят — войдите и откройте ссылку снова")
+			httpx.WriteErrCode(w, http.StatusConflict, "user_exists", "Такой логин уже занят — войдите и откройте ссылку снова")
 			return
 		case errors.Is(err, identity.ErrWeakPassword):
-			httpx.WriteErr(w, http.StatusUnprocessableEntity, err.Error())
+			httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "weak_password", "Пароль должен быть не короче 8 символов")
 			return
 		case err != nil:
-			httpx.WriteErr(w, http.StatusUnprocessableEntity, err.Error())
+			httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_username", err.Error())
 			return
 		}
 		user, created = u, true
@@ -209,10 +209,10 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 			_ = h.Auth.DeleteUser(user.ID) // lost a race for the invitation: undo the signup
 		}
 		if errors.Is(err, identity.ErrInviteInvalid) {
-			httpx.WriteErr(w, http.StatusNotFound, err.Error())
+			httpx.WriteErrCode(w, http.StatusNotFound, "invite_invalid", "Ссылка недействительна, уже использована или устарела")
 			return
 		}
-		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	if created {

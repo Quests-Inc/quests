@@ -25,6 +25,12 @@ func WriteErr(w http.ResponseWriter, status int, detail string) {
 	WriteJSON(w, status, map[string]string{"detail": detail})
 }
 
+// WriteErrCode answers with {"detail": detail, "code": code} so clients can
+// branch on a stable machine code instead of parsing human-readable text.
+func WriteErrCode(w http.ResponseWriter, status int, code, detail string) {
+	WriteJSON(w, status, map[string]string{"detail": detail, "code": code})
+}
+
 var sourcePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,31}$`)
 
 // SourceLabelOK reports whether v is a plain client label (see RequestSource).

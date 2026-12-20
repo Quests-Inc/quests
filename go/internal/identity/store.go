@@ -311,6 +311,85 @@ func (s *Store) PurgeExpiredSessions() error {
 	return err
 }
 
+// SessionInfo describes one active browser session for the Account UI.
+type SessionInfo struct {
+	ID         int64   `json:"id"`
+	UserAgent  string  `json:"user_agent"`
+	CreatedAt  string  `json:"created_at"`
+	LastSeenAt *string `json:"last_seen_at"`
+	ExpiresAt  string  `json:"expires_at"`
+	Current    bool    `json:"current"`
+}
+
+// ListUserSessions returns non-expired sessions owned by userID.
+func (s *Store) ListUserSessions(userID int64, currentSecret string) ([]SessionInfo, error) {
+	curHash := ""
+	if currentSecret != "" {
+		curHash = tokens.Hash(currentSecret)
+	}
+	nowDB := timeutil.ToDBUTC(timeutil.NowUTC())
+	rows, err := s.DB.Query(
+		`SELECT id, user_agent, created_at, last_seen_at, expires_at, token_hash
+		   FROM usersession
+		  WHERE user_id = ? AND expires_at >= ?
+		  ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC`,
+		userID, nowDB,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SessionInfo{}
+	for rows.Next() {
+		var (
+			si   SessionInfo
+			hash string
+		)
+		if err := rows.Scan(&si.ID, &si.UserAgent, &si.CreatedAt, &si.LastSeenAt, &si.ExpiresAt, &hash); err != nil {
+			return nil, err
+		}
+		si.Current = curHash != "" && hash == curHash
+		out = append(out, si)
+	}
+	return out, rows.Err()
+}
+
+// DeleteUserSession deletes one session belonging to userID.
+func (s *Store) DeleteUserSession(userID, sessionID int64) error {
+	res, err := s.DB.Exec(`DELETE FROM usersession WHERE id = ? AND user_id = ?`, sessionID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoUser
+	}
+	return nil
+}
+
+// ChangePassword verifies currentPassword and replaces the user's password hash.
+func (s *Store) ChangePassword(userID int64, currentPassword, newPassword string) error {
+	if len(newPassword) < 8 {
+		return ErrWeakPassword
+	}
+	var hash string
+	err := s.DB.QueryRow(`SELECT password_hash FROM appuser WHERE id = ? AND is_active = 1`, userID).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoUser
+	}
+	if err != nil {
+		return err
+	}
+	if !VerifyPassword(currentPassword, hash) {
+		return ErrBadPassword
+	}
+	nextHash, err := HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`UPDATE appuser SET password_hash = ? WHERE id = ?`, nextHash, userID)
+	return err
+}
+
 // --- API tokens ---
 
 type TokenInfo struct {
