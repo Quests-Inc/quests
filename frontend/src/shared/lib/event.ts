@@ -44,15 +44,22 @@ export function eventPhrase(
     event_offset_seconds?: number | null
     event_title?: string | null
   },
-  opts: { asRef?: boolean } = {}
+  opts: { asRef?: boolean; omitTitle?: boolean } = {}
 ) {
   if (!q?.event_id) return ''
   // asRef: token for RefText (title resolves from the catalog). Plain text keeps «title».
-  const title = opts.asRef ? `event=${q.event_id}` : q.event_title ? `«${q.event_title}»` : 'события'
+  const title = opts.omitTitle
+    ? ''
+    : opts.asRef
+      ? `event=${q.event_id}`
+      : q.event_title
+        ? `«${q.event_title}»`
+        : 'события'
+  const tail = title ? ` ${title}` : ''
   const n = Number(q.event_offset_seconds) || 0
-  if (n <= 0) return q.event_edge === 'end' ? `в конце ${title}` : `в начале ${title}`
+  if (n <= 0) return (q.event_edge === 'end' ? 'в конце' : 'в начале') + tail
   const head = q.event_dir === 'after' ? 'через' : 'за'
   const prep = q.event_dir === 'after' ? 'после' : 'до'
   const edge = q.event_edge === 'end' ? 'конца' : 'начала'
-  return `${head} ${offsetLabel(n)} ${prep} ${edge} ${title}`
+  return `${head} ${offsetLabel(n)} ${prep} ${edge}${tail}`
 }

@@ -23,23 +23,62 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'scale today'
+    'left actions'
     'period period';
   align-items: center;
   column-gap: var(--space-3, 0.75rem);
   row-gap: var(--space-3, 0.75rem);
 }
 
-.activity-cal__scale {
-  grid-area: scale;
+.activity-cal__left {
+  grid-area: left;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
   min-width: 0;
 }
 
-.activity-cal__today {
-  grid-area: today;
+.activity-cal__scale {
+  min-width: 0;
+}
+
+.activity-cal__actions {
+  grid-area: actions;
   justify-self: end;
-  min-height: 2.25rem;
-  padding: 0.35rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.activity-cal__scope {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  color: var(--color-fg-muted, #9a9a9a);
+}
+
+.activity-cal__scope--all {
+  color: var(--color-fg, #e8e8e8);
+  border-color: var(--color-accent, #c9a227);
+}
+
+.activity-cal__add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+}
+
+.activity-cal__today {
+  min-height: 2rem;
+  padding: 0.35rem 0.65rem;
   font-family: var(--font-ui, sans-serif);
   font-size: var(--text-xs, 0.75rem);
 }
@@ -82,19 +121,23 @@
     z-index: 2;
     /* Equal side columns keep ‹ период › on the true center line. */
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    grid-template-areas: 'scale period today';
+    grid-template-areas: 'left period actions';
     margin: 0 calc(-1 * var(--space-6, 2rem));
     padding: var(--space-2, 0.5rem) var(--space-6, 2rem);
     border-bottom: 1px solid var(--color-border, #333);
     background: var(--color-bg, #121212);
   }
 
-  .activity-cal__scale {
+  .activity-cal__left {
     justify-self: start;
   }
 
-  .activity-cal__today {
+  .activity-cal__actions {
     justify-self: end;
+  }
+
+  .activity-cal__scope {
+    min-height: 2rem;
   }
 
   .activity-cal__scale .opt-slider__full {
@@ -225,10 +268,11 @@
 
 .activity-cal__cell-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.25rem;
   flex-shrink: 0;
+  min-height: 0.9rem;
   margin-bottom: 0.15rem;
   padding: 0 0.1rem;
 }
@@ -612,12 +656,46 @@
   z-index: 3;
 }
 
+.day-board__split {
+  height: 1px;
+  margin: 0.25rem 0;
+  background: var(--color-border-strong, #4a4a4a);
+  opacity: 0.7;
+}
+
+.day-board__label--event {
+  color: var(--color-fg, #e8e8e8);
+  font-weight: 500;
+}
+
+.day-board__track--event {
+  background: color-mix(in srgb, var(--color-bg-raised, #1a1a1a) 75%, var(--color-bg-muted, #242424));
+}
+
+.day-tl__now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-accent, #c9a227);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--color-accent, #c9a227) 65%, transparent);
+  pointer-events: none;
+  z-index: 5;
+}
+
 .day-board__bar.day-tl__bar--event {
   border-radius: 3px;
   opacity: 1;
-  border: 0;
-  border-left: 3px solid var(--event-color, #5a8a9a);
-  background: color-mix(in srgb, var(--event-color, #5a8a9a) 14%, var(--color-bg-muted, #242424));
+  border: 1px solid color-mix(in srgb, var(--event-color, #5a8a9a) 70%, transparent);
+  border-left: 4px solid var(--event-color, #5a8a9a);
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--event-color, #5a8a9a) 28%, var(--color-bg-muted, #242424)),
+    color-mix(in srgb, var(--event-color, #5a8a9a) 28%, var(--color-bg-muted, #242424)) 5px,
+    color-mix(in srgb, var(--event-color, #5a8a9a) 12%, var(--color-bg-muted, #242424)) 5px,
+    color-mix(in srgb, var(--event-color, #5a8a9a) 12%, var(--color-bg-muted, #242424)) 10px
+  );
   box-shadow: none;
 }
 
@@ -791,6 +869,13 @@
   white-space: nowrap;
 }
 
+.cal-event--linked {
+  outline: 1.5px solid var(--event-color);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--event-color) 28%, var(--color-bg-raised, #1a1a1a));
+  z-index: 2;
+}
+
 .cal-events {
   margin: 0 0 0.75rem;
 }
@@ -891,4 +976,32 @@
 
 .cal-card--done {
   opacity: 0.72;
+}
+
+.cal-card--no-deadline {
+  border-left-style: dashed;
+  opacity: 0.72;
+}
+
+.cal-card--no-deadline:hover {
+  opacity: 0.95;
+}
+
+.cal-card--has-event {
+  background: radial-gradient(
+    ellipse 80% 110% at 100% 100%,
+    color-mix(in srgb, var(--event-color, #5a8a9a) 38%, var(--color-bg-muted, #242424)) 0%,
+    var(--color-bg-muted, #242424) 72%
+  );
+}
+
+.cal-card--linked {
+  outline: 1.5px solid var(--event-color, var(--color-accent, #c9a227));
+  outline-offset: -1px;
+  background: radial-gradient(
+    ellipse 95% 130% at 100% 100%,
+    color-mix(in srgb, var(--event-color, var(--color-accent, #c9a227)) 48%, var(--color-bg-muted, #242424)) 0%,
+    color-mix(in srgb, var(--event-color, var(--color-accent, #c9a227)) 12%, var(--color-bg-muted, #242424)) 80%
+  );
+  opacity: 1;
 }

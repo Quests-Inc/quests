@@ -28,6 +28,8 @@ export type DayQuestCard = {
   timeMs: number
   timeLabel: string
   done: boolean
+  hasDeadline: boolean
+  eventId: number | null
 }
 
 export type CalCell = { key: string; day: number; items: DayQuestCard[] } | null
@@ -36,6 +38,7 @@ export type CalBlock = { key: string; label: string; cells: CalCell[] }
 export function questsByDayMap(quests: any[]): Record<string, DayQuestCard[]> {
   const map: Record<string, DayQuestCard[]> = {}
   for (const q of quests) {
+    const hasDeadline = Boolean(q?.deadline_at)
     const raw = q?.deadline_at || q?.created_at
     const d = parseApiDate(raw)
     if (!d || q?.id == null) continue
@@ -49,6 +52,8 @@ export function questsByDayMap(quests: any[]): Record<string, DayQuestCard[]> {
       timeMs: d.getTime(),
       timeLabel: formatTime(d),
       done: status === 'completed',
+      hasDeadline,
+      eventId: q?.event_id != null ? Number(q.event_id) : null,
     }
     if (!map[key]) map[key] = []
     map[key].push(entry)

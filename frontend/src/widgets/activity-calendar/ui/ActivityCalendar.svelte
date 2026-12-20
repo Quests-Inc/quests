@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { slideTab } from '@/shared/lib/slideTab.ts'
   import { statusColor } from '@/entities/quest'
   import EntityIcon from '@/shared/ui/EntityIcon.svelte'
@@ -81,6 +81,25 @@
   let periodDir = $state(1)
   let selectedKey: string | null = $state(null)
   let hoveredId: string | null = $state(null)
+  let hoveredEventId: number | null = $state(null)
+  let questScope = $state<'live' | 'all'>('live')
+  let nowTick = $state(new Date())
+
+  onMount(() => {
+    const timer = window.setInterval(() => {
+      nowTick = new Date()
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  })
+
+  let filteredQuests = $derived(
+    questScope === 'all'
+      ? quests
+      : quests.filter((q) => {
+          const st = String(q?.status || 'active')
+          return st === 'active' || st === 'expired'
+        })
+  )
 
   let rootEl: HTMLElement | null = $state(null)
   let dayMenu = $state({ open: false, x: 0, y: 0, key: '' })
@@ -137,11 +156,23 @@
     void goToDay(req.key)
   })
 
-  let questsByDay = $derived(questsByDayMap(quests))
+  let questsByDay = $derived(questsByDayMap(filteredQuests))
   let eventsByDay = $derived(eventsByDayMap(events))
+  let eventColorById = $derived.by(() => {
+    const map: Record<number, string> = {}
+    for (const ev of events) {
+      if (ev.id != null) map[ev.id] = eventColor(ev.color)
+    }
+    return map
+  })
   let months = $derived(buildBlocks(scale, period.from, period.to, questsByDay))
-  let todayKey = $derived(dayKey(new Date()))
-  let dayLoad = $derived(selectedKey ? buildDayLoad(selectedKey, quests, events) : null)
+  let todayKey = $derived(dayKey(nowTick))
+  let dayLoad = $derived(selectedKey ? buildDayLoad(selectedKey, filteredQuests, events) : null)
+  let nowPct = $derived.by(() => {
+    if (selectedKey !== todayKey) return null
+    const mins = nowTick.getHours() * 60 + nowTick.getMinutes()
+    return (mins / (24 * 60)) * 100
+  })
 
   let hoveredCaption = $derived.by(() => {
     if (!hoveredId || !dayLoad) return ''
@@ -193,9 +224,14 @@
   <button
     type="button"
     class="cal-event {extra}"
+    class:cal-event--linked={hoveredEventId === event.id}
     style:--event-color={eventColor(event.color)}
     title={event.title}
     onclick={() => onEditEvent?.(event)}
+    onmouseenter={() => (hoveredEventId = event.id)}
+    onmouseleave={() => { if (hoveredEventId === event.id) hoveredEventId = null }}
+    onfocus={() => (hoveredEventId = event.id)}
+    onblur={() => { if (hoveredEventId === event.id) hoveredEventId = null }}
   >
     <span class="cal-event__title">{event.title}</span>
     <span class="cal-event__icon">
@@ -205,18 +241,29 @@
 {/snippet}
 
 <div class="activity-cal" aria-label="Календарь задач" bind:this={rootEl}>
-  <header class="activity-cal__head">
-    <h2 class="activity-cal__title">Календарь</h2>
-  </header>
   <div class="activity-cal__toolbar">
-    <div class="activity-cal__scale">
-      <OptionPills
-        options={SCALE_OPTS}
-        value={scale}
-        compact
-        label="Масштаб календаря"
-        onToggle={(id) => setScale(id as CalScale)}
-      />
+    <div class="activity-cal__left">
+      <div class="activity-cal__scale">
+        <OptionPills
+          options={SCALE_OPTS}
+          value={scale}
+          compact
+          label="Масштаб календаря"
+          onToggle={(id) => setScale(id as CalScale)}
+        />
+      </div>
+      <button
+        type="button"
+        class="btn activity-cal__today"
+        onclick={goToday}
+        title="Сегодня"
+        aria-label="Сегодня"
+      >
+        <span class="activity-cal__today-text">Сегодня</span>
+        <span class="activity-cal__today-icon" aria-hidden="true">
+          <Icon name="calendar" size={16} />
+        </span>
+      </button>
     </div>
     <div class="activity-cal__period-nav" role="group" aria-label="Листание периода">
       <button
@@ -237,18 +284,30 @@
         ›
       </button>
     </div>
-    <button
-      type="button"
-      class="btn activity-cal__today"
-      onclick={goToday}
-      title="Сегодня"
-      aria-label="Сегодня"
-    >
-      <span class="activity-cal__today-text">Сегодня</span>
-      <span class="activity-cal__today-icon" aria-hidden="true">
-        <Icon name="calendar" size={16} />
-      </span>
-    </button>
+    <div class="activity-cal__actions">
+      <button
+        type="button"
+        class="btn activity-cal__scope"
+        class:activity-cal__scope--all={questScope === 'all'}
+        onclick={() => (questScope = questScope === 'live' ? 'all' : 'live')}
+        title={questScope === 'live' ? 'Показаны активные и просроченные. Нажмите, чтобы показать все' : 'Показаны все квесты. Нажмите, чтобы оставить только активные и просроченные'}
+        aria-label={questScope === 'live' ? 'Показать все квесты' : 'Показать только активные квесты'}
+        aria-pressed={questScope === 'all'}
+      >
+        <Icon name={questScope === 'all' ? 'layers' : 'eye'} size={15} />
+      </button>
+      {#if onCreateEvent}
+        <button
+          type="button"
+          class="btn btn--accent activity-cal__add"
+          onclick={() => onCreateEvent?.(selectedKey || todayKey)}
+          title="Создать событие"
+          aria-label="Создать событие"
+        >
+          <Icon name="add" size={16} />
+        </button>
+      {/if}
+    </div>
   </div>
 
   <div class="activity-cal__stage">
@@ -314,15 +373,24 @@
                           <div class="activity-cal__split" role="separator"></div>
                         {/if}
                         {#each cell.items as item (item.id)}
+                          {@const evColor = item.eventId != null ? eventColorById[item.eventId] : undefined}
                           <button
                             type="button"
                             class="cal-card"
                             class:cal-card--done={item.done}
+                            class:cal-card--no-deadline={!item.hasDeadline}
+                            class:cal-card--has-event={Boolean(evColor)}
+                            class:cal-card--linked={item.eventId != null && hoveredEventId === item.eventId}
+                            style:--event-color={evColor}
                             data-sig={item.significance}
                             data-status={item.status}
-                            title={item.title}
+                            title={item.hasDeadline ? item.title : `${item.title} (без срока — день создания)`}
                             onclick={() => onSelectQuest?.(item.id)}
                             oncontextmenu={(e) => openQuestMenu(e, item.id)}
+                            onmouseenter={() => { if (item.eventId != null) hoveredEventId = item.eventId }}
+                            onmouseleave={() => { if (item.eventId != null && hoveredEventId === item.eventId) hoveredEventId = null }}
+                            onfocus={() => { if (item.eventId != null) hoveredEventId = item.eventId }}
+                            onblur={() => { if (item.eventId != null && hoveredEventId === item.eventId) hoveredEventId = null }}
                           >
                             <span
                               class="cal-card__status"
@@ -370,6 +438,17 @@
           </button>
         </div>
         <div class="day-load__actions">
+          {#if selectedKey && onCreateEvent}
+            <button
+              type="button"
+              class="btn day-load__icon-btn"
+              onclick={() => onCreateEvent?.(selectedKey ?? '')}
+              title="Создать событие на этот день"
+              aria-label="Создать событие на этот день"
+            >
+              <Icon name="add" size={16} />
+            </button>
+          {/if}
           {#if selectedKey && onOpenHistory}
             <button
               type="button"
@@ -405,18 +484,6 @@
       </header>
 
       <div class="day-load__body">
-        {#if selectedKey && (eventsByDay[selectedKey] || []).length}
-          <div class="cal-events">
-            <h4 class="cal-events__title">События</h4>
-            <ul class="cal-events__list">
-              {#each eventsByDay[selectedKey] as event (event.id)}
-                <li>
-                  {@render eventChip(event, 'cal-events__item')}
-                </li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="day-board" aria-label="Доска дня" onmouseleave={() => (hoveredId = null)}>
           <div class="day-board__axis" aria-hidden="true">
@@ -438,14 +505,14 @@
             >
               {#each dayLoad.eventRows as row (row.id)}
                 <div
-                  class="day-board__row"
+                  class="day-board__row day-board__row--event"
                   class:day-board__row--hover={hoveredId === `e:${row.id}`}
                   role="listitem"
                   onmouseenter={() => (hoveredId = `e:${row.id}`)}
                 >
                   <button
                     type="button"
-                    class="day-board__label"
+                    class="day-board__label day-board__label--event"
                     title={row.tip}
                     onclick={() => onEditEvent?.(row.event)}
                   >
@@ -454,10 +521,13 @@
                     </span>
                     <span class="day-board__title">{row.title}</span>
                   </button>
-                  <div class="day-board__track">
+                  <div class="day-board__track day-board__track--event">
                     {#each HOUR_TICKS as h}
                       <div class="day-tl__gridline" style:left="{(h / 24) * 100}%"></div>
                     {/each}
+                    {#if nowPct != null}
+                      <div class="day-tl__now" style:left="{nowPct}%" aria-hidden="true"></div>
+                    {/if}
                     <button
                       type="button"
                       class="day-tl__bar day-board__bar day-tl__bar--event"
@@ -474,6 +544,9 @@
                   </div>
                 </div>
               {/each}
+              {#if dayLoad.eventRows.length > 0 && dayLoad.rows.length > 0}
+                <div class="day-board__split" role="separator" aria-hidden="true"></div>
+              {/if}
               {#each dayLoad.rows as row (row.id)}
                 <div
                   class="day-board__row"
@@ -499,6 +572,9 @@
                     {#each HOUR_TICKS as h}
                       <div class="day-tl__gridline" style:left="{(h / 24) * 100}%"></div>
                     {/each}
+                    {#if nowPct != null}
+                      <div class="day-tl__now" style:left="{nowPct}%" aria-hidden="true"></div>
+                    {/if}
                     <button
                       type="button"
                       class="day-tl__bar day-board__bar"

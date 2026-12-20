@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import {
     clearEventIcon,
     createEvent,
@@ -15,8 +16,8 @@
   import ModalFoot from '@/shared/ui/ModalFoot.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
   import ModalShell from '@/shared/ui/ModalShell.svelte'
-  import RefText from '@/shared/ui/RefText.svelte'
   import TimeSelect from '@/shared/ui/TimeSelect.svelte'
+  import EventOffsetModal from './EventOffsetModal.svelte'
 
   let {
     open = false,
@@ -65,10 +66,24 @@
   let saving = $state(false)
   let deleting = $state(false)
   let deleteOpen = $state(false)
+  let offsetQuest = $state<NonNullable<typeof quests>[number] | null>(null)
   let formError = $state('')
 
   function pad(n: number) {
     return String(n).padStart(2, '0')
+  }
+
+  function todayDateStr() {
+    const d = new Date()
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  }
+
+  function pluralQuests(n: number) {
+    const mod10 = n % 10
+    const mod100 = n % 100
+    if (mod10 === 1 && mod100 !== 11) return `${n} квест`
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} квеста`
+    return `${n} квестов`
   }
 
   function parts(iso: string | undefined) {
@@ -89,44 +104,75 @@
 
   $effect(() => {
     if (!open) return
-    formError = ''
-    pendingFile = null
-    clearCustom = false
-    if (event?.id) {
-      title = event.title
-      description = event.description || ''
-      color = event.color || EVENT_COLOR
-      icon = event.icon || 'calendar'
-      iconUrl = event.icon_url || null
-      allDay = Boolean(event.all_day)
-      const start = parts(event.starts_at)
-      startDate = start.date
-      startHour = start.hour
-      startMinute = start.minute
-      if (allDay) {
-        endDate = inclusiveEndDate(event.ends_at) || start.date
-        endHour = '00'
-        endMinute = '00'
-      } else {
-        const end = parts(event.ends_at)
-        endDate = end.date
-        endHour = end.hour
-        endMinute = end.minute
+    const ev = event
+    const key = dayKey
+    untrack(() => {
+      formError = ''
+      pendingFile = null
+      clearCustom = false
+      if (ev?.id) {
+        const isAllDay = Boolean(ev.all_day)
+        title = ev.title
+        description = ev.description || ''
+        color = ev.color || EVENT_COLOR
+        icon = ev.icon || 'calendar'
+        iconUrl = ev.icon_url || null
+        allDay = isAllDay
+        const start = parts(ev.starts_at)
+        startDate = start.date
+        startHour = start.hour
+        startMinute = start.minute
+        if (isAllDay) {
+          endDate = inclusiveEndDate(ev.ends_at) || start.date
+          endHour = '00'
+          endMinute = '00'
+        } else {
+          const end = parts(ev.ends_at)
+          endDate = end.date
+          endHour = end.hour
+          endMinute = end.minute
+        }
+        return
       }
-      return
+      const fallbackDay = key || todayDateStr()
+      title = ''
+      description = ''
+      color = EVENT_COLOR
+      icon = 'calendar'
+      iconUrl = null
+      allDay = true
+      startDate = fallbackDay
+      endDate = fallbackDay
+      startHour = '12'
+      startMinute = '00'
+      endHour = '13'
+      endMinute = '00'
+    })
+  })
+
+  // Auto-advance endDate when user picks a startDate after endDate (or endDate is empty).
+  $effect(() => {
+    const isOpen = open
+    const s = startDate
+    if (!isOpen || !s) return
+    untrack(() => {
+      if (!endDate || endDate < s) {
+        endDate = s
+      }
+    })
+  })
+
+  const linkedQuests = $derived(event?.id ? quests.filter((q) => q.event_id === event.id) : [])
+
+  const rangeError = $derived.by(() => {
+    if (!startDate || !endDate) return ''
+    if (endDate < startDate) return 'Конец не может быть раньше начала'
+    if (!allDay && endDate === startDate) {
+      const s = Number(startHour) * 60 + Number(startMinute)
+      const e = Number(endHour) * 60 + Number(endMinute)
+      if (e < s) return 'Время конца не может быть раньше времени начала'
     }
-    title = ''
-    description = ''
-    color = EVENT_COLOR
-    icon = 'calendar'
-    iconUrl = null
-    allDay = true
-    startDate = dayKey || ''
-    endDate = dayKey || ''
-    startHour = '12'
-    startMinute = '00'
-    endHour = '13'
-    endMinute = '00'
+    return ''
   })
 
   function bounds() {
@@ -153,6 +199,10 @@
     }
     if (!startDate || !endDate) {
       formError = 'Нужны начало и конец'
+      return
+    }
+    if (rangeError) {
+      formError = rangeError
       return
     }
     const { start, end } = bounds()
@@ -228,23 +278,25 @@
       icons={EVENT_ICONS}
       ownerLabel="этого события"
     />
-    {#if event?.id}
-      {@const linked = quests.filter((q) => q.event_id === event.id)}
-      {#if linked.length}
-        <div class="field">
-          <span class="label">Квесты</span>
-          <ul class="event-quests">
-            {#each linked as q (q.id)}
-              <li>
-                <button type="button" class="event-quests__quest" onclick={() => onOpenQuest?.(q.id)}>{q.title}</button>
-                <span class="event-quests__phrase">
-                  <RefText source={eventPhrase({ ...q, event_id: event.id }, { asRef: true })} {labels} {onRef} />
-                </span>
-              </li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
+    {#if event?.id && linkedQuests.length}
+      <div class="field">
+        <span class="label">Привязанные квесты ({linkedQuests.length})</span>
+        <ul class="event-quests">
+          {#each linkedQuests as q (q.id)}
+            <li class="event-quests__row">
+              <button type="button" class="event-quests__quest" onclick={() => onOpenQuest?.(q.id)}>{q.title}</button>
+              <button
+                type="button"
+                class="event-quests__phrase"
+                onclick={() => (offsetQuest = q)}
+                title="Изменить срок относительно события"
+              >
+                {eventPhrase({ ...q, event_id: event.id }, { omitTitle: true })}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
     {/if}
     <label class="check">
       <input type="checkbox" bind:checked={allDay} />
@@ -270,12 +322,15 @@
         </div>
       </div>
     </div>
+    {#if rangeError}
+      <p class="form-error" role="alert">{rangeError}</p>
+    {/if}
     <ModalFoot
       onCancel={onClose}
       submitLabel={event?.id ? 'Сохранить' : 'Создать'}
       submitIcon={event?.id ? 'save' : 'checkmark'}
       busy={saving}
-      disabled={deleting}
+      disabled={deleting || Boolean(rangeError)}
     >
       {#snippet left()}
         {#if event?.id}
@@ -291,12 +346,26 @@
 <ConfirmModal
   open={deleteOpen}
   title="Удалить событие?"
-  message={title ? `Удалить «${title}»? У квестов останется уже вычисленный срок.` : ''}
+  message={title
+    ? linkedQuests.length
+      ? `Удалить «${title}»? ${pluralQuests(linkedQuests.length)} останутся с уже вычисленным сроком.`
+      : `Удалить «${title}»?`
+    : ''}
   busy={deleting}
   onCancel={() => {
     if (!deleting) deleteOpen = false
   }}
   onConfirm={confirmDelete}
+/>
+
+<EventOffsetModal
+  open={Boolean(offsetQuest)}
+  eventId={event?.id ?? 0}
+  quest={offsetQuest}
+  onClose={() => (offsetQuest = null)}
+  onSaved={() => {
+    onSaved()
+  }}
 />
 
 <style>
@@ -317,16 +386,27 @@
   }
 
   .event-quests {
+    display: grid;
     margin: 0;
     padding: 0;
     list-style: none;
+    border: 1px solid var(--color-border, #333);
+    border-radius: var(--radius-sm, 6px);
+    background: var(--color-bg, #121212);
+    overflow: hidden;
   }
 
-  .event-quests li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.75rem;
-    align-items: baseline;
+  .event-quests__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.45rem 0.65rem;
+    border-top: 1px solid var(--color-border, #333);
+  }
+
+  .event-quests__row:first-child {
+    border-top: 0;
   }
 
   .event-quests__quest {
@@ -335,6 +415,12 @@
     background: none;
     color: var(--color-fg, #e8e8e8);
     font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -343,7 +429,30 @@
   }
 
   .event-quests__phrase {
+    padding: 0.1rem 0.35rem;
+    border: 0;
+    border-radius: var(--radius-sm, 4px);
+    background: transparent;
     color: var(--color-fg-muted, #9a9a9a);
-    font-size: 0.85rem;
+    font: inherit;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    cursor: pointer;
+    text-align: right;
+  }
+
+  .event-quests__phrase:hover {
+    color: var(--color-accent, #c9a227);
+    background: color-mix(in srgb, var(--color-accent, #c9a227) 10%, transparent);
+  }
+
+  @media (max-width: 520px) {
+    .event-quests__row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .event-quests__phrase {
+      white-space: normal;
+    }
   }
 </style>

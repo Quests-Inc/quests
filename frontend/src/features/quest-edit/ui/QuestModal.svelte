@@ -38,6 +38,7 @@
   import TimeSelect from '@/shared/ui/TimeSelect.svelte'
   import DateInput from '@/shared/ui/DateInput.svelte'
   import DurationInput from '@/shared/ui/DurationInput.svelte'
+  import EventOffsetFields from '@/shared/ui/EventOffsetFields.svelte'
   import SuggestChip from '@/shared/ui/SuggestChip.svelte'
   import { TagField } from '@/entities/tag'
   import { ValueTable } from '@/entities/value'
@@ -581,27 +582,12 @@
 
           </div>
         {:else}
-          <div class="inline-line deadline-phrase deadline-phrase--event">
-            <Picker
-              options={[{ id: 'before', label: 'За' }, { id: 'after', label: 'Через' }]}
-              bind:value={eventDir}
-              label="Когда"
-              searchable={false}
-              allowNone={false}
-              showDot={false}
-              inline
-            />
-            <DurationInput bind:hours={offsetHours} bind:minutes={offsetMinutes} label="Сдвиг" />
-            <span>{eventDir === 'after' ? 'после' : 'до'}</span>
-            <Picker
-              options={[{ id: 'start', label: 'начала' }, { id: 'end', label: 'конца' }]}
-              bind:value={eventEdge}
-              label="Край события"
-              searchable={false}
-              allowNone={false}
-              showDot={false}
-              inline
-            />
+          <EventOffsetFields
+            bind:dir={eventDir}
+            bind:edge={eventEdge}
+            bind:hours={offsetHours}
+            bind:minutes={offsetMinutes}
+          >
             <div class="deadline-event">
               <Picker
                 options={events.map((o) => ({ id: String(o.id), label: o.title }))}
@@ -611,7 +597,7 @@
                 showDot={false}
               />
             </div>
-          </div>
+          </EventOffsetFields>
           {#if events.length === 0}
             <p class="explain">События задаются на календаре.</p>
           {/if}

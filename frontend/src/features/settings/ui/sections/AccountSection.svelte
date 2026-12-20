@@ -125,7 +125,7 @@
   <form class="pw-form" onsubmit={submitPassword}>
     <PasswordField label="Текущий пароль" name="current-password" autocomplete="current-password" bind:value={curPassword} disabled={pwBusy} />
     <PasswordField label="Новый пароль (не короче 8 символов)" name="new-password" autocomplete="new-password" bind:value={newPassword} disabled={pwBusy} />
-    <label class="chk">
+    <label class="check">
       <input type="checkbox" bind:checked={revokeOthersOnPw} disabled={pwBusy} />
       <span>Завершить остальные сессии</span>
     </label>
@@ -186,18 +186,6 @@
   .pw-form {
     display: grid;
     gap: 0.6rem;
-  }
-  .chk {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    font-size: 0.82rem;
-    color: var(--color-fg-muted);
-    cursor: pointer;
-  }
-  .chk input {
-    width: auto;
-    margin: 0;
   }
   .submit {
     justify-self: start;

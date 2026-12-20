@@ -81,13 +81,25 @@
     --dot: var(--color-sig-legendary, #fe8019);
   }
 
+  .cal-card.cal-card--no-deadline {
+    box-sizing: border-box;
+    background: transparent;
+    border: 1.5px solid var(--dot);
+    opacity: 0.72;
+  }
+
   .cal-card.cal-card--done {
     position: relative;
     width: 7px;
     height: 7px;
+    border: 0;
     border-radius: 0;
     background: transparent;
     opacity: 1;
+  }
+
+  .cal-card.cal-card--done.cal-card--no-deadline {
+    opacity: 0.6;
   }
 
   .cal-card--done::before,

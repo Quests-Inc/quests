@@ -20,7 +20,7 @@ import (
 func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.Store.ListEvents(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	out := make([]journal.EventRead, 0, len(rows))
@@ -33,16 +33,16 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getEvent(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid id")
+		httpx.WriteErrCode(w, http.StatusBadRequest, "invalid_id", "Некорректный ID")
 		return
 	}
 	o, err := h.Store.GetEvent(r.Context(), id)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, journal.EventToRead(o))
@@ -61,12 +61,12 @@ type eventBody struct {
 func (h *Handler) createEvent(w http.ResponseWriter, r *http.Request) {
 	o, err := h.decodeEvent(r, 0)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", err.Error())
 		return
 	}
 	saved, err := h.Store.CreateEvent(r.Context(), o)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", err.Error())
 		return
 	}
 	read := journal.EventToRead(saved)
@@ -77,25 +77,25 @@ func (h *Handler) createEvent(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) patchEvent(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid id")
+		httpx.WriteErrCode(w, http.StatusBadRequest, "invalid_id", "Некорректный ID")
 		return
 	}
 	o, err := h.decodeEvent(r, id)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, 404, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", err.Error())
 		return
 	}
 	saved, linked, err := h.Store.UpdateEvent(r.Context(), o)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", err.Error())
 		return
 	}
 	read := journal.EventToRead(saved)
@@ -107,24 +107,24 @@ func (h *Handler) patchEvent(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) deleteEvent(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid id")
+		httpx.WriteErrCode(w, http.StatusBadRequest, "invalid_id", "Некорректный ID")
 		return
 	}
 	o, err := h.Store.GetEvent(r.Context(), id)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	if err := h.Store.DeleteEvent(r.Context(), id, h.DataDir); err != nil {
 		if errors.Is(err, journal.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, "событие не найдено")
+			httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 			return
 		}
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	h.publishEvent(r.Context(), "event_deleted", journal.EventToRead(o))
@@ -166,16 +166,16 @@ func (h *Handler) decodeEvent(r *http.Request, id int64) (journal.Event, error) 
 func (h *Handler) questToEvent(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid id")
+		httpx.WriteErrCode(w, http.StatusBadRequest, "invalid_id", "Некорректный ID")
 		return
 	}
 	saved, err := h.Store.QuestToEvent(r.Context(), id)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "квест не найден")
+		httpx.WriteErrCode(w, http.StatusNotFound, "quest_not_found", "Квест не найден")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", err.Error())
 		return
 	}
 	read := journal.EventToRead(saved)
@@ -194,12 +194,12 @@ func (h *Handler) getEventIcon(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	o, err := h.Store.GetEvent(r.Context(), id)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, 404, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	custom := eventCustomIcon(o)
 	if custom == "" || !kernel.SafeIconName(custom) {
-		writeErr(w, 404, "иконка не найдена")
+		httpx.WriteErrCode(w, http.StatusNotFound, "icon_not_found", "Иконка не найдена")
 		return
 	}
 	path := filepath.Join(h.DataDir, "event-icons", custom)
@@ -209,7 +209,7 @@ func (h *Handler) getEventIcon(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) postEventIcon(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if _, err := h.Store.GetEvent(r.Context(), id); errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, 404, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	raw, ext, ok := httpx.IconUpload(w, r)
@@ -220,33 +220,33 @@ func (h *Handler) postEventIcon(w http.ResponseWriter, r *http.Request) {
 	_ = os.MkdirAll(dir, 0o755)
 	name := strconv.FormatInt(id, 10) + ext
 	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
-		writeErr(w, 500, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	saved, err := h.Store.SetEventIcon(r.Context(), id, name)
 	if err != nil {
-		writeErr(w, 500, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	read := journal.EventToRead(saved)
 	h.publishEvent(r.Context(), "event_updated", read)
-	writeJSON(w, 200, read)
+	writeJSON(w, http.StatusOK, read)
 }
 
 func (h *Handler) deleteEventIcon(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	saved, err := h.Store.ClearEventIcon(r.Context(), id, h.DataDir)
 	if errors.Is(err, journal.ErrNotFound) {
-		writeErr(w, 404, "событие не найдено")
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
 		return
 	}
 	if err != nil {
-		writeErr(w, 500, err.Error())
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
 	read := journal.EventToRead(saved)
 	h.publishEvent(r.Context(), "event_updated", read)
-	writeJSON(w, 200, read)
+	writeJSON(w, http.StatusOK, read)
 }
 
 func (h *Handler) publishEvent(ctx context.Context, kind string, o journal.EventRead) {
