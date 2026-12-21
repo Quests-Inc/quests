@@ -120,7 +120,9 @@ function ownerAttachmentsPath(ownerType: string, ownerId: number, attachmentId?:
         ? 'questlines'
         : ownerType === 'note'
           ? 'notes'
-          : 'quests'
+          : ownerType === 'event'
+            ? 'events'
+            : 'quests'
   const base = `/api/${seg}/${ownerId}/attachments`
   return attachmentId == null ? base : `${base}/${attachmentId}`
 }

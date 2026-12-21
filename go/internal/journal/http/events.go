@@ -49,13 +49,15 @@ func (h *Handler) getEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 type eventBody struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	StartsAt    string `json:"starts_at"`
-	EndsAt      string `json:"ends_at"`
-	AllDay      bool   `json:"all_day"`
-	Color       string `json:"color"`
-	Icon        string `json:"icon"`
+	Title             string `json:"title"`
+	Description       string `json:"description"`
+	StartsAt          string `json:"starts_at"`
+	EndsAt            string `json:"ends_at"`
+	AllDay            bool   `json:"all_day"`
+	Color             string `json:"color"`
+	Icon              string `json:"icon"`
+	CoverAttachmentID *int64 `json:"cover_attachment_id"`
+	CoverFocus        *int   `json:"cover_focus"`
 }
 
 func (h *Handler) createEvent(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +140,8 @@ func (h *Handler) decodeEvent(r *http.Request, id int64) (journal.Event, error) 
 		if err != nil {
 			return journal.Event{}, err
 		}
-		body = eventBody{Title: current.Title, Description: current.Description, StartsAt: current.StartsAt.Format(time.RFC3339Nano), EndsAt: current.EndsAt.Format(time.RFC3339Nano), AllDay: current.AllDay, Color: current.Color, Icon: current.Icon}
+		focus := current.CoverFocus
+		body = eventBody{Title: current.Title, Description: current.Description, StartsAt: current.StartsAt.Format(time.RFC3339Nano), EndsAt: current.EndsAt.Format(time.RFC3339Nano), AllDay: current.AllDay, Color: current.Color, Icon: current.Icon, CoverAttachmentID: current.CoverAttachmentID, CoverFocus: &focus}
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return journal.Event{}, errors.New("invalid JSON")
@@ -151,15 +154,21 @@ func (h *Handler) decodeEvent(r *http.Request, id int64) (journal.Event, error) 
 	if err != nil {
 		return journal.Event{}, errors.New("не разобрать конец")
 	}
+	coverFocus := 50
+	if body.CoverFocus != nil {
+		coverFocus = journal.ClampCoverFocus(*body.CoverFocus)
+	}
 	return journal.Event{
-		ID:          id,
-		Title:       body.Title,
-		Description: body.Description,
-		StartsAt:    start,
-		EndsAt:      end,
-		AllDay:      body.AllDay,
-		Color:       body.Color,
-		Icon:        body.Icon,
+		ID:                id,
+		Title:             body.Title,
+		Description:       body.Description,
+		StartsAt:          start,
+		EndsAt:            end,
+		AllDay:            body.AllDay,
+		Color:             body.Color,
+		Icon:              body.Icon,
+		CoverAttachmentID: body.CoverAttachmentID,
+		CoverFocus:        coverFocus,
 	}, nil
 }
 

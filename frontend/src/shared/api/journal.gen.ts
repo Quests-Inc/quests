@@ -266,6 +266,8 @@ export interface Event {
   Color: string;
   Icon: string;
   CustomIcon?: string;
+  CoverAttachmentID?: number /* int64 */;
+  CoverFocus: number /* int */;
   CreatedAt: string;
   UpdatedAt: string;
 }
@@ -283,6 +285,9 @@ export interface EventRead {
   icon: string;
   custom_icon?: string;
   icon_url?: string;
+  cover_attachment_id?: number /* int64 */;
+  cover_focus: number /* int */;
+  cover_url?: string;
   created_at: string;
   updated_at: string;
 }

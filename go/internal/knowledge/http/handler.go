@@ -95,6 +95,7 @@ const (
 	ownerQuest     = "quest"
 	ownerQuestline = "questline"
 	ownerNote      = "note"
+	ownerEvent     = "event"
 )
 
 // publishSilent wakes journal tabs without a HUD toast or sound.

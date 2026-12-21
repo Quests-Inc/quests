@@ -22,8 +22,11 @@ const (
 var (
 	eventColorRe = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 	eventIcons   = map[string]bool{
-		"calendar": true, "flag": true, "target": true, "scroll": true,
-		"map": true, "layers": true, "document": true,
+		"calendar": true, "flag": true, "target": true, "star": true,
+		"crown": true, "pin": true, "clock-alert": true, "alert": true,
+		"check": true, "repeat": true, "scroll": true, "map": true,
+		"layers": true, "document": true, "mic": true, "terminal": true,
+		"key": true, "tag": true,
 	}
 )
 
@@ -36,33 +39,48 @@ const (
 
 // Event is a marked interval on the calendar. The interface calls it «Событие».
 type Event struct {
-	ID          int64
-	Title       string
-	Description string
-	StartsAt    time.Time
-	EndsAt      time.Time
-	AllDay      bool
-	Color       string
-	Icon        string
-	CustomIcon  *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                int64
+	Title             string
+	Description       string
+	StartsAt          time.Time
+	EndsAt            time.Time
+	AllDay            bool
+	Color             string
+	Icon              string
+	CustomIcon        *string
+	CoverAttachmentID *int64
+	CoverFocus        int
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // EventRead is an event as the API sends it.
 type EventRead struct {
-	ID          int64   `json:"id"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	StartsAt    string  `json:"starts_at"`
-	EndsAt      string  `json:"ends_at"`
-	AllDay      bool    `json:"all_day"`
-	Color       string  `json:"color"`
-	Icon        string  `json:"icon"`
-	CustomIcon  *string `json:"custom_icon"`
-	IconURL     *string `json:"icon_url"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	ID                int64   `json:"id"`
+	Title             string  `json:"title"`
+	Description       string  `json:"description"`
+	StartsAt          string  `json:"starts_at"`
+	EndsAt            string  `json:"ends_at"`
+	AllDay            bool    `json:"all_day"`
+	Color             string  `json:"color"`
+	Icon              string  `json:"icon"`
+	CustomIcon        *string `json:"custom_icon"`
+	IconURL           *string `json:"icon_url"`
+	CoverAttachmentID *int64  `json:"cover_attachment_id"`
+	CoverFocus        int     `json:"cover_focus"`
+	CoverURL          *string `json:"cover_url"`
+	CreatedAt         string  `json:"created_at"`
+	UpdatedAt         string  `json:"updated_at"`
+}
+
+func ClampCoverFocus(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
 }
 
 func EventToRead(o Event) EventRead {
@@ -75,6 +93,7 @@ func EventToRead(o Event) EventRead {
 		AllDay:      o.AllDay,
 		Color:       o.Color,
 		Icon:        o.Icon,
+		CoverFocus:  ClampCoverFocus(o.CoverFocus),
 		CreatedAt:   isoString(o.CreatedAt),
 		UpdatedAt:   isoString(o.UpdatedAt),
 	}
@@ -86,6 +105,15 @@ func EventToRead(o Event) EventRead {
 			u += "?v=" + *iso
 		}
 		read.IconURL = &u
+	}
+	if o.CoverAttachmentID != nil && *o.CoverAttachmentID > 0 {
+		aid := *o.CoverAttachmentID
+		read.CoverAttachmentID = &aid
+		u := fmt.Sprintf("/api/attachments/%d/image", aid)
+		if iso := timeutil.ToUTCISO(&o.UpdatedAt); iso != nil {
+			u += "?v=" + *iso
+		}
+		read.CoverURL = &u
 	}
 	return read
 }
@@ -127,7 +155,7 @@ func ResolveEventDeadline(start, end time.Time, edge, dir string, offset int) (t
 	return base.Add(-d), nil
 }
 
-const eventCols = `id, title, description, starts_at, ends_at, all_day, color, icon, custom_icon, created_at, updated_at`
+const eventCols = `id, title, description, starts_at, ends_at, all_day, color, icon, custom_icon, cover_attachment_id, cover_focus, created_at, updated_at`
 
 func (s *Store) ListEvents(ctx context.Context) ([]Event, error) {
 	rows, err := s.DB.QueryContext(ctx, `
@@ -167,10 +195,10 @@ func (s *Store) CreateEvent(ctx context.Context, o Event) (Event, error) {
 	now := timeutil.NowUTC()
 	o.CreatedAt, o.UpdatedAt = now, now
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO event (title, description, starts_at, ends_at, all_day, color, icon, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO event (title, description, starts_at, ends_at, all_day, color, icon, cover_attachment_id, cover_focus, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		o.Title, o.Description, timeutil.ToDBUTC(o.StartsAt), timeutil.ToDBUTC(o.EndsAt), boolInt(o.AllDay),
-		o.Color, o.Icon,
+		o.Color, o.Icon, nullableInt64(o.CoverAttachmentID), ClampCoverFocus(o.CoverFocus),
 		timeutil.ToDBUTC(o.CreatedAt), timeutil.ToDBUTC(o.UpdatedAt),
 	)
 	if err != nil {
@@ -196,10 +224,10 @@ func (s *Store) UpdateEvent(ctx context.Context, o Event) (Event, []int64, error
 	defer func() { _ = tx.Rollback() }()
 	o.UpdatedAt = timeutil.NowUTC()
 	res, err := tx.ExecContext(ctx, `
-		UPDATE event SET title=?, description=?, starts_at=?, ends_at=?, all_day=?, color=?, icon=?, updated_at=?
+		UPDATE event SET title=?, description=?, starts_at=?, ends_at=?, all_day=?, color=?, icon=?, cover_attachment_id=?, cover_focus=?, updated_at=?
 		WHERE id=?`,
 		o.Title, o.Description, timeutil.ToDBUTC(o.StartsAt), timeutil.ToDBUTC(o.EndsAt), boolInt(o.AllDay),
-		o.Color, o.Icon,
+		o.Color, o.Icon, nullableInt64(o.CoverAttachmentID), ClampCoverFocus(o.CoverFocus),
 		timeutil.ToDBUTC(o.UpdatedAt), o.ID,
 	)
 	if err != nil {
@@ -253,6 +281,13 @@ func (s *Store) DeleteEvent(ctx context.Context, id int64, dataDir string) error
 		_ = os.Remove(filepath.Join(dataDir, "event-icons", *cur.CustomIcon))
 	}
 	return nil
+}
+
+func nullableInt64(p *int64) any {
+	if p == nil || *p <= 0 {
+		return nil
+	}
+	return *p
 }
 
 func (s *Store) SetEventIcon(ctx context.Context, id int64, filename string) (Event, error) {
@@ -390,8 +425,10 @@ func scanEvent(row rowScanner) (Event, error) {
 	var o Event
 	var starts, ends, created, updated string
 	var custom sql.NullString
+	var coverAttID sql.NullInt64
+	var coverFocus int
 	var allDay int
-	err := row.Scan(&o.ID, &o.Title, &o.Description, &starts, &ends, &allDay, &o.Color, &o.Icon, &custom, &created, &updated)
+	err := row.Scan(&o.ID, &o.Title, &o.Description, &starts, &ends, &allDay, &o.Color, &o.Icon, &custom, &coverAttID, &coverFocus, &created, &updated)
 	if err != nil {
 		return o, err
 	}
@@ -400,6 +437,11 @@ func scanEvent(row rowScanner) (Event, error) {
 		s := custom.String
 		o.CustomIcon = &s
 	}
+	if coverAttID.Valid && coverAttID.Int64 > 0 {
+		v := coverAttID.Int64
+		o.CoverAttachmentID = &v
+	}
+	o.CoverFocus = ClampCoverFocus(coverFocus)
 	var perr error
 	if o.StartsAt, perr = timeutil.ParseFlexible(starts); perr != nil {
 		return o, perr

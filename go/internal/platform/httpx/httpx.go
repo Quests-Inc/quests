@@ -3,6 +3,7 @@ package httpx
 
 import (
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
 	"regexp"
@@ -20,15 +21,30 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	_ = enc.Encode(v)
 }
 
+func sanitizeErrDetail(status int, detail string) string {
+	if status < http.StatusInternalServerError {
+		return detail
+	}
+	if strings.Contains(detail, "SQLSTATE") ||
+		strings.Contains(detail, "pq: ") ||
+		strings.HasPrefix(detail, "sql: ") ||
+		strings.Contains(detail, "relation \"") ||
+		strings.Contains(detail, "column \"") {
+		log.Printf("http %d: %s", status, detail)
+		return "Ошибка базы данных. Попробуйте позже."
+	}
+	return detail
+}
+
 // WriteErr answers with {"detail": detail}.
 func WriteErr(w http.ResponseWriter, status int, detail string) {
-	WriteJSON(w, status, map[string]string{"detail": detail})
+	WriteJSON(w, status, map[string]string{"detail": sanitizeErrDetail(status, detail)})
 }
 
 // WriteErrCode answers with {"detail": detail, "code": code} so clients can
 // branch on a stable machine code instead of parsing human-readable text.
 func WriteErrCode(w http.ResponseWriter, status int, code, detail string) {
-	WriteJSON(w, status, map[string]string{"detail": detail, "code": code})
+	WriteJSON(w, status, map[string]string{"detail": sanitizeErrDetail(status, detail), "code": code})
 }
 
 var sourcePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,31}$`)

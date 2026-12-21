@@ -26,8 +26,8 @@ func (h *Handler) postAttachmentOwner(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
-	if in.OwnerType != ownerQuest && in.OwnerType != ownerQuestline && in.OwnerType != ownerNote {
-		writeErr(w, 422, "owner_type must be quest, questline or note")
+	if in.OwnerType != ownerQuest && in.OwnerType != ownerQuestline && in.OwnerType != ownerNote && in.OwnerType != ownerEvent {
+		writeErr(w, 422, "owner_type must be quest, questline, note or event")
 		return
 	}
 	ok, err := h.OwnerExists(r.Context(), in.OwnerType, in.OwnerID)

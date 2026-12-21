@@ -620,14 +620,7 @@
 
   >
   {#if nav.view === 'calendar'}
-    <CalendarPage
-      labels={refLabels}
-      onRef={onJournalRef}
-      onSelectQuest={selectQuestFromUi}
-      onOpenHistory={openHistoryDay}
-      onQuestContextMenu={(event, id) => desk.menu.openQuest(event, { id })}
-      onChanged={() => load({ silent: true })}
-    />
+    <CalendarPage labels={refLabels} onRef={onJournalRef} onSelectQuest={selectQuestFromUi} onCreateQuest={(eventId) => desk.openCreate({ event_id: eventId })} onOpenHistory={openHistoryDay} onQuestContextMenu={(event, id) => desk.menu.openQuest(event, { id })} onChanged={() => load({ silent: true })} />
   {:else if nav.view === 'notes'}
     <div class="journal__notes">
       <NotesPage

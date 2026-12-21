@@ -1,5 +1,24 @@
 /** Built-in marks an event may wear. Drawn in the icon stroke so the chosen colour tints them. */
-export const EVENT_ICONS = ['calendar', 'flag', 'target', 'scroll', 'map', 'layers', 'document']
+export const EVENT_ICONS = [
+  'calendar',
+  'flag',
+  'target',
+  'star',
+  'crown',
+  'pin',
+  'clock-alert',
+  'alert',
+  'check',
+  'repeat',
+  'scroll',
+  'map',
+  'layers',
+  'document',
+  'mic',
+  'terminal',
+  'key',
+  'tag',
+]
 
 export const EVENT_COLOR = '#5a8a9a'
 

@@ -77,14 +77,35 @@
 }
 
 .activity-cal__today {
+  width: 2rem;
+  min-width: 2rem;
   min-height: 2rem;
-  padding: 0.35rem 0.65rem;
+  padding: 0;
   font-family: var(--font-ui, sans-serif);
   font-size: var(--text-xs, 0.75rem);
 }
 
-.activity-cal__today-icon {
+.activity-cal__today-text {
   display: none;
+}
+
+.activity-cal__today-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.activity-cal__scale .opt-slider__full {
+  display: none;
+}
+
+.activity-cal__scale .opt-slider__short {
+  display: inline;
+}
+
+.activity-cal__scale .opt-slider__opt {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.55rem;
 }
 
 /* Narrow: only period flipping sticks under the journal header. */
@@ -138,36 +159,6 @@
 
   .activity-cal__scope {
     min-height: 2rem;
-  }
-
-  .activity-cal__scale .opt-slider__full {
-    display: none;
-  }
-
-  .activity-cal__scale .opt-slider__short {
-    display: inline;
-  }
-
-  .activity-cal__scale .opt-slider__opt {
-    flex: 0 0 auto;
-    padding: 0.35rem 0.55rem;
-  }
-
-  .activity-cal__today {
-    width: 2rem;
-    min-width: 2rem;
-    min-height: 2rem;
-    padding: 0;
-  }
-
-  .activity-cal__today-text {
-    display: none;
-  }
-
-  .activity-cal__today-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .activity-cal__period-nav {
@@ -869,10 +860,23 @@
   white-space: nowrap;
 }
 
+.cal-event--cover {
+  background-image:
+    linear-gradient(90deg, rgba(16, 16, 16, 0.86) 0%, rgba(16, 16, 16, 0.52) 60%, rgba(16, 16, 16, 0.25) 100%),
+    var(--event-cover);
+  background-size: cover;
+  background-position: var(--event-cover-pos, 50% 50%);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+.cal-event--cover .cal-event__icon {
+  display: none;
+}
+
 .cal-event--linked {
   outline: 1.5px solid var(--event-color);
   outline-offset: -1px;
-  background: color-mix(in srgb, var(--event-color) 28%, var(--color-bg-raised, #1a1a1a));
+  background-color: color-mix(in srgb, var(--event-color) 28%, var(--color-bg-raised, #1a1a1a));
   z-index: 2;
 }
 

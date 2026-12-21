@@ -24,7 +24,7 @@
   import { toast } from '@/shared/lib/toasts.svelte.ts'
   import { peekAttachmentList, setAttachmentList, onAttachmentLiveInvalidate } from '../model/attachmentCache.ts'
 
-  let { ownerType, ownerId, onOpenOwner, label = 'Вложения', labelClass = 'block__label' }: { ownerType: 'quest' | 'questline' | 'note', ownerId: number, onOpenOwner?: (kind: string, id: number) => void, label?: string, labelClass?: string } = $props()
+  let { ownerType, ownerId, onOpenOwner, label = 'Вложения', labelClass = 'block__label' }: { ownerType: 'quest' | 'questline' | 'note' | 'event', ownerId: number, onOpenOwner?: (kind: string, id: number) => void, label?: string, labelClass?: string } = $props()
 
   /** Файлы свёрнуты по умолчанию; строка «Прикрепить файл» видна всегда. */
   let open = $state(false)

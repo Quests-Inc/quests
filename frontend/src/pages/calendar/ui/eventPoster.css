@@ -1,0 +1,469 @@
+.modal.poster-dialog {
+  padding: 0;
+  overflow: hidden;
+}
+
+.poster {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--event-color) 12%, var(--color-bg-raised, #1a1a1a)) 0%,
+    var(--color-bg-raised, #1a1a1a) 55%
+  );
+}
+
+.poster__hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 7.25rem;
+  padding: 1rem 1.25rem 1rem;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--event-color) 42%, var(--color-bg-raised, #1a1a1a)) 0%,
+    color-mix(in srgb, var(--event-color) 12%, var(--color-bg-raised, #1a1a1a)) 80%
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--event-color) 38%, var(--color-border, #333));
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.poster__hero--cover {
+  min-height: 12.5rem;
+}
+
+.poster__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.poster__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--event-color) 16%, rgba(18, 18, 18, 0.25)) 0%,
+    color-mix(in srgb, var(--event-color) 14%, rgba(18, 18, 18, 0.35)) 38%,
+    color-mix(in srgb, var(--event-color) 16%, rgba(26, 26, 26, 0.9)) 92%,
+    color-mix(in srgb, var(--event-color) 12%, var(--color-bg-raised, #1a1a1a)) 100%
+  );
+  pointer-events: none;
+}
+
+.poster__top-actions {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.poster__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.95rem;
+  height: 1.95rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(18, 18, 18, 0.62);
+  backdrop-filter: blur(6px);
+  color: var(--color-fg, #e8e8e8);
+  cursor: pointer;
+}
+
+.poster__action:hover {
+  border-color: var(--color-accent, #c9a227);
+  color: var(--color-accent, #c9a227);
+}
+
+.poster__heading {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.poster__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--event-color);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.poster__icon-btn:hover {
+  outline: 1.5px solid color-mix(in srgb, var(--event-color) 85%, #fff);
+  outline-offset: -1px;
+}
+
+.poster__title {
+  margin: 0;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.35rem;
+  line-height: 1.25;
+  color: var(--color-fg, #e8e8e8);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
+  cursor: text;
+}
+
+.poster__title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--color-accent, #c9a227);
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(18, 18, 18, 0.78);
+  color: var(--color-fg, #e8e8e8);
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.35rem;
+  line-height: 1.25;
+  outline: none;
+}
+
+.poster__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(16rem, 0.9fr);
+  gap: 1.15rem;
+  padding: 1.15rem 1.25rem 1.25rem;
+}
+
+.poster__desc {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.poster__desc-view {
+  min-width: 0;
+}
+
+.poster__desc-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.poster__desc-edit textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--color-border-strong, #4a4a4a);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-bg, #121212);
+  color: var(--color-fg, #e8e8e8);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.poster__desc-edit textarea:focus {
+  outline: none;
+  border-color: var(--color-accent, #c9a227);
+}
+
+.poster__desc-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.poster__sm-btn {
+  height: 1.8rem;
+  padding: 0 0.65rem;
+  font-size: 0.78rem;
+}
+
+.poster__err {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-danger, #b54a3a);
+}
+
+.poster__side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.poster__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--event-color) 28%, var(--color-border, #333));
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--event-color) 6%, var(--color-bg, #121212));
+}
+
+.poster__card--interactive {
+  cursor: pointer;
+}
+
+.poster__sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.poster__sec-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.poster__mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-fg-subtle, #888);
+  cursor: pointer;
+}
+
+.poster__mini-btn:hover {
+  color: var(--color-accent, #c9a227);
+  background: color-mix(in srgb, var(--color-accent, #c9a227) 12%, transparent);
+}
+
+.poster__sec {
+  margin: 0;
+  font-family: var(--font-ui, sans-serif);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-fg-subtle, #888);
+}
+
+.poster__when {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-fg, #e8e8e8);
+  line-height: 1.35;
+}
+
+.poster__badge {
+  align-self: flex-start;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-family: var(--font-ui, sans-serif);
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--color-border, #333);
+  color: var(--color-fg-muted, #9a9a9a);
+}
+
+.poster__badge--live {
+  border-color: var(--color-success, #8ec07c);
+  color: var(--color-success, #8ec07c);
+  background: color-mix(in srgb, var(--color-success, #8ec07c) 12%, transparent);
+}
+
+.poster__badge--soon {
+  border-color: var(--color-accent, #c9a227);
+  color: var(--color-accent, #c9a227);
+  background: color-mix(in srgb, var(--color-accent, #c9a227) 12%, transparent);
+}
+
+.poster__badge--future {
+  border-color: var(--event-color);
+  color: var(--color-fg, #e8e8e8);
+}
+
+.poster__badge--past {
+  opacity: 0.75;
+}
+
+.poster__empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-fg-subtle, #7a7a7a);
+}
+
+.poster__quests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.poster__qrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 0.45rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--color-border, #333);
+}
+
+.poster__qrow:first-child {
+  border-top: 0;
+  padding-top: 0.1rem;
+}
+
+.poster__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+}
+
+.poster__qtitle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-fg, #e8e8e8);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.poster__qtitle:hover {
+  color: var(--color-accent, #c9a227);
+}
+
+.poster__qprog {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  color: var(--color-fg-subtle, #888);
+}
+
+.poster__qoffset {
+  grid-column: 2 / -1;
+  justify-self: start;
+  padding: 0.08rem 0.35rem;
+  margin-left: -0.35rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-fg-muted, #9a9a9a);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.poster__qoffset:hover {
+  color: var(--color-accent, #c9a227);
+  background: color-mix(in srgb, var(--color-accent, #c9a227) 10%, transparent);
+}
+
+.poster__atts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.poster__attrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--color-border, #333);
+}
+
+.poster__attrow:first-child {
+  border-top: 0;
+  padding-top: 0.1rem;
+}
+
+.poster__attthumb-btn {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 0;
+  cursor: zoom-in;
+}
+
+.poster__attthumb {
+  width: 2rem;
+  height: 1.35rem;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid var(--color-border, #333);
+}
+
+.poster__attico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  color: var(--color-fg-subtle, #888);
+}
+
+.poster__attname {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-fg, #e8e8e8);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.poster__attname:hover {
+  color: var(--color-accent, #c9a227);
+}
+
+.poster__attacts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.poster__mini-btn--on {
+  color: var(--color-accent, #c9a227);
+}
+
+@media (max-width: 680px) {
+  .poster__grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.9rem 1rem 1rem;
+  }
+
+  .poster__hero--cover {
+    min-height: 9.5rem;
+  }
+}

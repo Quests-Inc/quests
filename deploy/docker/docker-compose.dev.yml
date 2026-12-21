@@ -44,8 +44,8 @@ services:
       QUESTS_PORT: "8765"
       QUESTS_AUTH: "off"
       QUESTS_SECURE_COOKIES: "0"
-      QUESTS_CLAMAV_ADDR: ""
-      QUESTS_WEBDAV_URL: ""
+      QUESTS_CLAMAV_ADDR: "${QUESTS_CLAMAV_ADDR:-}"
+      QUESTS_WEBDAV_URL: "${QUESTS_WEBDAV_URL:-}"
       QUESTS_DATABASE_URL: postgresql://quests:quests@127.0.0.1:55433/quests?sslmode=disable
       TZ: Europe/Moscow
       QUESTS_TZ: Europe/Moscow

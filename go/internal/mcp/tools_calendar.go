@@ -11,26 +11,29 @@ import (
 )
 
 type calendarFields struct {
-	Title       *string `json:"title,omitempty"`
-	Description *string `json:"description,omitempty" desc:"markdown"`
-	StartsAt    *string `json:"starts_at,omitempty" desc:"RFC3339 with timezone, converted to UTC"`
-	EndsAt      *string `json:"ends_at,omitempty" desc:"RFC3339, not before starts_at"`
-	AllDay      *bool   `json:"all_day,omitempty"`
-	Color       *string `json:"color,omitempty" desc:"hex colour"`
+	Title             *string `json:"title,omitempty"`
+	Description       *string `json:"description,omitempty" desc:"markdown"`
+	StartsAt          *string `json:"starts_at,omitempty" desc:"RFC3339 with timezone, converted to UTC"`
+	EndsAt            *string `json:"ends_at,omitempty" desc:"RFC3339, not before starts_at"`
+	AllDay            *bool   `json:"all_day,omitempty"`
+	Color             *string `json:"color,omitempty" desc:"hex colour"`
+	CoverAttachmentID *int64  `json:"cover_attachment_id,omitempty" desc:"event attachment id used as poster cover"`
+	CoverFocus        *int    `json:"cover_focus,omitempty" desc:"vertical crop position 0..100 for event poster cover"`
 }
 
 func calendarTools(c *Client) []Tool {
 	type args struct {
-		Action string `json:"action" enum:"list,get,create,update,delete"`
-		ID     int64  `json:"id,omitempty" desc:"get/update/delete"`
+		Action string `json:"action" enum:"list,get,create,update,delete,set_cover,clear_cover"`
+		ID     int64  `json:"id,omitempty" desc:"get/update/delete/set_cover/clear_cover"`
 		calendarFields
+		FilePath string `json:"file_path,omitempty" desc:"set_cover: local path to image (png/jpg/webp/gif/svg, up to 10 MiB)"`
 		Query    string `json:"q,omitempty" desc:"list: shared text/ID search, e.g. event=12 or 12"`
 		Limit    int    `json:"limit,omitempty" desc:"list: default 20, max 100"`
 		Cursor   string `json:"cursor,omitempty" desc:"list: next from the previous page"`
 		MaxChars int    `json:"max_chars,omitempty" desc:"get: description cut, default 4000"`
 		Offset   int    `json:"offset,omitempty" desc:"get: rune offset to continue description"`
 	}
-	event := Typed("event", "Calendar events (start/end/all-day), distinct from automation hook signals. Actions: list (compact pages; q uses shared search), get, create (title, starts_at, ends_at), update (only supplied fields), delete (permanently removes the event; linked quests keep their resolved date as a fixed deadline, urgency window and expiry policy). Quest bindings are live: moving an event recomputes their due dates atomically. Use create_quest/update_quest event_id, event_edge, event_dir and event_offset_seconds; duration_seconds and expire_on_deadline work with either deadline source. Colour goes here; icons (built-in name or image) go through the icon tool.", func(ctx context.Context, a args) (any, error) {
+	event := Typed("event", "Calendar events (start/end/all-day), distinct from automation hook signals. Actions: list (compact pages; q uses shared search), get, create (title, starts_at, ends_at), update (only supplied fields), delete (permanently removes the event; linked quests keep their resolved date as a fixed deadline, urgency window and expiry policy), set_cover (upload poster cover from file_path and/or set cover_focus 0..100), clear_cover (remove poster cover). Quest bindings are live: moving an event recomputes their due dates atomically. Use create_quest/update_quest event_id, event_edge, event_dir and event_offset_seconds; duration_seconds and expire_on_deadline work with either deadline source. Colour and cover_focus go here; icons (built-in name or image) go through the icon tool.", func(ctx context.Context, a args) (any, error) {
 		if a.Action != "list" && a.Action != "create" && a.ID <= 0 {
 			return nil, &Err{422, "provide a positive event id"}
 		}
@@ -113,6 +116,34 @@ func calendarTools(c *Client) []Tool {
 				return nil, err
 			}
 			return ok(ctx, c, a.ID, map[string]any{"linked_quests": "kept their last resolved fixed deadline and options"}), nil
+		case "set_cover":
+			var row map[string]any
+			patch := map[string]any{}
+			if a.CoverFocus != nil {
+				patch["cover_focus"] = *a.CoverFocus
+			}
+			if a.FilePath != "" {
+				var att map[string]any
+				if err := uploadFile(ctx, c, fmt.Sprintf("/api/events/%d/attachments", a.ID), a.FilePath, nil, &att); err != nil {
+					return nil, err
+				}
+				patch["cover_attachment_id"] = int64(num(att["id"]))
+			} else if a.CoverAttachmentID != nil {
+				patch["cover_attachment_id"] = *a.CoverAttachmentID
+			}
+			if len(patch) == 0 {
+				return nil, &Err{422, "set_cover needs file_path, cover_attachment_id and/or cover_focus"}
+			}
+			if err := c.Do(ctx, http.MethodPatch, path, nil, patch, &row); err != nil {
+				return nil, err
+			}
+			return ok(ctx, c, a.ID, map[string]any{"cover_attachment_id": row["cover_attachment_id"], "cover_url": row["cover_url"], "cover_focus": row["cover_focus"]}), nil
+		case "clear_cover":
+			var row map[string]any
+			if err := c.Do(ctx, http.MethodPatch, path, nil, map[string]any{"cover_attachment_id": nil, "cover_focus": 50}, &row); err != nil {
+				return nil, err
+			}
+			return ok(ctx, c, a.ID, map[string]any{"cover_attachment_id": row["cover_attachment_id"], "cover_url": row["cover_url"], "cover_focus": row["cover_focus"]}), nil
 		default:
 			return nil, &Err{422, "unknown calendar event action"}
 		}
@@ -129,7 +160,7 @@ func calendarTools(c *Client) []Tool {
 }
 func calendarSummary(row map[string]any) map[string]any {
 	out := map[string]any{}
-	for _, key := range []string{"id", "title", "starts_at", "ends_at", "all_day", "color", "icon", "icon_url", "updated_at"} {
+	for _, key := range []string{"id", "title", "starts_at", "ends_at", "all_day", "color", "icon", "icon_url", "cover_attachment_id", "cover_url", "cover_focus", "updated_at"} {
 		out[key] = row[key]
 	}
 	out["description_len"] = len([]rune(str(row["description"])))

@@ -61,7 +61,7 @@
     onSaved,
     onDeleted,
     onDraft = null,
-  }: { open: boolean, mode: 'create' | 'edit', quest?: any, defaults?: { questline_id?: number | null, category_id?: number | null, description?: string } | null, quests?: any[], notes?: any[], attachments?: any[], onClose: () => void, onSaved: (q: any, meta?: { mode: string }) => void, onDeleted?: (id: number) => void, onDraft?: (payload: any) => void } = $props()
+  }: { open: boolean, mode: 'create' | 'edit', quest?: any, defaults?: { questline_id?: number | null, category_id?: number | null, description?: string, event_id?: number | null } | null, quests?: any[], notes?: any[], attachments?: any[], onClose: () => void, onSaved: (q: any, meta?: { mode: string }) => void, onDeleted?: (id: number) => void, onDraft?: (payload: any) => void } = $props()
 
   let title = $state('')
   let description = $state('')
@@ -243,9 +243,16 @@
       deadlineDate = ''
     }
     ;({ hours: durationHours, minutes: durationMinutes } = secondsToParts(q?.duration_seconds))
+    const defaultEventId = !q && defaults?.event_id != null ? Number(defaults.event_id) : null
     deadlineAction = q ? (q.deadline_action ?? ((q.expire_on_deadline ?? Number(q.duration_seconds) > 0) ? 'expire' : 'none')) : 'expire'
-    deadlineMode = q?.event_id ? 'event' : 'time'
-    eventId = q?.event_id ? String(q.event_id) : ''
+    if (defaultEventId != null) {
+      deadlineOn = true
+      deadlineMode = 'event'
+      eventId = String(defaultEventId)
+    } else {
+      deadlineMode = q?.event_id ? 'event' : 'time'
+      eventId = q?.event_id ? String(q.event_id) : ''
+    }
     eventEdge = q?.event_edge === 'end' ? 'end' : 'start'
     eventDir = q?.event_dir === 'after' ? 'after' : 'before'
     ;({ hours: offsetHours, minutes: offsetMinutes } = secondsToParts(q?.event_offset_seconds))
@@ -253,7 +260,7 @@
     steps = q?.steps?.length ? q.steps.map((s: any) => questStepDraft(s)) : [questStepDraft()]
     selectedTags = Array.isArray(q?.tags) ? q.tags.map((t: any) => ({ ...t })) : []
     secProps = false
-    secDeadline = false
+    secDeadline = defaultEventId != null
     secSteps = true
     secHooks = false
     hookDrafts = []

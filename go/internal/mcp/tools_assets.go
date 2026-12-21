@@ -22,6 +22,7 @@ type owner struct {
 	Quest     *int64 `json:"quest,omitempty"`
 	Questline *int64 `json:"questline,omitempty"`
 	Note      *int64 `json:"note,omitempty"`
+	Event     *int64 `json:"event,omitempty"`
 }
 
 func (o owner) resolve(allowQuest bool) (kind, seg string, id int64, err error) {
@@ -30,14 +31,14 @@ func (o owner) resolve(allowQuest bool) (kind, seg string, id int64, err error) 
 		id        *int64
 	}
 	var set []kv
-	for _, k := range []kv{{"quest", "quests", o.Quest}, {"questline", "questlines", o.Questline}, {"note", "notes", o.Note}} {
+	for _, k := range []kv{{"quest", "quests", o.Quest}, {"questline", "questlines", o.Questline}, {"note", "notes", o.Note}, {"event", "events", o.Event}} {
 		if k.id != nil && (allowQuest || k.kind != "quest") {
 			set = append(set, k)
 		}
 	}
-	names := "quest, questline, note"
+	names := "quest, questline, note, event"
 	if !allowQuest {
-		names = "questline, note"
+		names = "questline, note, event"
 	}
 	if len(set) != 1 || (!allowQuest && o.Quest != nil) {
 		return "", "", 0, &Err{422, "provide exactly one of: " + names}

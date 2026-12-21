@@ -70,7 +70,7 @@
   }
 </script>
 
-<ModalShell {open} {onClose} labelledby="event-offset-title" closeDisabled={saving}>
+<ModalShell {open} {onClose} labelledby="event-offset-title" zIndex={60} closeDisabled={saving}>
   <form class="modal__form" onsubmit={onSubmit}>
     <ModalHead
       id="event-offset-title"

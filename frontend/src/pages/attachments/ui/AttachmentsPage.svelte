@@ -63,7 +63,7 @@
     if (ids.length) void ensureQuestIds(ids).catch(() => {})
   })
 
-  const KIND_ONE: Record<string, string> = { quest: 'Квест', questline: 'Квестлайн', note: 'Заметка', workspace: 'Без привязки' }
+  const KIND_ONE: Record<string, string> = { quest: 'Квест', questline: 'Квестлайн', note: 'Заметка', event: 'Событие', workspace: 'Без привязки' }
   const SORTS = [
     { id: 'new', label: 'Сначала новые' },
     { id: 'old', label: 'Сначала старые' },

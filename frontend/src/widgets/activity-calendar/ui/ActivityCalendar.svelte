@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
+  import { copyText } from '@/shared/lib/clipboard.ts'
   import { slideTab } from '@/shared/lib/slideTab.ts'
+  import { toast } from '@/shared/lib/toasts.svelte.ts'
   import { statusColor } from '@/entities/quest'
   import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import Icon from '@/shared/ui/Icon.svelte'
@@ -53,8 +55,38 @@
     event.preventDefault(); event.stopPropagation(); onQuestContextMenu?.(event, id)
   }
 
+  let eventMenu = $state({ open: false, x: 0, y: 0, id: 0, key: '' })
+
+  function openEventMenu(e: MouseEvent, id: number, key = '') {
+    e.preventDefault()
+    e.stopPropagation()
+    eventMenu = { open: true, x: e.clientX, y: e.clientY, id, key }
+  }
+
+  async function onEventMenu(action: string) {
+    const { id, key } = eventMenu
+    eventMenu.open = false
+    if (action === 'copy-id' && id) {
+      const text = `event=${id}`
+      try {
+        await copyText(text)
+        toast(`Скопировано ${text}`, { kind: 'success', ttl: 1600 })
+      } catch (err) {
+        toast(err instanceof Error ? err.message : String(err), { kind: 'error' })
+      }
+      return
+    }
+    if (action === 'create' && key) onCreateEvent?.(key)
+    if (action === 'history' && key) onOpenHistory?.(key)
+  }
+
+  let eventMenuItems = $derived([
+    ...(eventMenu.id ? [{ id: 'copy-id', label: `Копировать event=${eventMenu.id}`, icon: 'copy' }] : []),
+    ...(eventMenu.key && dayMenuItems.length > 0 ? [{ id: 'sep-day', sep: true }, ...dayMenuItems] : []),
+  ])
+
   function openDayMenu(event: MouseEvent, key: string) {
-    if ((event.target as HTMLElement).closest?.('.cal-card')) return
+    if ((event.target as HTMLElement).closest?.('.cal-card, .cal-event')) return
     event.preventDefault(); event.stopPropagation()
     dayMenu = { open: true, x: event.clientX, y: event.clientY, key }
   }
@@ -220,14 +252,18 @@
   }
 </script>
 
-{#snippet eventChip(event: EventRead, extra: string)}
+{#snippet eventChip(event: EventRead, extra: string, cellKey = '')}
   <button
     type="button"
     class="cal-event {extra}"
+    class:cal-event--cover={Boolean(event.cover_url)}
     class:cal-event--linked={hoveredEventId === event.id}
     style:--event-color={eventColor(event.color)}
+    style:--event-cover={event.cover_url ? `url("${event.cover_url}")` : undefined}
+    style:--event-cover-pos={`50% ${event.cover_focus ?? 50}%`}
     title={event.title}
     onclick={() => onEditEvent?.(event)}
+    oncontextmenu={(e) => openEventMenu(e, event.id, cellKey)}
     onmouseenter={() => (hoveredEventId = event.id)}
     onmouseleave={() => { if (hoveredEventId === event.id) hoveredEventId = null }}
     onfocus={() => (hoveredEventId = event.id)}
@@ -367,7 +403,7 @@
                       </div>
                       <div class="activity-cal__cards">
                         {#each eventsByDay[cell.key] || [] as event (event.id)}
-                          {@render eventChip(event, '')}
+                          {@render eventChip(event, '', cell.key)}
                         {/each}
                         {#if (eventsByDay[cell.key]?.length ?? 0) > 0 && cell.items.length > 0}
                           <div class="activity-cal__split" role="separator"></div>
@@ -690,4 +726,13 @@
   items={dayMenuItems}
   onSelect={onDayMenu}
   onClose={() => (dayMenu.open = false)}
+/>
+
+<ContextMenu
+  open={eventMenu.open}
+  x={eventMenu.x}
+  y={eventMenu.y}
+  items={eventMenuItems}
+  onSelect={onEventMenu}
+  onClose={() => (eventMenu.open = false)}
 />

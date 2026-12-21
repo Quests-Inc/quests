@@ -70,7 +70,7 @@ export function seedAttachmentIndex(
     questIds = [],
     questlineIds = [],
     noteIds = [],
-  }: { questIds?: number[]; questlineIds?: number[]; noteIds?: number[] } = {}
+  }: { questIds?: number[]; questlineIds?: number[]; noteIds?: number[]; eventIds?: number[] } = {}
 ) {
   const byQuest = index?.quest ?? {}
   const byLine = index?.questline ?? {}
@@ -108,7 +108,7 @@ export function onAttachmentLiveInvalidate(fn: () => void) {
 export function flattenAttachmentIndex(index: any) {
   if (!index || typeof index !== 'object') return []
   const out: any[] = []
-  for (const type of ['quest', 'questline', 'note', 'workspace']) {
+  for (const type of ['quest', 'questline', 'note', 'event', 'workspace']) {
     const bucket = index[type]
     if (!bucket || typeof bucket !== 'object') continue
     for (const rows of Object.values<any[]>(bucket)) {

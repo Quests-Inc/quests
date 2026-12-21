@@ -27,6 +27,13 @@ func (s *Server) ownerExists(ctx context.Context, ownerType string, id int64) (b
 	if ownerType == ownerNote {
 		return s.Store.Knowledge.NoteExists(ctx, id)
 	}
+	if ownerType == "event" {
+		_, err := s.Store.Journal.GetEvent(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}
 	_, err := s.Store.Journal.GetQuest(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil

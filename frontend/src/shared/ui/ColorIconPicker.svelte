@@ -48,6 +48,9 @@
 
   let previewUrl = $derived(pendingPreview || (!clearCustom ? iconUrl : null))
 
+  // Native <input type="color"> requires a strict #rrggbb value.
+  let nativeColor = $derived(/^#[0-9a-fA-F]{6}$/.test(color) ? color : '#9a9a9a')
+
   function pickBuiltin(name: string) {
     icon = name
     clearCustom = true
@@ -86,7 +89,17 @@
         ></button>
       {/each}
     </div>
-    <input class="mono cip__hex" type="text" bind:value={color} maxlength="16" aria-label="Цвет, hex" />
+    <div class="cip__hex-wrap">
+      <input
+        class="cip__color-native"
+        type="color"
+        value={nativeColor}
+        aria-label="Выбрать произвольный цвет"
+        title="Выбрать произвольный цвет"
+        oninput={(e) => (color = (e.currentTarget as HTMLInputElement).value)}
+      />
+      <input class="mono cip__hex" type="text" bind:value={color} maxlength="16" aria-label="Цвет, hex" />
+    </div>
   </div>
 </div>
 
@@ -109,34 +122,49 @@
           <Icon {name} size={16} />
         </button>
       {/each}
-      {#if previewUrl}
-        <span class="cip__icon cip__icon--on cip__icon--custom" style="--line-color: {color}" title="Своя иконка">
-          <EntityIcon iconUrl={previewUrl} size="sm" />
-        </span>
+      {#if allowUpload}
+        {#if previewUrl}
+          <div class="cip__custom-slot">
+            <button
+              type="button"
+              class="cip__icon cip__icon--on cip__icon--custom"
+              style="--line-color: {color}"
+              title="Заменить свою иконку ({ownerLabel})"
+              aria-label="Заменить свою иконку"
+              onclick={() => fileInput?.click()}
+            >
+              <EntityIcon iconUrl={previewUrl} size="sm" />
+            </button>
+            <button
+              type="button"
+              class="cip__custom-rm"
+              title="Убрать свою иконку"
+              aria-label="Убрать свою иконку"
+              onclick={removeCustom}
+            >
+              <Icon name="close" size={9} />
+            </button>
+          </div>
+        {:else}
+          <button
+            type="button"
+            class="cip__icon cip__icon--upload"
+            title="Загрузить свою иконку (только для {ownerLabel})"
+            aria-label="Загрузить свою иконку"
+            onclick={() => fileInput?.click()}
+          >
+            <Icon name="add" size={16} />
+          </button>
+        {/if}
+        <input
+          bind:this={fileInput}
+          class="cip__file"
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+          onchange={onFileChange}
+        />
       {/if}
     </div>
-    {#if allowUpload}
-    <div class="cip__custom">
-      {#if previewUrl}
-        <button type="button" class="btn btn--ghost" onclick={removeCustom}>Убрать свою</button>
-      {/if}
-      <button
-        type="button"
-        class="btn"
-        title="Своя иконка только у {ownerLabel}, в общий набор не попадает"
-        onclick={() => fileInput?.click()}
-      >
-        Загрузить…
-      </button>
-      <input
-        bind:this={fileInput}
-        class="cip__file"
-        type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-        onchange={onFileChange}
-      />
-    </div>
-    {/if}
   </div>
 </div>
 
@@ -153,32 +181,87 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 0.75rem;
+    gap: 0.5rem 0.6rem;
   }
 
   .cip__swatches,
   .cip__icons {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.35rem;
   }
 
   .cip__swatch {
-    width: 1.4rem;
-    height: 1.4rem;
+    width: 2rem;
+    height: 2rem;
     padding: 0;
-    border: 2px solid transparent;
-    border-radius: var(--radius-sm, 2px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-sm, 4px);
     background: var(--swatch);
     cursor: pointer;
+    box-sizing: border-box;
+  }
+
+  .cip__swatch:hover {
+    filter: brightness(1.08);
   }
 
   .cip__swatch--on {
     border-color: var(--color-fg, #e8e8e8);
+    box-shadow: inset 0 0 0 2px var(--color-bg-raised, #1a1a1a);
+  }
+
+  .cip__hex-wrap {
+    display: inline-flex;
+    align-items: center;
+    height: 2rem;
+    box-sizing: border-box;
+    padding: 0 0.45rem 0 0.25rem;
+    gap: 0.4rem;
+    border: 1px solid var(--color-border, #333);
+    border-radius: var(--radius-sm, 4px);
+    background: var(--color-bg, #121212);
+  }
+
+  .cip__hex-wrap:focus-within {
+    border-color: var(--color-accent, #c9a227);
+  }
+
+  .cip__color-native {
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .cip__color-native::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  .cip__color-native::-webkit-color-swatch {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+  }
+
+  .cip__color-native::-moz-color-swatch {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
   }
 
   .cip__row .cip__hex {
-    width: 7rem;
+    width: 5.5rem;
+    height: 100%;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: 0.85rem;
+    outline: none;
   }
 
   .cip__icon {
@@ -187,12 +270,19 @@
     justify-content: center;
     width: 2rem;
     height: 2rem;
+    padding: 0;
+    box-sizing: border-box;
     overflow: hidden;
     border: 1px solid var(--color-border, #333);
-    border-radius: var(--radius-sm, 2px);
+    border-radius: var(--radius-sm, 4px);
     background: var(--color-bg-muted, #242424);
     color: var(--color-fg-muted, #9a9a9a);
     cursor: pointer;
+  }
+
+  .cip__icon:hover:not(.cip__icon--on) {
+    color: var(--color-fg, #e8e8e8);
+    border-color: var(--color-border-strong, #4a4a4a);
   }
 
   .cip__icon--on {
@@ -201,20 +291,52 @@
     background: color-mix(in srgb, var(--line-color, var(--color-accent, #c9a227)) 16%, transparent);
   }
 
+  .cip__icon--upload {
+    border-style: dashed;
+    background: transparent;
+    color: var(--color-fg-subtle, #7a7a7a);
+  }
+
+  .cip__icon--upload:hover {
+    color: var(--color-accent, #c9a227);
+    border-color: var(--color-accent, #c9a227);
+    background: color-mix(in srgb, var(--color-accent, #c9a227) 8%, transparent);
+  }
+
+  .cip__custom-slot {
+    position: relative;
+    display: inline-flex;
+  }
+
   .cip__icon--custom {
-    cursor: default;
-    /* Match builtin Icon size={16}; QuestlineIcon sm is for denser chrome. */
     color: var(--line-color, currentColor);
   }
 
   .cip__icon--custom :global(.ql-icon--custom) {
-    width: 1rem;
-    height: 1rem;
+    width: 1.15rem;
+    height: 1.15rem;
   }
-  .cip__custom {
-    display: flex;
+
+  .cip__custom-rm {
+    position: absolute;
+    top: -0.35rem;
+    right: -0.35rem;
+    display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
+    justify-content: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    padding: 0;
+    border: 1px solid var(--color-border-strong, #4a4a4a);
+    border-radius: 50%;
+    background: var(--color-bg-raised, #1a1a1a);
+    color: var(--color-fg-muted, #9a9a9a);
+    cursor: pointer;
+  }
+
+  .cip__custom-rm:hover {
+    border-color: var(--color-danger, #b54a3a);
+    color: var(--color-danger, #b54a3a);
   }
 
   .cip__file {

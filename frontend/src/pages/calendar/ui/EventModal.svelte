@@ -4,20 +4,23 @@
     clearEventIcon,
     createEvent,
     deleteEvent,
+    listAttachments,
     updateEvent,
+    uploadAttachment,
     uploadEventIcon,
   } from '@/shared/api/client.ts'
+  import type { AttachmentView } from '@/shared/api/knowledge_http.gen'
   import { EVENT_COLOR, EVENT_ICONS, eventPhrase } from '@/shared/lib/event.ts'
   import { ColorIconPicker } from '@/entities/questline'
-  import { localInputToUtcIso, parseApiDate, toLocalInputValue } from '@/shared/lib/time.ts'
   import type { EventRead } from '@/shared/api/journal.gen'
   import ConfirmModal from '@/shared/ui/ConfirmModal.svelte'
-  import DateInput from '@/shared/ui/DateInput.svelte'
   import ModalFoot from '@/shared/ui/ModalFoot.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
   import ModalShell from '@/shared/ui/ModalShell.svelte'
-  import TimeSelect from '@/shared/ui/TimeSelect.svelte'
+  import { eventBoundsIso, inclusiveEndDate, isoParts, todayDateStr } from '../model/eventBounds.ts'
+  import EventCoverFields from './EventCoverFields.svelte'
   import EventOffsetModal from './EventOffsetModal.svelte'
+  import EventWhenFields from './EventWhenFields.svelte'
 
   let {
     open = false,
@@ -53,9 +56,14 @@
   let description = $state('')
   let color = $state(EVENT_COLOR)
   let icon = $state('calendar')
-  let iconUrl = $state((null as string | null))
-  let pendingFile = $state((null as File | null))
+  let iconUrl = $state<string | null>(null)
+  let pendingFile = $state<File | null>(null)
   let clearCustom = $state(false)
+  let attachments = $state<AttachmentView[]>([])
+  let coverAttachmentId = $state<number | null>(null)
+  let coverFocus = $state(50)
+  let pendingCoverFile = $state<File | null>(null)
+  let clearCover = $state(false)
   let allDay = $state(true)
   let startDate = $state('')
   let startHour = $state('00')
@@ -63,20 +71,15 @@
   let endDate = $state('')
   let endHour = $state('00')
   let endMinute = $state('00')
+  let rangeError = $state('')
   let saving = $state(false)
   let deleting = $state(false)
   let deleteOpen = $state(false)
   let offsetQuest = $state<NonNullable<typeof quests>[number] | null>(null)
   let formError = $state('')
 
-  function pad(n: number) {
-    return String(n).padStart(2, '0')
-  }
-
-  function todayDateStr() {
-    const d = new Date()
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  }
+  void labels
+  void onRef
 
   function pluralQuests(n: number) {
     const mod10 = n % 10
@@ -84,22 +87,6 @@
     if (mod10 === 1 && mod100 !== 11) return `${n} квест`
     if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} квеста`
     return `${n} квестов`
-  }
-
-  function parts(iso: string | undefined) {
-    const local = toLocalInputValue(iso)
-    if (!local.includes('T')) return { date: '', hour: '00', minute: '00' }
-    const [date, t] = local.split('T')
-    const [hour = '00', minute = '00'] = (t || '').slice(0, 5).split(':')
-    return { date, hour, minute }
-  }
-
-  /** Inclusive last day of an all-day interval stored as [start, next midnight). */
-  function inclusiveEndDate(iso: string) {
-    const d = parseApiDate(iso)
-    if (!d) return ''
-    if (d.getHours() === 0 && d.getMinutes() === 0) d.setDate(d.getDate() - 1)
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   }
 
   $effect(() => {
@@ -110,6 +97,8 @@
       formError = ''
       pendingFile = null
       clearCustom = false
+      pendingCoverFile = null
+      clearCover = false
       if (ev?.id) {
         const isAllDay = Boolean(ev.all_day)
         title = ev.title
@@ -117,8 +106,17 @@
         color = ev.color || EVENT_COLOR
         icon = ev.icon || 'calendar'
         iconUrl = ev.icon_url || null
+        coverAttachmentId = ev.cover_attachment_id ?? null
+        coverFocus = typeof ev.cover_focus === 'number' ? ev.cover_focus : 50
+        void listAttachments('event', ev.id, { stat: false })
+          .then((rows) => {
+            attachments = Array.isArray(rows) ? rows : []
+          })
+          .catch(() => {
+            attachments = []
+          })
         allDay = isAllDay
-        const start = parts(ev.starts_at)
+        const start = isoParts(ev.starts_at)
         startDate = start.date
         startHour = start.hour
         startMinute = start.minute
@@ -127,7 +125,7 @@
           endHour = '00'
           endMinute = '00'
         } else {
-          const end = parts(ev.ends_at)
+          const end = isoParts(ev.ends_at)
           endDate = end.date
           endHour = end.hour
           endMinute = end.minute
@@ -140,6 +138,9 @@
       color = EVENT_COLOR
       icon = 'calendar'
       iconUrl = null
+      attachments = []
+      coverAttachmentId = null
+      coverFocus = 50
       allDay = true
       startDate = fallbackDay
       endDate = fallbackDay
@@ -150,46 +151,7 @@
     })
   })
 
-  // Auto-advance endDate when user picks a startDate after endDate (or endDate is empty).
-  $effect(() => {
-    const isOpen = open
-    const s = startDate
-    if (!isOpen || !s) return
-    untrack(() => {
-      if (!endDate || endDate < s) {
-        endDate = s
-      }
-    })
-  })
-
   const linkedQuests = $derived(event?.id ? quests.filter((q) => q.event_id === event.id) : [])
-
-  const rangeError = $derived.by(() => {
-    if (!startDate || !endDate) return ''
-    if (endDate < startDate) return 'Конец не может быть раньше начала'
-    if (!allDay && endDate === startDate) {
-      const s = Number(startHour) * 60 + Number(startMinute)
-      const e = Number(endHour) * 60 + Number(endMinute)
-      if (e < s) return 'Время конца не может быть раньше времени начала'
-    }
-    return ''
-  })
-
-  function bounds() {
-    if (allDay) {
-      const start = localInputToUtcIso(`${startDate}T00:00`)
-      const endDay = new Date(`${endDate}T00:00`)
-      endDay.setDate(endDay.getDate() + 1)
-      const end = localInputToUtcIso(
-        `${endDay.getFullYear()}-${pad(endDay.getMonth() + 1)}-${pad(endDay.getDate())}T00:00`,
-      )
-      return { start, end }
-    }
-    return {
-      start: localInputToUtcIso(`${startDate}T${startHour}:${startMinute}`),
-      end: localInputToUtcIso(`${endDate}T${endHour}:${endMinute}`),
-    }
-  }
 
   async function onSubmit(submit: { preventDefault: () => void }) {
     submit.preventDefault()
@@ -205,7 +167,7 @@
       formError = rangeError
       return
     }
-    const { start, end } = bounds()
+    const { start, end } = eventBoundsIso(allDay, startDate, startHour, startMinute, endDate, endHour, endMinute)
     if (!start || !end) {
       formError = 'Не разобрать время'
       return
@@ -221,12 +183,21 @@
         all_day: allDay,
         color,
         icon,
+        cover_attachment_id: clearCover ? null : coverAttachmentId,
+        cover_focus: Math.round(coverFocus),
       }
       let saved = event?.id ? await updateEvent(event.id, payload) : await createEvent(payload)
       if (pendingFile && saved?.id) {
         saved = await uploadEventIcon(saved.id, pendingFile)
       } else if (clearCustom && event?.id && iconUrl) {
         saved = await clearEventIcon(event.id)
+      }
+      if (pendingCoverFile && saved?.id) {
+        const uploaded = await uploadAttachment('event', saved.id, pendingCoverFile)
+        saved = await updateEvent(saved.id, {
+          cover_attachment_id: uploaded.id,
+          cover_focus: Math.round(coverFocus),
+        })
       }
       void saved
       onSaved()
@@ -255,9 +226,9 @@
   }
 </script>
 
-<ModalShell {open} onClose={onClose} labelledby="event-title" closeDisabled={saving || deleting}>
+<ModalShell {open} {onClose} labelledby="event-title" closeDisabled={saving || deleting}>
   <form class="modal__form" onsubmit={onSubmit}>
-    <ModalHead id="event-title" title={event?.id ? 'Событие' : 'Новое событие'} icon="calendar" onClose={onClose} closeDisabled={saving || deleting} />
+    <ModalHead id="event-title" title={event?.id ? 'Событие' : 'Новое событие'} icon="calendar" {onClose} closeDisabled={saving || deleting} />
     {#if formError}
       <p class="form-error" role="alert">{formError}</p>
     {/if}
@@ -278,6 +249,7 @@
       icons={EVENT_ICONS}
       ownerLabel="этого события"
     />
+    <EventCoverFields {title} {attachments} bind:coverAttachmentId bind:coverFocus bind:pendingFile={pendingCoverFile} bind:clearCover />
     {#if event?.id && linkedQuests.length}
       <div class="field">
         <span class="label">Привязанные квесты ({linkedQuests.length})</span>
@@ -298,33 +270,17 @@
         </ul>
       </div>
     {/if}
-    <label class="check">
-      <input type="checkbox" bind:checked={allDay} />
-      Весь день
-    </label>
-    <div class="field-row">
-      <div class="field">
-        <span class="label">Начало</span>
-        <div class="event-when">
-          <DateInput bind:value={startDate} label="Начало" />
-          {#if !allDay}
-            <TimeSelect bind:hour={startHour} bind:minute={startMinute} label="Время начала" />
-          {/if}
-        </div>
-      </div>
-      <div class="field">
-        <span class="label">Конец</span>
-        <div class="event-when">
-          <DateInput bind:value={endDate} label="Конец" />
-          {#if !allDay}
-            <TimeSelect bind:hour={endHour} bind:minute={endMinute} label="Время конца" />
-          {/if}
-        </div>
-      </div>
-    </div>
-    {#if rangeError}
-      <p class="form-error" role="alert">{rangeError}</p>
-    {/if}
+    <EventWhenFields
+      active={open}
+      bind:allDay
+      bind:startDate
+      bind:startHour
+      bind:startMinute
+      bind:endDate
+      bind:endHour
+      bind:endMinute
+      bind:rangeError
+    />
     <ModalFoot
       onCancel={onClose}
       submitLabel={event?.id ? 'Сохранить' : 'Создать'}
@@ -369,22 +325,6 @@
 />
 
 <style>
-  .event-when {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .event-when :global(.date-input) {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .event-when :global(.date-input__btn) {
-    width: 100%;
-    text-align: start;
-  }
-
   .event-quests {
     display: grid;
     margin: 0;
@@ -453,6 +393,7 @@
 
     .event-quests__phrase {
       white-space: normal;
+      text-align: left;
     }
   }
 </style>

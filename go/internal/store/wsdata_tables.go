@@ -23,7 +23,7 @@ const (
 	liveQuest  = `(SELECT id FROM quest)`
 	liveNote   = `(SELECT id FROM note)`
 	liveStep   = `(SELECT id FROM queststep WHERE quest_id IN ` + liveQuest + `)`
-	liveOwner  = `(owner_type NOT IN ('quest', 'note', 'questline') OR owner_id IN (SELECT id FROM quest WHERE owner_type = 'quest' UNION ALL SELECT id FROM note WHERE owner_type = 'note' UNION ALL SELECT id FROM questline WHERE owner_type = 'questline'))`
+	liveOwner  = `(owner_type NOT IN ('quest', 'note', 'questline', 'event') OR owner_id IN (SELECT id FROM quest WHERE owner_type = 'quest' UNION ALL SELECT id FROM note WHERE owner_type = 'note' UNION ALL SELECT id FROM questline WHERE owner_type = 'questline' UNION ALL SELECT id FROM event WHERE owner_type = 'event'))`
 	liveAttach = `(SELECT id FROM attachment WHERE ` + liveOwner + `)`
 )
 

@@ -51,7 +51,12 @@ export function createJournalDesk(deps: {
   let modalOpen = $state(false)
   let modalMode = $state('create' as 'create' | 'edit')
   let modalDefaults = $state(
-    null as { questline_id?: number | null; category_id?: number | null; description?: string } | null
+    null as {
+      questline_id?: number | null
+      category_id?: number | null
+      description?: string
+      event_id?: number | null
+    } | null
   )
   let lineModalOpen = $state(false)
   let lineModalMode = $state('create' as 'create' | 'edit')
@@ -74,7 +79,10 @@ export function createJournalDesk(deps: {
   }
 
   function openCreate(
-    defaults: { questline_id?: number | null; category_id?: number | null; description?: string } | Event | null = null
+    defaults:
+      | { questline_id?: number | null; category_id?: number | null; description?: string; event_id?: number | null }
+      | Event
+      | null = null
   ) {
     modalMode = 'create'
     modalDefaults =
@@ -83,6 +91,7 @@ export function createJournalDesk(deps: {
             questline_id: defaults.questline_id ?? null,
             category_id: defaults.category_id ?? null,
             description: defaults.description ?? '',
+            event_id: defaults.event_id ?? null,
           }
         : null
     modalOpen = true

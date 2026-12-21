@@ -28,6 +28,7 @@
   import grid from '@/assets/icons/grid.svg?raw'
   import help from '@/assets/icons/help.svg?raw'
   import key from '@/assets/icons/key.svg?raw'
+  import link from '@/assets/icons/link.svg?raw'
   import tag from '@/assets/icons/tag.svg?raw'
   import lock from '@/assets/icons/lock.svg?raw'
   import layers from '@/assets/icons/layers.svg?raw'
@@ -102,6 +103,7 @@
     tag,
     lock,
     layers,
+    link,
     list,
     map,
     mic,

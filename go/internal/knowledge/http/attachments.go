@@ -24,6 +24,7 @@ func (h *Handler) RegisterAttachments(mux *http.ServeMux) {
 		{"quests", ownerQuest},
 		{"questlines", ownerQuestline},
 		{"notes", ownerNote},
+		{"events", ownerEvent},
 		{"workspaces", "workspace"},
 	} {
 		seg, typ := owner.seg, owner.typ
@@ -138,6 +139,7 @@ func (h *Handler) listAllAttachments(w http.ResponseWriter, r *http.Request) {
 		"quest":     {},
 		"questline": {},
 		"note":      {},
+		"event":     {},
 		"workspace": {},
 	}
 	for _, a := range rows {

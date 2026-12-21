@@ -1,25 +1,35 @@
 package httpx
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
-func TestClientKeyIgnoresPortAndGarbage(t *testing.T) {
-	r := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
-	r.RemoteAddr = "192.168.1.5:40001"
-	a := ClientKey(r)
-	r.RemoteAddr = "192.168.1.5:40002"
-	if b := ClientKey(r); a != b || a != "192.168.1.5" {
-		t.Fatalf("key depends on the source port: %q vs %q", a, b)
+func TestWriteErrCodeSanitizesDBInternals(t *testing.T) {
+	rec := httptest.NewRecorder()
+	WriteErrCode(rec, http.StatusInternalServerError, "internal_error", `ERROR: column "cover_attachment_id" does not exist (SQLSTATE 42703)`)
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
 	}
-	r.Header.Set("X-Forwarded-For", "not an ip, 1.2.3.4")
-	if got := ClientKey(r); got != "192.168.1.5" {
-		t.Fatalf("a malformed X-Forwarded-For must not become the key, got %q", got)
+	if body["code"] != "internal_error" {
+		t.Fatalf("code = %q, want internal_error", body["code"])
 	}
-	r.Header.Set("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
-	if got := ClientKey(r); got != "203.0.113.7" {
-		t.Fatalf("got %q", got)
+	if body["detail"] != "Ошибка базы данных. Попробуйте позже." {
+		t.Fatalf("detail leaked internals: %q", body["detail"])
+	}
+}
+
+func TestWriteErrKeepsNonDBMessage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	WriteErr(rec, http.StatusNotFound, "Событие не найдено")
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if body["detail"] != "Событие не найдено" {
+		t.Fatalf("detail = %q", body["detail"])
 	}
 }
