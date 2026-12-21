@@ -80,11 +80,6 @@
     if (action === 'history' && key) onOpenHistory?.(key)
   }
 
-  let eventMenuItems = $derived([
-    ...(eventMenu.id ? [{ id: 'copy-id', label: `Копировать event=${eventMenu.id}`, icon: 'copy' }] : []),
-    ...(eventMenu.key && dayMenuItems.length > 0 ? [{ id: 'sep-day', sep: true }, ...dayMenuItems] : []),
-  ])
-
   function openDayMenu(event: MouseEvent, key: string) {
     if ((event.target as HTMLElement).closest?.('.cal-card, .cal-event')) return
     event.preventDefault(); event.stopPropagation()
@@ -101,6 +96,10 @@
   let dayMenuItems = $derived([
     ...(onCreateEvent ? [{ id: 'create', label: 'Создать событие', icon: 'add' }] : []),
     ...(onOpenHistory ? [{ id: 'history', label: 'История дня', icon: 'scroll' }] : []),
+  ])
+  let eventMenuItems = $derived([
+    ...(eventMenu.id ? [{ id: 'copy-id', label: `Копировать event=${eventMenu.id}`, icon: 'copy' }] : []),
+    ...(eventMenu.key && dayMenuItems.length > 0 ? [{ id: 'sep-day', sep: true }, ...dayMenuItems] : []),
   ])
   const WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
   const HOUR_TICKS = [0, 6, 12, 18, 24]
