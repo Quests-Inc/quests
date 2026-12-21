@@ -247,6 +247,19 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, body map[string]an
 	for k, v := range body {
 		merged[k] = v
 	}
+	// If a PATCH updates legacy schedule fields without sending `recurrence`,
+	// clear the merged `recurrence` so validation and recomputation use the new fields.
+	if _, hasRec := body["recurrence"]; !hasRec {
+		for _, k := range []string{"freq", "weekdays", "monthdays", "cycle_length", "cycle_start", "cycle_days"} {
+			if _, ok := body[k]; ok {
+				delete(merged, "recurrence")
+				if _, hasStart := body["recurrence_start"]; !hasStart {
+					delete(merged, "recurrence_start")
+				}
+				break
+			}
+		}
+	}
 	if err := validateTemplateSchedule(merged); err != nil {
 		return TemplateRead{}, errBad(err.Error())
 	}
