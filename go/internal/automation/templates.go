@@ -15,7 +15,7 @@ import (
 
 func (s *Store) ListTemplates(ctx context.Context, enabled *bool) ([]TemplateRead, error) {
 	q := `
-		SELECT t.id, t.title, t.description, t.pinned, t.sort_order, t.duration_seconds, t.expire_on_deadline, t.deadline_action, t.freq, t.weekdays, t.monthdays, t.cycle_length, t.cycle_start, t.cycle_days,
+		SELECT t.id, t.title, t.description, t.pinned, t.sort_order, t.duration_seconds, t.expire_on_deadline, t.deadline_action, t.freq, t.weekdays, t.monthdays, t.cycle_length, t.cycle_start, t.cycle_days, t.recurrence, t.recurrence_start,
 			t.enabled, t.timezone, t.deadline_time, t.significance, t.emit_mode, t.emit_chance,
 			t.emit_window_start, t.emit_window_end, t.emit_pool_command, t.emit_limits, t.emit_run_on,
 			t.category_id, t.questline_id,
@@ -111,7 +111,7 @@ func (s *Store) latestEmitRollOutcome(ctx context.Context, templateID int64) (st
 
 func (s *Store) GetTemplate(ctx context.Context, id int64) (TemplateRead, error) {
 	row := s.DB.QueryRowContext(ctx, `
-		SELECT t.id, t.title, t.description, t.pinned, t.sort_order, t.duration_seconds, t.expire_on_deadline, t.deadline_action, t.freq, t.weekdays, t.monthdays, t.cycle_length, t.cycle_start, t.cycle_days,
+		SELECT t.id, t.title, t.description, t.pinned, t.sort_order, t.duration_seconds, t.expire_on_deadline, t.deadline_action, t.freq, t.weekdays, t.monthdays, t.cycle_length, t.cycle_start, t.cycle_days, t.recurrence, t.recurrence_start,
 			t.enabled, t.timezone, t.deadline_time, t.significance, t.emit_mode, t.emit_chance,
 			t.emit_window_start, t.emit_window_end, t.emit_pool_command, t.emit_limits, t.emit_run_on,
 			t.category_id, t.questline_id,
@@ -205,14 +205,15 @@ func (s *Store) CreateTemplate(ctx context.Context, body map[string]any) (Templa
 	if err != nil {
 		return TemplateRead{}, err
 	}
+	rec, recStart := resolveTemplateRecurrence(body)
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO questtemplate (
-			title, description, pinned, sort_order, duration_seconds, expire_on_deadline, deadline_action, freq, weekdays, monthdays, cycle_length, cycle_start, cycle_days, enabled, timezone,
+			title, description, pinned, sort_order, duration_seconds, expire_on_deadline, deadline_action, freq, weekdays, monthdays, cycle_length, cycle_start, cycle_days, recurrence, recurrence_start, enabled, timezone,
 			deadline_time, significance, emit_mode, emit_chance, emit_window_start, emit_window_end,
 			emit_pool_command, emit_limits, emit_run_on,
 			category_id, questline_id, created_at, updated_at, automated
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		title, desc, pinned, sortOrder, nullInt(asIntPtr(body["duration_seconds"])), boolInt(deadlineAction != journal.DeadlineNone), deadlineAction, freq, weekdays, asStringDef(body["monthdays"], "1"), asInt(body["cycle_length"], 4), asStringDef(body["cycle_start"], ""), asStringDef(body["cycle_days"], "1,2"), boolInt(enabled), tz,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		title, desc, pinned, sortOrder, nullInt(asIntPtr(body["duration_seconds"])), boolInt(deadlineAction != journal.DeadlineNone), deadlineAction, freq, weekdays, asStringDef(body["monthdays"], "1"), asInt(body["cycle_length"], 4), asStringDef(body["cycle_start"], ""), asStringDef(body["cycle_days"], "1,2"), rec, recStart, boolInt(enabled), tz,
 		nullStr(asStringPtr(body["deadline_time"])), sig, emitMode, emitChance,
 		nullStr(asStringPtr(body["emit_window_start"])), nullStr(asStringPtr(body["emit_window_end"])),
 		nullStr(asStringPtr(body["emit_pool_command"])), emitLimits, nullStr(emitRunOn),
@@ -279,9 +280,10 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, body map[string]an
 	if err != nil {
 		return TemplateRead{}, err
 	}
+	rec, recStart := resolveTemplateRecurrence(merged)
 	_, err = s.DB.ExecContext(ctx, `
 		UPDATE questtemplate SET
-			title=?, description=?, pinned=?, sort_order=?, duration_seconds=?, expire_on_deadline=?, deadline_action=?, freq=?, weekdays=?, monthdays=?, cycle_length=?, cycle_start=?, cycle_days=?,
+			title=?, description=?, pinned=?, sort_order=?, duration_seconds=?, expire_on_deadline=?, deadline_action=?, freq=?, weekdays=?, monthdays=?, cycle_length=?, cycle_start=?, cycle_days=?, recurrence=?, recurrence_start=?,
 			enabled=?, timezone=?, deadline_time=?, significance=?, emit_mode=?, emit_chance=?,
 			emit_window_start=?, emit_window_end=?, emit_pool_command=?, emit_limits=?, emit_run_on=?,
 			category_id=?, questline_id=?,
@@ -290,7 +292,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, body map[string]an
 		asStringDef(merged["title"], ""), asStringDef(merged["description"], ""),
 		journal.PinState(asBool(merged["pinned"], false), asBool(merged["overlay_hidden"], false)), asInt(merged["sort_order"], 0),
 		nullInt(asIntPtr(merged["duration_seconds"])), boolInt(deadlineAction != journal.DeadlineNone), deadlineAction, asStringDef(merged["freq"], "daily"),
-		asStringDef(merged["weekdays"], "0,1,2,3,4,5,6"), asStringDef(merged["monthdays"], "1"), asInt(merged["cycle_length"], 4), asStringDef(merged["cycle_start"], ""), asStringDef(merged["cycle_days"], "1,2"), boolInt(asBool(merged["enabled"], true)),
+		asStringDef(merged["weekdays"], "0,1,2,3,4,5,6"), asStringDef(merged["monthdays"], "1"), asInt(merged["cycle_length"], 4), asStringDef(merged["cycle_start"], ""), asStringDef(merged["cycle_days"], "1,2"), rec, recStart, boolInt(asBool(merged["enabled"], true)),
 		asStringDef(merged["timezone"], "Europe/Moscow"), nullStr(asStringPtr(merged["deadline_time"])),
 		asStringDef(merged["significance"], "common"), asStringDef(merged["emit_mode"], "fixed"),
 		asFloat(merged["emit_chance"], 1.0), nullStr(asStringPtr(merged["emit_window_start"])),

@@ -51,7 +51,7 @@
    * `focusId` opens that template for editing (a template=N link);
    * `onOpenSecrets(id)` opens the secrets manager on a template.
    */
-  let { open = false, embedded = false, focusId = null, onClose, onChanged, onOpenSecrets }: { open: boolean, embedded?: boolean, focusId?: number | null, onClose: () => void, onChanged: () => void, onOpenSecrets?: (id: number) => void } = $props()
+  let { open = false, embedded = false, focusId = null, startCreate = false, onClose, onChanged, onOpenSecrets }: { open: boolean, embedded?: boolean, focusId?: number | null, startCreate?: boolean, onClose: () => void, onChanged: () => void, onOpenSecrets?: (id: number) => void } = $props()
   let quests = $derived(questCatalog.list)
   let notes = $derived(noteCatalog.list)
   let attachments = $derived(flattenAttachmentIndex(attachmentCatalog.index).filter((a: { hidden?: boolean }) => !a.hidden))
@@ -459,6 +459,12 @@
     if (!t) return
     focusApplied = true
     untrack(() => openEdit(t))
+  })
+
+  $effect(() => {
+    if (!open || !startCreate || view !== 'list' || focusApplied) return
+    focusApplied = true
+    untrack(() => openCreate())
   })
 
   const actions = createTemplateActions({

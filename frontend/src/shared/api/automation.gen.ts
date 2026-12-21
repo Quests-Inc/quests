@@ -55,6 +55,8 @@ export interface TemplateRead {
   cycle_length: number /* int */;
   cycle_start: string;
   cycle_days: string;
+  recurrence: string;
+  recurrence_start: string;
   enabled: boolean;
   timezone: string;
   significance: string;

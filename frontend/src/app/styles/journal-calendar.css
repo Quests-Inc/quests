@@ -880,6 +880,11 @@
   z-index: 2;
 }
 
+.cal-event--virtual {
+  border-style: dashed;
+  opacity: 0.88;
+}
+
 .cal-events {
   margin: 0 0 0.75rem;
 }

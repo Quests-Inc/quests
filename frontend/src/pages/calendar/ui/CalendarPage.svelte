@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { listEvents } from '@/shared/api/client.ts'
+  import { listEvents, materializeEventTemplate } from '@/shared/api/client.ts'
   import type { EventRead } from '@/shared/api/journal.gen'
   import { parseApiDate } from '@/shared/lib/time.ts'
   import { questCatalog } from '@/entities/quest'
@@ -30,8 +30,18 @@
   let events: EventRead[] = $state([])
   let modalOpen = $state(false)
   let posterOpen = $state(false)
-  let viewingId = $state<number | null>(null)
-  let viewing = $derived(viewingId != null ? (events.find((e) => e.id === viewingId) ?? null) : null)
+  let viewingKey = $state<{ id: number; occ: string | null } | null>(null)
+  let viewing = $derived.by(() => {
+    if (!viewingKey) return null
+    if (viewingKey.occ) {
+      return (
+        events.find((e) => (e.template_id ?? e.id) === viewingKey!.id && e.occurrence_date === viewingKey!.occ) ??
+        events.find((e) => e.id === viewingKey!.id && !e.virtual) ??
+        null
+      )
+    }
+    return events.find((e) => e.id === viewingKey!.id && !e.virtual) ?? null
+  })
   let editing: EventRead | null = $state(null)
   let createDay = $state('')
   let focusReq: { key: string; n: number } | null = $state(null)
@@ -64,7 +74,7 @@
     }
     pendingId = 0
     focusEventDay(row)
-    viewingId = row.id
+    viewingKey = { id: row.id, occ: row.occurrence_date ?? null }
     posterOpen = true
   }
 
@@ -87,8 +97,17 @@
   }
 
   function openPoster(event: EventRead) {
-    viewingId = event.id
+    viewingKey = { id: event.virtual ? (event.template_id ?? event.id) : event.id, occ: event.occurrence_date ?? null }
     posterOpen = true
+  }
+
+  async function ensureMaterialized(ev: EventRead): Promise<EventRead> {
+    if (!ev.virtual || !ev.template_id || !ev.occurrence_date) return ev
+    const real = await materializeEventTemplate(ev.template_id, ev.occurrence_date)
+    await reload()
+    viewingKey = { id: real.id, occ: null }
+    onChanged?.()
+    return real
   }
 
   function openEdit(event: EventRead) {
@@ -128,7 +147,14 @@
     onChanged?.()
   }}
   onOpenQuest={onSelectQuest}
-  {onCreateQuest}
+  onCreateQuest={onCreateQuest
+    ? async () => {
+        if (!viewing) return
+        const real = await ensureMaterialized(viewing)
+        onCreateQuest(real.id)
+      }
+    : undefined}
+  onMaterialize={ensureMaterialized}
   {onRef}
 />
 

@@ -14,6 +14,7 @@ import (
 	"github.com/quests-inc/quests/go/internal/journal"
 	"github.com/quests-inc/quests/go/internal/kernel"
 	"github.com/quests-inc/quests/go/internal/platform/httpx"
+	"github.com/quests-inc/quests/go/internal/platform/recurrence"
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 )
 
@@ -23,10 +24,25 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
-	out := make([]journal.EventRead, 0, len(rows))
-	for _, o := range rows {
-		out = append(out, journal.EventToRead(o))
+	tpls, err := h.Store.ListEventTemplates(r.Context())
+	if err != nil {
+		httpx.WriteErrCode(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
 	}
+	now := time.Now().UTC()
+	from := recurrence.CivilDate(now.AddDate(0, 0, -31))
+	to := recurrence.CivilDate(now.AddDate(0, 0, 370))
+	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
+		if d, err := recurrence.ParseDate(raw); err == nil {
+			from = d
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("to")); raw != "" {
+		if d, err := recurrence.ParseDate(raw); err == nil {
+			to = d
+		}
+	}
+	out := journal.ExpandEventsWithTemplates(rows, tpls, from, to)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -131,6 +147,34 @@ func (h *Handler) deleteEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	h.publishEvent(r.Context(), "event_deleted", journal.EventToRead(o))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) materializeEvent(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httpx.WriteErrCode(w, http.StatusBadRequest, "invalid_id", "Некорректный ID")
+		return
+	}
+	var body struct {
+		OccurrenceDate string `json:"occurrence_date"`
+		Cancelled      bool   `json:"cancelled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", "invalid JSON")
+		return
+	}
+	saved, err := h.Store.MaterializeEventTemplate(r.Context(), id, body.OccurrenceDate, body.Cancelled)
+	if errors.Is(err, journal.ErrNotFound) {
+		httpx.WriteErrCode(w, http.StatusNotFound, "event_not_found", "Событие не найдено")
+		return
+	}
+	if err != nil {
+		httpx.WriteErrCode(w, http.StatusUnprocessableEntity, "invalid_event", err.Error())
+		return
+	}
+	read := journal.EventToRead(saved)
+	h.publishEvent(r.Context(), "event_updated", read)
+	writeJSON(w, http.StatusOK, read)
 }
 
 func (h *Handler) decodeEvent(r *http.Request, id int64) (journal.Event, error) {

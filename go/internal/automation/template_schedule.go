@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quests-inc/quests/go/internal/platform/recurrence"
 )
 
 func scheduleDays(raw string, max int) (map[int]bool, error) {
@@ -20,7 +22,40 @@ func scheduleDays(raw string, max int) (map[int]bool, error) {
 	return out, nil
 }
 
+func resolveTemplateRecurrence(body map[string]any) (string, string) {
+	if raw := strings.TrimSpace(asStringDef(body["recurrence"], "")); raw != "" {
+		start := strings.TrimSpace(asStringDef(body["recurrence_start"], ""))
+		if start == "" {
+			start = strings.TrimSpace(asStringDef(body["cycle_start"], ""))
+		}
+		return recurrence.Normalize(raw), start
+	}
+	return recurrence.FromLegacyTemplate(
+		asStringDef(body["freq"], "daily"),
+		asStringDef(body["weekdays"], "0,1,2,3,4,5,6"),
+		asStringDef(body["monthdays"], "1"),
+		asInt(body["cycle_length"], 4),
+		asStringDef(body["cycle_start"], ""),
+		asStringDef(body["cycle_days"], "1,2"),
+	)
+}
+
 func validateTemplateSchedule(body map[string]any) error {
+	if raw := strings.TrimSpace(asStringDef(body["recurrence"], "")); raw != "" {
+		anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		startStr := strings.TrimSpace(asStringDef(body["recurrence_start"], ""))
+		if startStr == "" {
+			startStr = strings.TrimSpace(asStringDef(body["cycle_start"], ""))
+		}
+		if startStr != "" {
+			parsed, err := recurrence.ParseDate(startStr)
+			if err != nil {
+				return fmt.Errorf("укажите начальную дату в формате YYYY-MM-DD")
+			}
+			anchor = parsed
+		}
+		return recurrence.Validate(raw, anchor)
+	}
 	freq := asStringDef(body["freq"], "daily")
 	switch freq {
 	case "daily", "weekly": // Preserve legacy weekday defaults and interpretation.
@@ -57,6 +92,25 @@ func validateTemplateSchedule(body map[string]any) error {
 // TemplateDueOn matches a local calendar date. UTC civil midnights are used only
 // for counting dates, so DST's 23/25-hour days never move an anchored cycle.
 func TemplateDueOn(t TemplateRow, local time.Time) bool {
+	if rec := strings.TrimSpace(t.Recurrence); rec != "" {
+		anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		startStr := strings.TrimSpace(t.RecurrenceStart)
+		if startStr == "" {
+			startStr = strings.TrimSpace(t.CycleStart)
+		}
+		if startStr != "" {
+			if parsed, err := recurrence.ParseDate(startStr); err == nil {
+				anchor = parsed
+			} else {
+				return false
+			}
+		}
+		rule, err := recurrence.Parse(rec, anchor)
+		if err != nil {
+			return false
+		}
+		return rule.Matches(local)
+	}
 	switch strings.ToLower(t.Freq) {
 	case "", "daily":
 		return true

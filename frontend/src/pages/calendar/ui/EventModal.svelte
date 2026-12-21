@@ -5,6 +5,7 @@
     createEvent,
     deleteEvent,
     listAttachments,
+    materializeEventTemplate,
     updateEvent,
     uploadAttachment,
     uploadEventIcon,
@@ -213,7 +214,11 @@
     if (!event?.id) return
     deleting = true
     try {
-      await deleteEvent(event.id)
+      if (event.template_id && event.occurrence_date) {
+        await materializeEventTemplate(event.template_id, event.occurrence_date, true)
+      } else {
+        await deleteEvent(event.id)
+      }
       deleteOpen = false
       onSaved()
       onClose()
@@ -291,7 +296,7 @@
       {#snippet left()}
         {#if event?.id}
           <button type="button" class="btn btn--danger" onclick={() => (deleteOpen = true)} disabled={saving || deleting}>
-            Удалить
+            {event.template_id && event.occurrence_date ? 'Пропустить дату' : 'Удалить'}
           </button>
         {/if}
       {/snippet}
@@ -301,12 +306,15 @@
 
 <ConfirmModal
   open={deleteOpen}
-  title="Удалить событие?"
-  message={title
-    ? linkedQuests.length
-      ? `Удалить «${title}»? ${pluralQuests(linkedQuests.length)} останутся с уже вычисленным сроком.`
-      : `Удалить «${title}»?`
-    : ''}
+  title={event?.template_id && event?.occurrence_date ? 'Пропустить дату?' : 'Удалить событие?'}
+  message={event?.template_id && event?.occurrence_date
+    ? `Скрыть «${title}» за ${event.occurrence_date} из календаря? Шаблон серии не изменится.`
+    : title
+      ? linkedQuests.length
+        ? `Удалить «${title}»? ${pluralQuests(linkedQuests.length)} останутся с уже вычисленным сроком.`
+        : `Удалить «${title}»?`
+      : ''}
+  confirmLabel={event?.template_id && event?.occurrence_date ? 'Пропустить' : 'Удалить'}
   busy={deleting}
   onCancel={() => {
     if (!deleting) deleteOpen = false

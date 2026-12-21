@@ -1,5 +1,5 @@
 import { request } from './http.ts'
-import type { EventRead } from './journal.gen'
+import type { EventRead, EventTemplateRead } from './journal.gen'
 
 export function listEvents() {
   return request<EventRead[]>('/api/calendar/events')
@@ -21,6 +21,39 @@ export function updateEvent(id: number, payload: object) {
 
 export function deleteEvent(id: number) {
   return request(`/api/calendar/events/${id}`, { method: 'DELETE' })
+}
+
+export function listEventTemplates() {
+  return request<EventTemplateRead[]>('/api/calendar/event-templates')
+}
+
+export function createEventTemplate(payload: object) {
+  return request<EventTemplateRead>('/api/calendar/event-templates', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateEventTemplate(id: number, payload: object) {
+  return request<EventTemplateRead>(`/api/calendar/event-templates/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteEventTemplate(id: number) {
+  return request(`/api/calendar/event-templates/${id}`, { method: 'DELETE' })
+}
+
+export function listEventTemplateEvents(id: number) {
+  return request<EventRead[]>(`/api/calendar/event-templates/${id}/events`)
+}
+
+export function materializeEventTemplate(templateId: number, occurrenceDate: string, cancelled = false) {
+  return request<EventRead>(`/api/calendar/event-templates/${templateId}/materialize`, {
+    method: 'POST',
+    body: JSON.stringify({ occurrence_date: occurrenceDate, cancelled }),
+  })
 }
 
 export function questToEvent(id: number) {

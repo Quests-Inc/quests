@@ -25,6 +25,8 @@ type TemplateRead struct {
 	CycleLength      int            `json:"cycle_length"`
 	CycleStart       string         `json:"cycle_start"`
 	CycleDays        string         `json:"cycle_days"`
+	Recurrence       string         `json:"recurrence"`
+	RecurrenceStart  string         `json:"recurrence_start"`
 	Enabled          bool           `json:"enabled"`
 	Timezone         string         `json:"timezone"`
 	Significance     string         `json:"significance"`
@@ -144,7 +146,7 @@ func parseTemplateDeadlineAction(body map[string]any, fallback string) (string, 
 }
 
 func scanTemplate(row rowScanner) (TemplateRead, error) {
-	var trMonthdays, trCycleStart, trCycleDays string
+	var trMonthdays, trCycleStart, trCycleDays, trRecurrence, trRecurrenceStart string
 	var trCycleLength int
 	var id int64
 	var title, desc, freq, weekdays, tz, sig, emitMode, deadlineAction string
@@ -158,7 +160,7 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 	var lTitle, lColor, lIcon, lCustom, lUpdated sql.NullString
 	var lID sql.NullInt64
 	err := row.Scan(
-		&id, &title, &desc, &pinned, &sortOrder, &dur, &expireOnDeadline, &deadlineAction, &freq, &weekdays, &trMonthdays, &trCycleLength, &trCycleStart, &trCycleDays,
+		&id, &title, &desc, &pinned, &sortOrder, &dur, &expireOnDeadline, &deadlineAction, &freq, &weekdays, &trMonthdays, &trCycleLength, &trCycleStart, &trCycleDays, &trRecurrence, &trRecurrenceStart,
 		&enabled, &tz, &deadline, &sig, &emitMode, &emitChance,
 		&ewStart, &ewEnd, &emitPoolCommand, &emitLimits, &emitRunOn,
 		&catID, &lineID,
@@ -173,6 +175,7 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 		DeadlineAction:   deadlineAction,
 		ID:               id, Title: title, Description: desc, Pinned: pinned > 0, OverlayHidden: pinned < 0, SortOrder: sortOrder,
 		Monthdays: trMonthdays, CycleLength: trCycleLength, CycleStart: trCycleStart, CycleDays: trCycleDays,
+		Recurrence: trRecurrence, RecurrenceStart: trRecurrenceStart,
 		Freq: freq, Weekdays: weekdays, Enabled: enabled != 0, Timezone: tz,
 		Significance: sig, EmitMode: emitMode, EmitChance: emitChance, Automated: automated != 0,
 	}

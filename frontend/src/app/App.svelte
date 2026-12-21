@@ -49,7 +49,7 @@
   import { installHotkeys, registerHotkeys } from '@/shared/lib/hotkeys.ts'
   import { foldRow, moveRow } from '@/shared/lib/listNav.ts'
   import { ActionAssistantModal } from '@/features/assistant'
-  import { TemplatesModal } from '@/features/templates'
+  import { TemplatesHub } from '@/features/templates'
   import { SecretsModal } from '@/features/secrets'
   import { refreshTemplates, templateStore } from '@/entities/template'
   import { TagsModal } from '@/features/tags'
@@ -129,6 +129,8 @@
   let secretsOwner = $state((null as { kind: string, id: number } | null))
   /** template the templates modal opens for editing (a template=N link) */
   let templatesFocusId = $state((null as number | null))
+  let templatesFocusEventId = $state((null as number | null))
+  $effect(() => { const h = (e: Event) => { templatesFocusEventId = Number((e as CustomEvent).detail) || null; nav.setView('templates') }; window.addEventListener('quests:open-event-template', h); return () => window.removeEventListener('quests:open-event-template', h) })
   let tagsOpen = $state(false)
   let settingsOpen = $state(false)
   /** Section the settings modal scrolls to when opened (e.g. 'hotkeys'). */
@@ -651,19 +653,21 @@
     </div>
   {:else if nav.view === 'templates'}
     <div class="journal__templates">
-<TemplatesModal
-  open embedded
-  focusId={templatesFocusId}
-  onClose={() => {
-    nav.setView('journal')
-    templatesFocusId = null
-  }}
-  onChanged={() => {
-    void load({ silent: true })
-    void refreshTemplates()
-  }}
-  onOpenSecrets={(id) => openSecrets({ kind: 'template', id })}
-/>
+      <TemplatesHub
+        focusId={templatesFocusId}
+        focusEventId={templatesFocusEventId}
+        onClose={() => {
+          nav.setView('journal')
+          templatesFocusId = null
+          templatesFocusEventId = null
+        }}
+        onChanged={() => {
+          void load({ silent: true })
+          void refreshTemplates()
+        }}
+        onOpenEvent={(id) => onJournalRef('event', id)}
+        onOpenSecrets={(id) => openSecrets({ kind: 'template', id })}
+      />
     </div>
   {:else if nav.view === 'trash'}
     <div class="journal__review-page"><h1>Корзина</h1><TrashSection /></div>

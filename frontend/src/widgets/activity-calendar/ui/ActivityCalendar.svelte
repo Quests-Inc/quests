@@ -256,6 +256,7 @@
     type="button"
     class="cal-event {extra}"
     class:cal-event--cover={Boolean(event.cover_url)}
+    class:cal-event--virtual={Boolean(event.virtual)}
     class:cal-event--linked={hoveredEventId === event.id}
     style:--event-color={eventColor(event.color)}
     style:--event-cover={event.cover_url ? `url("${event.cover_url}")` : undefined}

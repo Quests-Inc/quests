@@ -272,15 +272,35 @@
   line-height: 1.35;
 }
 
+.poster__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 .poster__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   align-self: flex-start;
-  padding: 0.15rem 0.5rem;
+  padding: 0.18rem 0.52rem;
   border-radius: 999px;
   font-family: var(--font-ui, sans-serif);
   font-size: 0.72rem;
   font-weight: 600;
+  line-height: 1.25;
   border: 1px solid var(--color-border, #333);
   color: var(--color-fg-muted, #9a9a9a);
+}
+
+.poster__badge--link {
+  background: transparent;
+  cursor: pointer;
+}
+
+.poster__badge--link:hover {
+  border-color: var(--color-accent, #c9a227);
+  color: var(--color-accent, #c9a227);
 }
 
 .poster__badge--live {

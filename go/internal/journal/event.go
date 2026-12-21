@@ -50,6 +50,9 @@ type Event struct {
 	CustomIcon        *string
 	CoverAttachmentID *int64
 	CoverFocus        int
+	TemplateID        *int64
+	OccurrenceDate    *string
+	Cancelled         bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -69,6 +72,11 @@ type EventRead struct {
 	CoverAttachmentID *int64  `json:"cover_attachment_id"`
 	CoverFocus        int     `json:"cover_focus"`
 	CoverURL          *string `json:"cover_url"`
+	TemplateID        *int64  `json:"template_id,omitempty"`
+	OccurrenceDate    *string `json:"occurrence_date,omitempty"`
+	Cancelled         bool    `json:"cancelled,omitempty"`
+	Virtual           bool    `json:"virtual,omitempty"`
+	Recurrence        string  `json:"recurrence,omitempty"`
 	CreatedAt         string  `json:"created_at"`
 	UpdatedAt         string  `json:"updated_at"`
 }
@@ -85,17 +93,20 @@ func ClampCoverFocus(v int) int {
 
 func EventToRead(o Event) EventRead {
 	read := EventRead{
-		ID:          o.ID,
-		Title:       o.Title,
-		Description: o.Description,
-		StartsAt:    isoString(o.StartsAt),
-		EndsAt:      isoString(o.EndsAt),
-		AllDay:      o.AllDay,
-		Color:       o.Color,
-		Icon:        o.Icon,
-		CoverFocus:  ClampCoverFocus(o.CoverFocus),
-		CreatedAt:   isoString(o.CreatedAt),
-		UpdatedAt:   isoString(o.UpdatedAt),
+		ID:             o.ID,
+		Title:          o.Title,
+		Description:    o.Description,
+		StartsAt:       isoString(o.StartsAt),
+		EndsAt:         isoString(o.EndsAt),
+		AllDay:         o.AllDay,
+		Color:          o.Color,
+		Icon:           o.Icon,
+		CoverFocus:     ClampCoverFocus(o.CoverFocus),
+		TemplateID:     o.TemplateID,
+		OccurrenceDate: o.OccurrenceDate,
+		Cancelled:      o.Cancelled,
+		CreatedAt:      isoString(o.CreatedAt),
+		UpdatedAt:      isoString(o.UpdatedAt),
 	}
 	if o.CustomIcon != nil && *o.CustomIcon != "" {
 		icon := *o.CustomIcon
@@ -155,7 +166,7 @@ func ResolveEventDeadline(start, end time.Time, edge, dir string, offset int) (t
 	return base.Add(-d), nil
 }
 
-const eventCols = `id, title, description, starts_at, ends_at, all_day, color, icon, custom_icon, cover_attachment_id, cover_focus, created_at, updated_at`
+const eventCols = `id, title, description, starts_at, ends_at, all_day, color, icon, custom_icon, cover_attachment_id, cover_focus, template_id, occurrence_date, cancelled, created_at, updated_at`
 
 func (s *Store) ListEvents(ctx context.Context) ([]Event, error) {
 	rows, err := s.DB.QueryContext(ctx, `
@@ -195,10 +206,11 @@ func (s *Store) CreateEvent(ctx context.Context, o Event) (Event, error) {
 	now := timeutil.NowUTC()
 	o.CreatedAt, o.UpdatedAt = now, now
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO event (title, description, starts_at, ends_at, all_day, color, icon, cover_attachment_id, cover_focus, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO event (title, description, starts_at, ends_at, all_day, color, icon, cover_attachment_id, cover_focus, template_id, occurrence_date, cancelled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		o.Title, o.Description, timeutil.ToDBUTC(o.StartsAt), timeutil.ToDBUTC(o.EndsAt), boolInt(o.AllDay),
 		o.Color, o.Icon, nullableInt64(o.CoverAttachmentID), ClampCoverFocus(o.CoverFocus),
+		nullableInt64(o.TemplateID), emptyToNil(o.OccurrenceDate), boolInt(o.Cancelled),
 		timeutil.ToDBUTC(o.CreatedAt), timeutil.ToDBUTC(o.UpdatedAt),
 	)
 	if err != nil {
@@ -224,10 +236,11 @@ func (s *Store) UpdateEvent(ctx context.Context, o Event) (Event, []int64, error
 	defer func() { _ = tx.Rollback() }()
 	o.UpdatedAt = timeutil.NowUTC()
 	res, err := tx.ExecContext(ctx, `
-		UPDATE event SET title=?, description=?, starts_at=?, ends_at=?, all_day=?, color=?, icon=?, cover_attachment_id=?, cover_focus=?, updated_at=?
+		UPDATE event SET title=?, description=?, starts_at=?, ends_at=?, all_day=?, color=?, icon=?, cover_attachment_id=?, cover_focus=?, cancelled=?, updated_at=?
 		WHERE id=?`,
 		o.Title, o.Description, timeutil.ToDBUTC(o.StartsAt), timeutil.ToDBUTC(o.EndsAt), boolInt(o.AllDay),
 		o.Color, o.Icon, nullableInt64(o.CoverAttachmentID), ClampCoverFocus(o.CoverFocus),
+		boolInt(o.Cancelled),
 		timeutil.ToDBUTC(o.UpdatedAt), o.ID,
 	)
 	if err != nil {
@@ -281,6 +294,13 @@ func (s *Store) DeleteEvent(ctx context.Context, id int64, dataDir string) error
 		_ = os.Remove(filepath.Join(dataDir, "event-icons", *cur.CustomIcon))
 	}
 	return nil
+}
+
+func emptyToNil(p *string) any {
+	if p == nil || strings.TrimSpace(*p) == "" {
+		return nil
+	}
+	return strings.TrimSpace(*p)
 }
 
 func nullableInt64(p *int64) any {
@@ -424,15 +444,24 @@ func validEvent(o *Event) error {
 func scanEvent(row rowScanner) (Event, error) {
 	var o Event
 	var starts, ends, created, updated string
-	var custom sql.NullString
-	var coverAttID sql.NullInt64
+	var custom, occDate sql.NullString
+	var coverAttID, templateID sql.NullInt64
 	var coverFocus int
-	var allDay int
-	err := row.Scan(&o.ID, &o.Title, &o.Description, &starts, &ends, &allDay, &o.Color, &o.Icon, &custom, &coverAttID, &coverFocus, &created, &updated)
+	var allDay, cancelled int
+	err := row.Scan(&o.ID, &o.Title, &o.Description, &starts, &ends, &allDay, &o.Color, &o.Icon, &custom, &coverAttID, &coverFocus, &templateID, &occDate, &cancelled, &created, &updated)
 	if err != nil {
 		return o, err
 	}
 	o.AllDay = allDay != 0
+	o.Cancelled = cancelled != 0
+	if templateID.Valid && templateID.Int64 > 0 {
+		v := templateID.Int64
+		o.TemplateID = &v
+	}
+	if occDate.Valid && occDate.String != "" {
+		s := occDate.String
+		o.OccurrenceDate = &s
+	}
 	if custom.Valid && custom.String != "" {
 		s := custom.String
 		o.CustomIcon = &s

@@ -30,10 +30,10 @@ function render(freq: string) {
   flushSync()
   return target
 }
-test('месяц: 31 число и независимый множественный выбор', () => {
+test('месяц: 31 число, «посл.» и независимый множественный выбор', () => {
   const root = render('monthly')
   const days = root.querySelectorAll('.period-day')
-  expect(days).toHaveLength(31)
+  expect(days).toHaveLength(32)
   expect(days[14].getAttribute('aria-pressed')).toBe('true')
   flushSync(() => (days[30] as HTMLButtonElement).click())
   expect(days[30].getAttribute('aria-pressed')).toBe('true')

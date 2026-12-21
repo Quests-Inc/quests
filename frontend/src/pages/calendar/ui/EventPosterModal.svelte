@@ -12,6 +12,7 @@
   import type { EventRead } from '@/shared/api/journal.gen'
   import { copyText } from '@/shared/lib/clipboard.ts'
   import { eventPhrase } from '@/shared/lib/event.ts'
+  import { recurrenceLabel } from '@/shared/lib/recurrence.ts'
   import { attachmentImage, showImages } from '@/shared/lib/imageViewer.svelte.ts'
   import { parseApiDate } from '@/shared/lib/time.ts'
   import { toast } from '@/shared/lib/toasts.svelte.ts'
@@ -51,6 +52,8 @@
     onSaved,
     onOpenQuest,
     onCreateQuest,
+    onMaterialize,
+    onOpenTemplate,
     onRef,
   }: {
     open: boolean
@@ -62,8 +65,16 @@
     onSaved: () => void
     onOpenQuest?: (id: number) => void
     onCreateQuest?: (eventId: number) => void
+    onMaterialize?: (ev: EventRead) => Promise<EventRead>
+    onOpenTemplate?: (templateId: number) => void
     onRef?: (kind: string, id: number, path?: string) => void
   } = $props()
+
+  async function ensureReal(): Promise<EventRead | null> {
+    if (!event) return null
+    if (!event.virtual || !onMaterialize) return event
+    return await onMaterialize(event)
+  }
 
   let offsetQuest = $state<LinkedQuest | null>(null)
   let whenOpen = $state(false)
@@ -92,7 +103,7 @@
   $effect(() => {
     const isOpen = open
     const eid = event?.id
-    if (!isOpen || !eid) {
+    if (!isOpen || !eid || event?.virtual) {
       attachments = []
       return
     }
@@ -147,8 +158,10 @@
     if (!file || !event?.id || attUploading) return
     attUploading = true
     try {
-      await uploadAttachment('event', event.id, file)
-      await reloadAttachments(event.id)
+      const target = await ensureReal()
+      if (!target) return
+      await uploadAttachment('event', target.id, file)
+      await reloadAttachments(target.id)
       onSaved()
     } finally {
       attUploading = false
@@ -189,7 +202,9 @@
     }
     titleSaving = true
     try {
-      await updateEvent(event.id, { title: next })
+      const target = await ensureReal()
+      if (!target) return
+      await updateEvent(target.id, { title: next })
       titleEditing = false
       onSaved()
     } finally {
@@ -219,7 +234,9 @@
     descSaving = true
     descError = ''
     try {
-      await updateEvent(event.id, { description: descDraft.trim() })
+      const target = await ensureReal()
+      if (!target) return
+      await updateEvent(target.id, { description: descDraft.trim() })
       descEditing = false
       onSaved()
     } catch (err) {
@@ -458,19 +475,49 @@
               </button>
             </div>
             <p class="poster__when">{formatRange(event)}</p>
-            {#if cd}
-              <span class="poster__badge poster__badge--{cd.state}">{cd.label}</span>
+            {#if event.recurrence || cd}
+              <div class="poster__badges">
+                {#if event.recurrence}
+                  {#if event.template_id}
+                    <button
+                      type="button"
+                      class="poster__badge poster__badge--link"
+                      title={`Открыть шаблон события: ${event.recurrence}`}
+                      onclick={() => {
+                        const tid = event.template_id!
+                        onClose()
+                        if (onOpenTemplate) onOpenTemplate(tid)
+                        else window.dispatchEvent(new CustomEvent('quests:open-event-template', { detail: tid }))
+                      }}
+                    >
+                      <Icon name="repeat" size={12} />
+                      <span>{recurrenceLabel(event.recurrence)}</span>
+                    </button>
+                  {:else}
+                    <span class="poster__badge" title={event.recurrence}>
+                      <Icon name="repeat" size={12} />
+                      <span>{recurrenceLabel(event.recurrence)}</span>
+                    </span>
+                  {/if}
+                {/if}
+                {#if cd}
+                  <span class="poster__badge poster__badge--{cd.state}">{cd.label}</span>
+                {/if}
+              </div>
             {/if}
           </div>
 
           <div class="poster__card">
             <div class="poster__sec-row">
-              <h3 class="poster__sec">Привязанные квесты ({linkedQuests.length})</h3>
+              <h3 class="poster__sec">Привязанные квесты ({event.virtual ? 0 : linkedQuests.length})</h3>
               <div class="poster__sec-actions">
                 <button
                   type="button"
                   class="poster__mini-btn"
-                  onclick={() => (linkOpen = true)}
+                  onclick={async () => {
+                    const target = await ensureReal()
+                    if (target) linkOpen = true
+                  }}
                   title="Привязать существующий квест"
                   aria-label="Привязать существующий квест"
                 >
@@ -489,7 +536,7 @@
                 {/if}
               </div>
             </div>
-            {#if linkedQuests.length === 0}
+            {#if event.virtual || linkedQuests.length === 0}
               <p class="poster__empty">К событию ещё не привязан ни один квест.</p>
             {:else}
               <ul class="poster__quests">

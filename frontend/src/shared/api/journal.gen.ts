@@ -268,6 +268,9 @@ export interface Event {
   CustomIcon?: string;
   CoverAttachmentID?: number /* int64 */;
   CoverFocus: number /* int */;
+  TemplateID?: number /* int64 */;
+  OccurrenceDate?: string;
+  Cancelled: boolean;
   CreatedAt: string;
   UpdatedAt: string;
 }
@@ -288,6 +291,60 @@ export interface EventRead {
   cover_attachment_id?: number /* int64 */;
   cover_focus: number /* int */;
   cover_url?: string;
+  template_id?: number /* int64 */;
+  occurrence_date?: string;
+  cancelled?: boolean;
+  virtual?: boolean;
+  recurrence?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+//////////
+// source: event_recurrence.go
+
+/**
+ * EventTemplate is a recurring rule that generates calendar event occurrences.
+ * It is never a calendar event itself; materializing an occurrence creates an
+ * independent Event row linked via template_id + occurrence_date.
+ */
+export interface EventTemplate {
+  ID: number /* int64 */;
+  Title: string;
+  Description: string;
+  AllDay: boolean;
+  StartTime: string; // HH:MM
+  DurationSeconds: number /* int */;
+  Color: string;
+  Icon: string;
+  CustomIcon?: string;
+  CoverAttachmentID?: number /* int64 */;
+  CoverFocus: number /* int */;
+  Recurrence: string;
+  RecurrenceStart: string; // YYYY-MM-DD
+  Enabled: boolean;
+  CreatedAt: string;
+  UpdatedAt: string;
+}
+/**
+ * EventTemplateRead is an event template as sent by the API.
+ */
+export interface EventTemplateRead {
+  id: number /* int64 */;
+  title: string;
+  description: string;
+  all_day: boolean;
+  start_time: string;
+  duration_seconds: number /* int */;
+  color: string;
+  icon: string;
+  custom_icon?: string;
+  cover_attachment_id?: number /* int64 */;
+  cover_focus: number /* int */;
+  cover_url?: string;
+  recurrence: string;
+  recurrence_start: string;
+  enabled: boolean;
   created_at: string;
   updated_at: string;
 }
