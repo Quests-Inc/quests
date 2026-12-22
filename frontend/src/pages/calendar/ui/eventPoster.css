@@ -422,6 +422,36 @@
   padding-top: 0.1rem;
 }
 
+.poster__attrow--external {
+  opacity: 0.58;
+}
+
+.poster__attrow--external:hover {
+  opacity: 0.9;
+}
+
+.poster__attrow--external .poster__attthumb {
+  filter: saturate(0.5);
+}
+
+.poster__attname--link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--color-fg-muted, #9a9a9a);
+  font-style: italic;
+}
+
+.poster__attname--link :global(svg) {
+  flex: 0 0 auto;
+}
+
+.poster__attname--link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .poster__attthumb-btn {
   display: block;
   padding: 0;

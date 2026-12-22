@@ -84,6 +84,7 @@
     {/if}
     <EventCoverFields
       title={event?.title || ''}
+      eventId={event?.id ?? 0}
       {attachments}
       bind:coverAttachmentId
       bind:coverFocus

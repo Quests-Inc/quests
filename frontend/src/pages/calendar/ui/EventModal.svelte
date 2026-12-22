@@ -254,7 +254,7 @@
       icons={EVENT_ICONS}
       ownerLabel="этого события"
     />
-    <EventCoverFields {title} {attachments} bind:coverAttachmentId bind:coverFocus bind:pendingFile={pendingCoverFile} bind:clearCover />
+    <EventCoverFields {title} eventId={event?.id ?? 0} {attachments} bind:coverAttachmentId bind:coverFocus bind:pendingFile={pendingCoverFile} bind:clearCover />
     {#if event?.id && linkedQuests.length}
       <div class="field">
         <span class="label">Привязанные квесты ({linkedQuests.length})</span>

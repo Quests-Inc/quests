@@ -1,9 +1,11 @@
 <script lang="ts">
   import { isRaster, thumbSrc } from '@/entities/attachment'
   import type { AttachmentView } from '@/shared/api/knowledge_http.gen'
+  import EventCoverLibraryModal from './EventCoverLibraryModal.svelte'
 
   let {
     title = '',
+    eventId = 0,
     attachments = [],
     coverAttachmentId = $bindable<number | null>(null),
     coverFocus = $bindable(50),
@@ -11,12 +13,15 @@
     clearCover = $bindable(false),
   }: {
     title?: string
+    eventId?: number
     attachments?: AttachmentView[]
     coverAttachmentId: number | null
     coverFocus: number
     pendingFile: File | null
     clearCover: boolean
   } = $props()
+
+  let libraryOpen = $state(false)
 
   let previewUrl = $state<string | null>(null)
 
@@ -67,6 +72,9 @@
   <div class="cover-head">
     <span class="label">Обложка афиши</span>
     <div class="cover-actions">
+      <button type="button" class="btn btn--ghost cover-btn" onclick={() => (libraryOpen = true)}>
+        Использовать существующую
+      </button>
       <label class="btn btn--ghost cover-btn">
         {activeSrc ? 'Загрузить новую' : 'Загрузить'}
         <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange={onPick} />
@@ -103,6 +111,14 @@
     </label>
   {/if}
 </div>
+
+<EventCoverLibraryModal
+  open={libraryOpen}
+  currentEventId={eventId}
+  selectedId={!pendingFile && !clearCover ? coverAttachmentId : null}
+  onClose={() => (libraryOpen = false)}
+  onSelect={(att) => pickExisting(att.id)}
+/>
 
 <style>
   .cover-head {

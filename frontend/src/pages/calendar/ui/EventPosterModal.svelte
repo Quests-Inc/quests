@@ -21,6 +21,7 @@
   import Icon from '@/shared/ui/Icon.svelte'
   import MarkdownBody from '@/shared/ui/MarkdownBody.svelte'
   import ModalShell from '@/shared/ui/ModalShell.svelte'
+  import EventCoverLibraryModal from './EventCoverLibraryModal.svelte'
   import EventCoverModal from './EventCoverModal.svelte'
   import EventIconModal from './EventIconModal.svelte'
   import EventLinkQuestModal from './EventLinkQuestModal.svelte'
@@ -80,6 +81,7 @@
   let whenOpen = $state(false)
   let iconOpen = $state(false)
   let coverOpen = $state(false)
+  let coverLibraryOpen = $state(false)
   let linkOpen = $state(false)
 
   let descEditing = $state(false)
@@ -168,11 +170,19 @@
     }
   }
 
-  async function makeCover(attId: number) {
+  async function makeCover(attId: number | null) {
     if (!event?.id) return
-    await updateEvent(event.id, { cover_attachment_id: attId })
+    const target = await ensureReal()
+    if (!target) return
+    await updateEvent(target.id, { cover_attachment_id: attId })
     onSaved()
   }
+
+  const externalCoverId = $derived(
+    event?.cover_attachment_id && !attachments.some((a) => a.id === event.cover_attachment_id)
+      ? event.cover_attachment_id
+      : null,
+  )
 
   let titleEditing = $state(false)
   let titleDraft = $state('')
@@ -575,20 +585,86 @@
           <div class="poster__card">
             <div class="poster__sec-row">
               <h3 class="poster__sec">Вложения ({attachments.length})</h3>
-              <button
-                type="button"
-                class="poster__mini-btn"
-                disabled={attUploading}
-                onclick={() => attInput?.click()}
-                title="Загрузить вложение"
-                aria-label="Загрузить вложение"
-              >
-                <Icon name="add" size={14} />
-              </button>
+              <div class="poster__sec-actions">
+                <button
+                  type="button"
+                  class="poster__mini-btn"
+                  onclick={async () => {
+                    const target = await ensureReal()
+                    if (target) coverLibraryOpen = true
+                  }}
+                  title="Использовать существующую картинку как обложку"
+                  aria-label="Использовать существующую картинку как обложку"
+                >
+                  <Icon name="link" size={13} />
+                </button>
+                <button
+                  type="button"
+                  class="poster__mini-btn"
+                  disabled={attUploading}
+                  onclick={() => attInput?.click()}
+                  title="Загрузить вложение"
+                  aria-label="Загрузить вложение"
+                >
+                  <Icon name="add" size={14} />
+                </button>
+              </div>
               <input bind:this={attInput} type="file" hidden onchange={onUploadAtt} />
             </div>
-            {#if attachments.length > 0}
+            {#if attachments.length > 0 || externalCoverId}
               <ul class="poster__atts">
+                {#if externalCoverId}
+                  <li class="poster__attrow poster__attrow--external">
+                    <button
+                      type="button"
+                      class="poster__attthumb-btn"
+                      aria-label={`Открыть обложку attachment=${externalCoverId}`}
+                      onclick={() => {
+                        const img = attachmentImage({ id: externalCoverId, filename: event.title || undefined })
+                        showImages([img], img.src)
+                      }}
+                    >
+                      <img
+                        class="poster__attthumb"
+                        src={`/api/attachments/${externalCoverId}/image?preview=1&thumb=128`}
+                        alt=""
+                        loading="lazy"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      class="poster__attname poster__attname--link"
+                      onclick={() => {
+                        onClose()
+                        onRef?.('attachment', externalCoverId)
+                      }}
+                      title={`Ссылка на чужое вложение: attachment=${externalCoverId}`}
+                    >
+                      <Icon name="link" size={11} />
+                      <span>attachment={externalCoverId}</span>
+                    </button>
+                    <div class="poster__attacts">
+                      <a
+                        class="poster__mini-btn"
+                        href={`/api/attachments/${externalCoverId}/image`}
+                        download={`attachment-${externalCoverId}`}
+                        title="Скачать"
+                        aria-label="Скачать"
+                      >
+                        <Icon name="download" size={13} />
+                      </a>
+                      <button
+                        type="button"
+                        class="poster__mini-btn poster__mini-btn--on"
+                        onclick={() => makeCover(null)}
+                        title="Убрать обложку"
+                        aria-label="Убрать обложку"
+                      >
+                        <Icon name="image-open" size={13} />
+                      </button>
+                    </div>
+                  </li>
+                {/if}
                 {#each attachments as att (att.id)}
                   {@const img = isRaster(att)}
                   <li class="poster__attrow">
@@ -663,6 +739,15 @@
   onSaved={() => {
     if (event?.id) void reloadAttachments(event.id)
     onSaved()
+  }}
+/>
+<EventCoverLibraryModal
+  open={coverLibraryOpen}
+  currentEventId={event?.id ?? 0}
+  selectedId={event?.cover_attachment_id ?? null}
+  onClose={() => (coverLibraryOpen = false)}
+  onSelect={(att) => {
+    void makeCover(att.id)
   }}
 />
 <EventLinkQuestModal open={linkOpen} eventId={event?.id ?? 0} {quests} onClose={() => (linkOpen = false)} {onSaved} />
