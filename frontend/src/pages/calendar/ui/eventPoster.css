@@ -7,11 +7,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--event-color) 12%, var(--color-bg-raised, #1a1a1a)) 0%,
-    var(--color-bg-raised, #1a1a1a) 55%
-  );
+  background: var(--color-bg-raised, #1a1a1a);
 }
 
 .poster__hero {
@@ -33,6 +29,8 @@
 
 .poster__hero--cover {
   min-height: 12.5rem;
+  border-bottom: 0;
+  background: transparent;
 }
 
 .poster__img {
@@ -42,6 +40,8 @@
   height: 100%;
   object-fit: cover;
   pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, rgba(0, 0, 0, 0.25) 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 80%, rgba(0, 0, 0, 0.25) 100%);
 }
 
 .poster__scrim {
@@ -49,12 +49,13 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--event-color) 16%, rgba(18, 18, 18, 0.25)) 0%,
-    color-mix(in srgb, var(--event-color) 14%, rgba(18, 18, 18, 0.35)) 38%,
-    color-mix(in srgb, var(--event-color) 16%, rgba(26, 26, 26, 0.9)) 92%,
-    color-mix(in srgb, var(--event-color) 12%, var(--color-bg-raised, #1a1a1a)) 100%
+    rgba(18, 18, 18, 0.16) 0%,
+    rgba(18, 18, 18, 0.28) 45%,
+    rgba(18, 18, 18, 0.72) 100%
   );
   pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, rgba(0, 0, 0, 0.25) 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 80%, rgba(0, 0, 0, 0.25) 100%);
 }
 
 .poster__top-actions {
@@ -80,6 +81,10 @@
   backdrop-filter: blur(6px);
   color: var(--color-fg, #e8e8e8);
   cursor: pointer;
+}
+
+.poster__hero--cover .poster__action {
+  color: #f4f1ea;
 }
 
 .poster__action:hover {
@@ -126,6 +131,11 @@
   cursor: text;
 }
 
+.poster__hero--cover .poster__title {
+  color: #f4f1ea;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
 .poster__title-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -134,7 +144,7 @@
   border: 1px solid var(--color-accent, #c9a227);
   border-radius: var(--radius-sm, 6px);
   background: rgba(18, 18, 18, 0.78);
-  color: var(--color-fg, #e8e8e8);
+  color: #f4f1ea;
   font-family: var(--font-display, Georgia, serif);
   font-size: 1.35rem;
   line-height: 1.25;

@@ -201,7 +201,8 @@
     right: 0.65rem;
     font-family: var(--font-display, Georgia, serif);
     font-size: 0.95rem;
-    color: var(--color-fg, #e8e8e8);
+    color: #f4f1ea;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

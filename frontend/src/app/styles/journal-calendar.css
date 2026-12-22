@@ -861,12 +861,13 @@
 }
 
 .cal-event--cover {
+  color: #f4f1ea;
   background-image:
-    linear-gradient(90deg, rgba(16, 16, 16, 0.86) 0%, rgba(16, 16, 16, 0.52) 60%, rgba(16, 16, 16, 0.25) 100%),
+    linear-gradient(90deg, rgba(16, 16, 16, 0.72) 0%, rgba(16, 16, 16, 0.4) 60%, rgba(16, 16, 16, 0.14) 100%),
     var(--event-cover);
   background-size: cover;
   background-position: var(--event-cover-pos, 50% 50%);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 .cal-event--cover .cal-event__icon {
