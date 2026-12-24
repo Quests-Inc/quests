@@ -117,7 +117,7 @@ test('поиск в боковой панели сохраняет открыт�
     target.remove()
   })
   await settle()
-  flushSync(() => target.querySelector<HTMLButtonElement>('.repo-row')!.click())
+  flushSync(() => target.querySelector<HTMLButtonElement>('.repo-jrow')!.click())
   await settle()
   const search = target.querySelector<HTMLInputElement>('[aria-label="Поиск репозиториев"]')!
   flushSync(() => {
@@ -125,9 +125,9 @@ test('поиск в боковой панели сохраняет открыт�
     search.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await settle()
-  expect(target.querySelectorAll('.repo-row').length).toBe(1)
+  expect(target.querySelectorAll('.repo-jrow').length).toBe(1)
   expect(target.querySelector('.repo-detail h1')?.textContent).toBe('Mini')
-  flushSync(() => target.querySelector<HTMLButtonElement>('.repo-row')!.click())
+  flushSync(() => target.querySelector<HTMLButtonElement>('.repo-jrow')!.click())
   await settle()
   expect(target.querySelector('.repo-detail h1')?.textContent).toBe('Other')
   expect(target.querySelector('[aria-label="Ширина боковой панели"]')).not.toBeNull()
@@ -154,7 +154,7 @@ test('настройки репозитория предупреждают о с
     target.remove()
   })
   await settle()
-  flushSync(() => target.querySelector<HTMLButtonElement>('.repo-row')!.click())
+  flushSync(() => target.querySelector<HTMLButtonElement>('.repo-jrow')!.click())
   await settle()
   flushSync(() =>
     [...target.querySelectorAll('button')]
@@ -198,7 +198,7 @@ test('токен в настройках: пустое поле сохраняе
     document.body.append(target)
     const app = mount(RepositoriesBlock, { target })
     await settle()
-    flushSync(() => target.querySelector<HTMLButtonElement>('.repo-row')!.click())
+    flushSync(() => target.querySelector<HTMLButtonElement>('.repo-jrow')!.click())
     await settle()
     flushSync(() =>
       [...target.querySelectorAll('button')]
@@ -260,7 +260,7 @@ test('context menus work on an unselected sidebar row and title, without changin
     target.remove()
   })
   await settle()
-  const row = target.querySelectorAll('.repo-row')[1]!
+  const row = target.querySelectorAll('.repo-jrow')[1]!
   const open = async (element: Element) => {
     flushSync(() => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 30, clientY: 40 })))
     await settle()
