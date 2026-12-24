@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -142,4 +143,168 @@ func getPage(ctx context.Context, c *Client, path string, q url.Values) (map[str
 		return nil, &Err{501, "the Quests server is older than this MCP (no compact lists): update the server"}
 	}
 	return page, nil
+}
+
+// parseCursorOffset parses a stringified non-negative offset cursor used by in-memory list pagination.
+func parseCursorOffset(cursor string) (int, error) {
+	if strings.TrimSpace(cursor) == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(cursor))
+	if err != nil || n < 0 {
+		return 0, &Err{422, "invalid cursor"}
+	}
+	return n, nil
+}
+
+// roundScore rounds ranking scores to 2 decimals to avoid noisy float tails.
+func roundScore(v any) any {
+	if f, ok := v.(float64); ok {
+		return math.Round(f*100) / 100
+	}
+	return v
+}
+
+// setNext adds "next" only when truncated is true and next is non-empty.
+func setNext(out map[string]any, truncated bool, next string) {
+	if truncated && next != "" {
+		out["next"] = next
+	}
+}
+
+// truncateWords cuts s to at most maxRunes, preferring the last whitespace boundary, adding "…".
+func truncateWords(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	cut := maxRunes
+	for i := maxRunes; i > maxRunes/2; i-- {
+		if r[i] == ' ' || r[i] == '\t' {
+			cut = i
+			break
+		}
+	}
+	return strings.TrimRight(string(r[:cut]), " ,;:-—«(") + "…"
+}
+func trimTimestamp(v any) string {
+	s := str(v)
+	dot := strings.IndexByte(s, '.')
+	if dot == -1 {
+		return s
+	}
+	for i := dot + 1; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return s[:dot] + s[i:]
+		}
+	}
+	return s[:dot]
+}
+
+// activeFlags collects names of boolean flags that are true, in order.
+func activeFlags(row map[string]any, pairs ...string) []string {
+	var out []string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if b, _ := row[pairs[i]].(bool); b {
+			out = append(out, pairs[i+1])
+		}
+	}
+	return out
+}
+
+// slimQuest keeps only key fields and active (non-default) flags for quest list rows.
+func slimQuest(q map[string]any) map[string]any {
+	out := map[string]any{
+		"id":     q["id"],
+		"title":  q["title"],
+		"status": q["status"],
+	}
+	if sig := str(q["significance"]); sig != "" && sig != "common" {
+		out["significance"] = sig
+	}
+	if q["questline_id"] != nil {
+		out["questline_id"] = q["questline_id"]
+	}
+	if q["category_id"] != nil {
+		out["category_id"] = q["category_id"]
+	}
+	if q["deadline_at"] != nil {
+		out["deadline_at"] = trimTimestamp(q["deadline_at"])
+	}
+	if pl := str(q["progress_label"]); pl != "" {
+		out["progress"] = pl
+	} else if q["steps_total"] != nil {
+		out["progress"] = fmt.Sprintf("%d / %d", int(num(q["steps_done"])), int(num(q["steps_total"])))
+	}
+	if dl := int(num(q["description_len"])); dl > 0 {
+		out["description_len"] = dl
+	}
+	if ns, ok := q["next_step"].(map[string]any); ok {
+		nt := str(ns["title"])
+		if nt != "" && nt != str(q["title"]) {
+			out["next_step"] = map[string]any{"id": ns["id"], "title": nt}
+		} else if ns["id"] != nil && int(num(q["steps_total"])) > 1 {
+			out["next_step"] = map[string]any{"id": ns["id"], "title": nt}
+		}
+	}
+	if flags := activeFlags(q,
+		"pinned", "pinned",
+		"overlay_hidden", "overlay_hidden",
+		"automated", "automated",
+		"failure_inbox", "failure_inbox",
+	); len(flags) > 0 {
+		out["flags"] = flags
+	}
+	if u := trimTimestamp(q["updated_at"]); u != "" {
+		out["updated_at"] = u
+	}
+	return out
+}
+
+// slimNote keeps only key fields and active (non-default) flags for note list rows and children.
+func slimNote(n map[string]any) map[string]any {
+	out := map[string]any{
+		"id":    n["id"],
+		"title": n["title"],
+	}
+	if n["parent_id"] != nil {
+		out["parent_id"] = n["parent_id"]
+	}
+	if dl := int(num(n["description_len"])); dl > 0 {
+		out["description_len"] = dl
+	}
+	if flags := activeFlags(n,
+		"is_category", "category",
+		"is_private", "private",
+		"is_readme", "readme",
+		"is_sample", "sample",
+		"pinned", "pinned",
+		"outdated", "outdated",
+		"has_check", "check",
+	); len(flags) > 0 {
+		out["flags"] = flags
+	}
+	if outd, _ := n["outdated"].(bool); outd {
+		if r := str(n["outdated_reason"]); r != "" {
+			out["outdated_reason"] = r
+		}
+	}
+	if u := trimTimestamp(n["updated_at"]); u != "" {
+		out["updated_at"] = u
+	}
+	return out
+}
+
+func mapItems(page map[string]any, fn func(map[string]any) map[string]any) {
+	rows, ok := page["items"].([]any)
+	if !ok {
+		return
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		if m, ok := r.(map[string]any); ok {
+			out = append(out, fn(m))
+		}
+	}
+	page["items"] = out
 }

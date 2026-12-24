@@ -482,7 +482,9 @@ type JobFilter struct {
 	StepID int64
 	// RunID: the jobs of one script run (its Code nodes).
 	RunID int64
-	Limit int
+	// BeforeID: keyset pagination, return jobs with id < BeforeID.
+	BeforeID int64
+	Limit    int
 }
 
 func (s *Store) ListRunnerJobs(ctx context.Context, f JobFilter) ([]RunnerJob, error) {
@@ -499,6 +501,10 @@ func (s *Store) ListRunnerJobs(ctx context.Context, f JobFilter) ([]RunnerJob, e
 	if f.RunID != 0 {
 		q += ` AND run_id = ?`
 		args = append(args, f.RunID)
+	}
+	if f.BeforeID > 0 {
+		q += ` AND id < ?`
+		args = append(args, f.BeforeID)
 	}
 	if len(f.States) > 0 {
 		q += ` AND state IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.States)), ",") + `)`

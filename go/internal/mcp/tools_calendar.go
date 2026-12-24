@@ -62,11 +62,11 @@ func calendarTools(c *Client) []Tool {
 					}
 					items = append(items, calendarSummary(row))
 				}
-				next := ""
+				out := map[string]any{"items": items, "truncated": page.More, "workspace": c.Workspace(ctx)}
 				if page.More {
-					next = strconv.Itoa(page.Next)
+					setNext(out, true, strconv.Itoa(page.Next))
 				}
-				return map[string]any{"items": items, "truncated": page.More, "next": next, "workspace": c.Workspace(ctx)}, nil
+				return out, nil
 			}
 			var rows []map[string]any
 			if err := c.Do(ctx, http.MethodGet, "/api/calendar/events", nil, nil, &rows); err != nil {
@@ -78,11 +78,11 @@ func calendarTools(c *Client) []Tool {
 			for _, row := range rows[start:end] {
 				items = append(items, calendarSummary(row))
 			}
-			next := ""
+			out := map[string]any{"items": items, "total": len(rows), "truncated": end < len(rows), "workspace": c.Workspace(ctx)}
 			if end < len(rows) {
-				next = strconv.Itoa(end)
+				setNext(out, true, strconv.Itoa(end))
 			}
-			return map[string]any{"items": items, "total": len(rows), "truncated": end < len(rows), "next": next, "workspace": c.Workspace(ctx)}, nil
+			return out, nil
 		case "get":
 			var row map[string]any
 			if err := c.Do(ctx, http.MethodGet, path, nil, nil, &row); err != nil {
@@ -148,10 +148,42 @@ func calendarTools(c *Client) []Tool {
 			return nil, &Err{422, "unknown calendar event action"}
 		}
 	})
-	find := Typed("search_entities", "Shared workspace entity search: exact kind=ID or bare ID first, then title/body and title typos. Types narrow the entity kinds; filters and allowed/excluded scopes apply before pagination. Filter key var with value name or name=value matches a note's own variable (var: tokens in q do the same); -var: excludes. Returns hits {kind,id,title,where,snippet,parent_kind,parent_id}, more and next (offset). Private notes are excluded for MCP. This is entity discovery, not in-document text search.", func(ctx context.Context, a search.Request) (any, error) {
+	type searchArgs struct {
+		Query    string             `json:"q" desc:"query string; supports kind=ID, bare ID, text, typos, var:name"`
+		Types    []string           `json:"types,omitempty" desc:"entity kinds to search, e.g. quest, note, questline, step, template, event"`
+		Filters  []search.Filter    `json:"filters,omitempty" desc:"optional structured filters (key, values, not, all, kind)"`
+		Allowed  map[string][]int64 `json:"allowed,omitempty" desc:"optional allowlist of entity ids keyed by kind"`
+		Excluded map[string][]int64 `json:"excluded,omitempty" desc:"optional denylist of entity ids keyed by kind"`
+		Limit    int                `json:"limit,omitempty" desc:"page size, default 10, max 50"`
+		Offset   int                `json:"offset,omitempty" desc:"offset from previous page next"`
+	}
+	find := Typed("search_entities", "Shared workspace entity search: exact kind=ID or bare ID first, then title/body and title typos. Types narrow the entity kinds; filters and allowed/excluded scopes apply before pagination. Filter key var with value name or name=value matches a note's own variable (var: tokens in q do the same); -var: excludes. Returns hits {kind,id,title,where,snippet,score,parent_kind,parent_id}, more and next (offset). Private notes are excluded for MCP. This is entity discovery, not in-document text search.", func(ctx context.Context, a searchArgs) (any, error) {
+		lim := a.Limit
+		if lim <= 0 {
+			lim = 10
+		}
+		if lim > 50 {
+			lim = 50
+		}
+		req := search.Request{
+			Query:    a.Query,
+			Types:    a.Types,
+			Filters:  a.Filters,
+			Allowed:  a.Allowed,
+			Excluded: a.Excluded,
+			Limit:    lim,
+			Offset:   a.Offset,
+		}
 		var page map[string]any
-		if err := c.Do(ctx, http.MethodPost, "/api/search", nil, a, &page); err != nil {
+		if err := c.Do(ctx, http.MethodPost, "/api/search", nil, req, &page); err != nil {
 			return nil, err
+		}
+		if hits, ok := page["hits"].([]any); ok {
+			for _, r := range hits {
+				if m, ok := r.(map[string]any); ok {
+					m["score"] = roundScore(m["score"])
+				}
+			}
 		}
 		page["workspace"] = c.Workspace(ctx)
 		return page, nil
@@ -159,10 +191,17 @@ func calendarTools(c *Client) []Tool {
 	return []Tool{event, find}
 }
 func calendarSummary(row map[string]any) map[string]any {
-	out := map[string]any{}
-	for _, key := range []string{"id", "title", "starts_at", "ends_at", "all_day", "color", "icon", "icon_url", "cover_attachment_id", "cover_url", "cover_focus", "updated_at"} {
-		out[key] = row[key]
+	out := map[string]any{
+		"id":        row["id"],
+		"title":     row["title"],
+		"starts_at": trimTimestamp(row["starts_at"]),
+		"ends_at":   trimTimestamp(row["ends_at"]),
 	}
-	out["description_len"] = len([]rune(str(row["description"])))
+	if ad, _ := row["all_day"].(bool); ad {
+		out["all_day"] = true
+	}
+	if dl := len([]rune(str(row["description"]))); dl > 0 {
+		out["description_len"] = dl
+	}
 	return out
 }

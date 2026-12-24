@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -74,8 +75,9 @@ func templateBody(ctx context.Context, c *Client, f templateFields, category, qu
 
 func templateTools(c *Client) []Tool {
 	type listArgs struct {
-		Enabled *bool `json:"enabled,omitempty"`
-		Limit   int   `json:"limit,omitempty" desc:"default 10, max 100"`
+		Enabled *bool  `json:"enabled,omitempty"`
+		Limit   int    `json:"limit,omitempty" desc:"default 10, max 100"`
+		Cursor  string `json:"cursor,omitempty" desc:"next from the previous page"`
 	}
 	list := Typed("list_templates", "Recurring quest templates as summaries (id, title, freq, enabled, emit mode, has_command). Details: get_template.",
 		func(ctx context.Context, a listArgs) (any, error) {
@@ -87,20 +89,62 @@ func templateTools(c *Client) []Tool {
 			if err := c.Do(ctx, http.MethodGet, "/api/templates", q, nil, &rows); err != nil {
 				return nil, err
 			}
-			lim := clampLimit(a.Limit, 10)
-			items := make([]map[string]any, 0, min(lim, len(rows)))
-			for i, t := range rows {
-				if i == lim {
-					break
-				}
-				items = append(items, map[string]any{
-					"id": t["id"], "title": t["title"], "freq": t["freq"], "weekdays": t["weekdays"], "monthdays": t["monthdays"], "cycle_length": t["cycle_length"], "cycle_start": t["cycle_start"], "cycle_days": t["cycle_days"], "enabled": t["enabled"],
-					"emit_mode": t["emit_mode"], "emit_run_on": t["emit_run_on"],
-					"has_command":  strings.TrimSpace(str(t["emit_pool_command"])) != "",
-					"questline_id": t["questline_id"], "significance": t["significance"],
-				})
+			offset, err := parseCursorOffset(a.Cursor)
+			if err != nil {
+				return nil, err
 			}
-			return map[string]any{"items": items, "total": len(rows), "truncated": len(rows) > lim, "workspace": c.Workspace(ctx)}, nil
+			lim := clampLimit(a.Limit, 10)
+			start := min(offset, len(rows))
+			end := min(start+lim, len(rows))
+			items := make([]map[string]any, 0, end-start)
+			for _, t := range rows[start:end] {
+				freq := str(t["freq"])
+				it := map[string]any{
+					"id":      t["id"],
+					"title":   t["title"],
+					"freq":    freq,
+					"enabled": t["enabled"],
+				}
+				switch freq {
+				case "weekly":
+					if v := str(t["weekdays"]); v != "" {
+						it["weekdays"] = v
+					}
+				case "monthly":
+					if v := str(t["monthdays"]); v != "" {
+						it["monthdays"] = v
+					}
+				case "cycle":
+					it["cycle_length"] = t["cycle_length"]
+					if v := str(t["cycle_start"]); v != "" {
+						it["cycle_start"] = v
+					}
+					if v := str(t["cycle_days"]); v != "" {
+						it["cycle_days"] = v
+					}
+				}
+				if em := str(t["emit_mode"]); em != "" && em != "fixed" {
+					it["emit_mode"] = em
+				}
+				if t["emit_run_on"] != nil && str(t["emit_run_on"]) != "" {
+					it["emit_run_on"] = t["emit_run_on"]
+				}
+				if strings.TrimSpace(str(t["emit_pool_command"])) != "" {
+					it["has_command"] = true
+				}
+				if t["questline_id"] != nil {
+					it["questline_id"] = t["questline_id"]
+				}
+				if sig := str(t["significance"]); sig != "" && sig != "common" {
+					it["significance"] = sig
+				}
+				items = append(items, it)
+			}
+			out := map[string]any{"items": items, "total": len(rows), "truncated": end < len(rows), "workspace": c.Workspace(ctx)}
+			if end < len(rows) {
+				setNext(out, true, strconv.Itoa(end))
+			}
+			return out, nil
 		})
 
 	type getArgs struct {

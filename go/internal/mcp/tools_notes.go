@@ -35,6 +35,7 @@ func noteTools(c *Client) []Tool {
 			if err != nil {
 				return nil, err
 			}
+			mapItems(page, slimNote)
 			page["workspace"] = c.Workspace(ctx)
 			return page, nil
 		})
@@ -59,9 +60,32 @@ func noteTools(c *Client) []Tool {
 			}
 			out := map[string]any{}
 			for k, v := range n {
-				if k != "description" && k != "attachments" {
-					out[k] = v
+				if k == "description" || k == "attachments" || k == "children" || k == "check" {
+					continue
 				}
+				if v == nil || v == "" {
+					continue
+				}
+				if slice, ok := v.([]any); ok && len(slice) == 0 {
+					continue
+				}
+				out[k] = v
+			}
+			if chk, ok := n["check"].(map[string]any); ok {
+				hasCheck, _ := n["has_check"].(bool)
+				outdated, _ := n["outdated"].(bool)
+				if hasCheck || outdated || chk["command"] != nil || chk["script_id"] != nil {
+					out["check"] = chk
+				}
+			}
+			if kids, ok := n["children"].([]any); ok {
+				slimKids := make([]map[string]any, 0, len(kids))
+				for _, r := range kids {
+					if m, ok := r.(map[string]any); ok {
+						slimKids = append(slimKids, slimNote(m))
+					}
+				}
+				out["children"] = slimKids
 			}
 			withText(out, "description", str(n["description"]), a.MaxChars, a.Offset)
 			if rows, ok := n["attachments"].([]any); ok {
@@ -104,18 +128,54 @@ func noteTools(c *Client) []Tool {
 			if err := c.Do(ctx, http.MethodGet, "/api/notes/search", values("q", a.Q, "limit", fmt.Sprint(lim), "flags", strings.TrimSpace(a.Flags)), nil, &res); err != nil {
 				return nil, err
 			}
+			if hits, ok := res["hits"].([]any); ok {
+				slim := make([]map[string]any, 0, len(hits))
+				for _, r := range hits {
+					m, ok := r.(map[string]any)
+					if !ok {
+						continue
+					}
+					it := map[string]any{
+						"id":      m["id"],
+						"title":   m["title"],
+						"where":   m["where"],
+						"snippet": m["snippet"],
+						"score":   roundScore(m["score"]),
+					}
+					if m["parent_id"] != nil {
+						it["parent_id"] = m["parent_id"]
+					}
+					if flags := activeFlags(m, "is_private", "private", "outdated", "outdated"); len(flags) > 0 {
+						it["flags"] = flags
+					}
+					slim = append(slim, it)
+				}
+				res["hits"] = slim
+			}
+			delete(res, "marks")
 			res["workspace"] = c.Workspace(ctx)
 			return res, nil
 		})
 
-	type none struct{}
-	cats := Typed("list_note_categories", "CATEGORY notes (folders) with path, child count and a hint what belongs in each. create_note needs a parent from here.",
-		func(ctx context.Context, _ none) (any, error) {
+	type catArgs struct {
+		ParentID *int64 `json:"parent_id,omitempty" desc:"only descendants of this category (use with depth=1 for direct children)"`
+		Depth    int    `json:"depth,omitempty" desc:"max relative depth (1 = direct children/roots only, 0 = all)"`
+		Query    string `json:"query,omitempty" desc:"case-insensitive substring filter over path and hint"`
+		Hints    bool   `json:"hints,omitempty" desc:"include short first-line description hints (default false)"`
+	}
+	cats := Typed("list_note_categories", "CATEGORY notes (folders) with path and child count. create_note needs a parent from here. Use parent_id/depth/query to narrow; hints=true adds short descriptions.",
+		func(ctx context.Context, a catArgs) (any, error) {
 			rows, err := allNotes(ctx, c)
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"items": categoryRows(rows), "workspace": c.Workspace(ctx)}, nil
+			all := categoryRows(rows)
+			filtered := filterCategories(all, a.ParentID, a.Depth, a.Query, a.Hints)
+			out := map[string]any{"items": filtered, "total": len(filtered), "workspace": c.Workspace(ctx)}
+			if len(filtered) != len(all) {
+				out["total_all"] = len(all)
+			}
+			return out, nil
 		})
 
 	type createArgs struct {
@@ -373,11 +433,11 @@ func allNotes(ctx context.Context, c *Client) ([]map[string]any, error) {
 
 type categoryRow struct {
 	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	ParentID *int64 `json:"parent_id"`
+	Title    string `json:"-"`
+	ParentID *int64 `json:"-"`
 	Path     string `json:"path"`
 	Children int    `json:"children"`
-	Hint     string `json:"hint"`
+	Hint     string `json:"hint,omitempty"`
 }
 
 func categoryRows(rows []map[string]any) []categoryRow {
@@ -426,6 +486,69 @@ func categoryRows(rows []map[string]any) []categoryRow {
 	return out
 }
 
+// filterCategories narrows categoryRows by parent_id, relative depth, and query, and drops hints unless requested.
+func filterCategories(all []categoryRow, parentID *int64, maxDepth int, query string, includeHints bool) []categoryRow {
+	byID := make(map[int64]categoryRow, len(all))
+	for _, r := range all {
+		byID[r.ID] = r
+	}
+	relDepth := func(r categoryRow) (int, bool) {
+		d := 0
+		if parentID == nil {
+			seen := map[int64]bool{r.ID: true}
+			for p := r.ParentID; p != nil; {
+				if seen[*p] {
+					break
+				}
+				seen[*p] = true
+				par, ok := byID[*p]
+				if !ok {
+					break
+				}
+				d++
+				p = par.ParentID
+			}
+			return d + 1, true
+		}
+		seen := map[int64]bool{r.ID: true}
+		for p := r.ParentID; p != nil; {
+			d++
+			if *p == *parentID {
+				return d, true
+			}
+			if seen[*p] {
+				break
+			}
+			seen[*p] = true
+			par, ok := byID[*p]
+			if !ok {
+				break
+			}
+			p = par.ParentID
+		}
+		return 0, false
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]categoryRow, 0, len(all))
+	for _, r := range all {
+		d, ok := relDepth(r)
+		if !ok {
+			continue
+		}
+		if maxDepth > 0 && d > maxDepth {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(r.Path), q) && !strings.Contains(strings.ToLower(r.Hint), q) {
+			continue
+		}
+		if !includeHints {
+			r.Hint = ""
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // categoryHint is the first non-empty line of a category's text: what belongs in it.
 func categoryHint(n map[string]any) string {
 	if p, _ := n["is_private"].(bool); p {
@@ -434,11 +557,7 @@ func categoryHint(n map[string]any) string {
 	for _, line := range strings.Split(str(n["description"]), "\n") {
 		line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#>*- "))
 		if line != "" {
-			r := []rune(line)
-			if len(r) > 200 {
-				r = r[:200]
-			}
-			return string(r)
+			return truncateWords(line, 120)
 		}
 	}
 	return ""
@@ -446,8 +565,11 @@ func categoryHint(n map[string]any) string {
 
 func categoryRefusal(cats []categoryRow) string {
 	var b strings.Builder
-	b.WriteString("create_note refused: the vault has CATEGORY notes (folders); pass parent_id=<one of them or a note under it>, or no_category=true if none fits:\n")
+	b.WriteString("create_note refused: the vault has CATEGORY notes (folders); pass parent_id=<one of them or a note under it>, or no_category=true if none fits.\nTop-level categories (use list_note_categories(parent_id=<id>, hints=true) to browse deeper):\n")
 	for _, c := range cats {
+		if c.ParentID != nil {
+			continue
+		}
 		hint := ""
 		if c.Hint != "" {
 			hint = " — " + c.Hint

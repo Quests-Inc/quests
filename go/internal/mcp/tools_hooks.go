@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 )
 
 // hookTools is one multi-action tool for workspace event hooks (quest=438): an event trigger plus a library script that a
@@ -25,6 +26,7 @@ func hookTools(c *Client) []Tool {
 		MaxPerHour     *int     `json:"max_per_hour,omitempty" desc:"create/update: cap on runs per hour (default 120); a hook that goes over is switched off with a reason"`
 		IncludePrivate *bool    `json:"include_private,omitempty" desc:"create/update: let the events of private notes in (default false)"`
 		Limit          int      `json:"limit,omitempty" desc:"list: default 30, max 100"`
+		Cursor         string   `json:"cursor,omitempty" desc:"list: next from the previous page"`
 	}
 	s := Typed("hook", "For step/шаг mirror (следить за квестом, зависимость, make a quest a step of another), use follow_quest({step_id:1778,quest_id:188}); it manages the hook and script. Workspace hooks: a signal (a quest, a step, a note, a variable, an attachment changed) runs a library script. Actions: list, get, create (signals + script_id), update (any field; quest_id=0 detaches from the quest), delete, signals (the catalog: aliases, kinds, the fields each signal carries). The area (scope_kind/scope_id) and the limits keep a hook from storms. Owner-only for create/update/delete.",
 		func(ctx context.Context, a args) (any, error) {
@@ -45,7 +47,7 @@ func hookTools(c *Client) []Tool {
 				extra["include_private"] = *a.IncludePrivate
 			}
 			return hookAction(ctx, c, "hook_"+a.Action, hookArgs{ID: a.ID, Name: a.Name, Enabled: a.Enabled, Events: a.Events, ScriptID: a.ScriptID,
-				QuestID: a.QuestID, RunOn: a.RunOn, TimeoutSec: a.TimeoutSec, Limit: a.Limit, Extra: extra})
+				QuestID: a.QuestID, RunOn: a.RunOn, TimeoutSec: a.TimeoutSec, Limit: a.Limit, Cursor: a.Cursor, Extra: extra})
 		})
 	return []Tool{s}
 }
@@ -60,6 +62,7 @@ type hookArgs struct {
 	RunOn      *string
 	TimeoutSec *int
 	Limit      int
+	Cursor     string
 	// Extra are the fields of hooks 2.0 that were given (area, limits), sent as they are.
 	Extra map[string]any
 }
@@ -78,11 +81,35 @@ func hookAction(ctx context.Context, c *Client, action string, a hookArgs) (any,
 		if limit > 100 {
 			limit = 100
 		}
-		total := len(rows)
-		if len(rows) > limit {
-			rows = rows[:limit]
+		offset, err := parseCursorOffset(a.Cursor)
+		if err != nil {
+			return nil, err
 		}
-		return map[string]any{"items": rows, "total": total, "truncated": total > len(rows), "workspace": c.Workspace(ctx)}, nil
+		total := len(rows)
+		start := min(offset, total)
+		end := min(start+limit, total)
+		items := make([]map[string]any, 0, end-start)
+		for _, h := range rows[start:end] {
+			it := map[string]any{}
+			for k, v := range h {
+				if k == "signals_raw" {
+					continue
+				}
+				if k == "created_at" || k == "updated_at" {
+					if s := trimTimestamp(v); s != "" {
+						it[k] = s
+					}
+					continue
+				}
+				it[k] = v
+			}
+			items = append(items, it)
+		}
+		out := map[string]any{"items": items, "total": total, "truncated": end < total, "workspace": c.Workspace(ctx)}
+		if end < total {
+			setNext(out, true, strconv.Itoa(end))
+		}
+		return out, nil
 	case "hook_get":
 		if a.ID < 1 {
 			return nil, &Err{422, "get needs id"}

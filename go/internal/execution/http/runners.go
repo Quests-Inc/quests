@@ -415,6 +415,9 @@ func (h *Handler) listRunnerJobs(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.ParseInt(q.Get("step_id"), 10, 64); err == nil {
 		f.StepID = v
 	}
+	if v, err := strconv.ParseInt(q.Get("before"), 10, 64); err == nil {
+		f.BeforeID = v
+	}
 	jobs, err := h.Store.ListRunnerJobs(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())

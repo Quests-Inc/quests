@@ -265,19 +265,65 @@ func runnerTools(c *Client) []Tool {
 			if err := c.Do(ctx, http.MethodGet, "/api/runners", nil, nil, &rows); err != nil {
 				return nil, err
 			}
-			return map[string]any{"items": rows, "total": len(rows), "workspace": c.Workspace(ctx)}, nil
+			items := make([]map[string]any, 0, len(rows))
+			for _, r := range rows {
+				it := map[string]any{
+					"id":     r["id"],
+					"label":  r["label"],
+					"online": r["online"],
+				}
+				if h := str(r["hostname"]); h != "" {
+					it["hostname"] = h
+				}
+				if v := str(r["version"]); v != "" {
+					it["version"] = v
+				}
+				if ls := trimTimestamp(r["last_seen_at"]); ls != "" {
+					it["last_seen_at"] = ls
+				}
+				if qn := int(num(r["queued"])); qn > 0 {
+					it["queued"] = qn
+				}
+				if rn := int(num(r["running"])); rn > 0 {
+					it["running"] = rn
+				}
+				if rev, _ := r["revoked"].(bool); rev {
+					it["revoked"] = true
+				}
+				items = append(items, it)
+			}
+			return map[string]any{"items": items, "total": len(items), "workspace": c.Workspace(ctx)}, nil
 		})
 	type jobsArgs struct {
-		Label string `json:"label,omitempty"`
-		State string `json:"state,omitempty"`
-		Limit int    `json:"limit,omitempty" desc:"default 10, max 100"`
+		Label  string `json:"label,omitempty"`
+		State  string `json:"state,omitempty" desc:"comma list of states: queued, assigned, running, success, failed, skipped, canceled, lost"`
+		Limit  int    `json:"limit,omitempty" desc:"default 10, max 100"`
+		Cursor string `json:"cursor,omitempty" desc:"next from the previous page (job id to fetch before)"`
 	}
 	jobs := Typed("list_runner_jobs", "Recent runner jobs (state, exit code, progress); stdout/stderr tails cut to 1500 chars.",
 		func(ctx context.Context, a jobsArgs) (any, error) {
 			lim := clampLimit(a.Limit, 10)
+			q := values("label", a.Label, "state", a.State, "limit", strconv.Itoa(lim+1))
+			var beforeID int64
+			if strings.TrimSpace(a.Cursor) != "" {
+				var err error
+				beforeID, err = strconv.ParseInt(strings.TrimSpace(a.Cursor), 10, 64)
+				if err != nil || beforeID <= 0 {
+					return nil, &Err{422, "invalid cursor"}
+				}
+				q.Set("before", strconv.FormatInt(beforeID, 10))
+			}
 			var rows []map[string]any
-			if err := c.Do(ctx, http.MethodGet, "/api/runner-jobs", values("label", a.Label, "state", a.State, "limit", strconv.Itoa(lim)), nil, &rows); err != nil {
+			if err := c.Do(ctx, http.MethodGet, "/api/runner-jobs", q, nil, &rows); err != nil {
 				return nil, err
+			}
+			// Guard against older API servers that ignore ?before= and return the first page again.
+			if beforeID > 0 && len(rows) > 0 && int64(num(rows[0]["id"])) >= beforeID {
+				return nil, &Err{501, "the Quests server is older than this MCP (GET /api/runner-jobs ignores before): update the server"}
+			}
+			truncated := len(rows) > lim
+			if truncated {
+				rows = rows[:lim]
 			}
 			keep := []string{"id", "state", "kind", "runner_label", "quest_id", "step_id", "template_id", "title", "attempt_no", "created_at",
 				"assigned_at", "started_at", "finished_at", "valid_until", "exit_code", "timed_out", "progress_current", "progress_total", "reason"}
@@ -285,9 +331,20 @@ func runnerTools(c *Client) []Tool {
 			for _, j := range rows {
 				it := map[string]any{}
 				for _, k := range keep {
-					if v := j[k]; v != nil && v != "" {
-						it[k] = v
+					v := j[k]
+					if v == nil || v == "" {
+						continue
 					}
+					if k == "timed_out" {
+						if b, _ := v.(bool); !b {
+							continue
+						}
+					}
+					if strings.HasSuffix(k, "_at") || k == "valid_until" {
+						it[k] = trimTimestamp(v)
+						continue
+					}
+					it[k] = v
 				}
 				for _, k := range []string{"stdout", "stderr", "log_tail"} {
 					if s := str(j[k]); s != "" {
@@ -296,7 +353,11 @@ func runnerTools(c *Client) []Tool {
 				}
 				items = append(items, it)
 			}
-			return map[string]any{"items": items, "total": len(items), "truncated": len(rows) >= lim, "workspace": c.Workspace(ctx)}, nil
+			out := map[string]any{"items": items, "truncated": truncated, "workspace": c.Workspace(ctx)}
+			if truncated && len(rows) > 0 {
+				setNext(out, true, strconv.FormatInt(int64(num(rows[len(rows)-1]["id"])), 10))
+			}
+			return out, nil
 		})
 	type cancelArgs struct {
 		ID int64 `json:"id" desc:"job id"`

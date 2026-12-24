@@ -60,9 +60,13 @@ func questlineTools(c *Client) []Tool {
 			}
 			out := map[string]any{}
 			for k, v := range ql {
-				if k != "description" {
-					out[k] = v
+				if k == "description" || v == nil {
+					continue
 				}
+				if k == "category_color" && v == ql["color"] {
+					continue
+				}
+				out[k] = v
 			}
 			withText(out, "description", str(ql["description"]), a.MaxChars, a.Offset)
 			n := 20
@@ -75,6 +79,7 @@ func questlineTools(c *Client) []Tool {
 				if err != nil {
 					return nil, err
 				}
+				mapItems(page, slimQuest)
 				out["quests"] = page
 			}
 			out["workspace"] = c.Workspace(ctx)

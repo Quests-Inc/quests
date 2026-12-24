@@ -344,7 +344,7 @@ func TestCreateNoteRefusedWithoutCategory(t *testing.T) {
 		call(4, "list_note_categories", `{}`),
 	)
 	text, isErr := result(t, resps[0])
-	if !isErr || !strings.Contains(text, "note=1 Гайды") || !strings.Contains(text, "note=2 Гайды / Деплой") || !strings.Contains(text, "Как что-то настроить") {
+	if !isErr || !strings.Contains(text, "note=1 Гайды") || strings.Contains(text, "note=2 Гайды / Деплой") || !strings.Contains(text, "Как что-то настроить") || !strings.Contains(text, "list_note_categories(parent_id=<id>, hints=true)") {
 		t.Fatalf("refusal: %s", text)
 	}
 	for i := 1; i <= 2; i++ {
@@ -352,7 +352,7 @@ func TestCreateNoteRefusedWithoutCategory(t *testing.T) {
 			t.Fatalf("create %d: %s", i, text)
 		}
 	}
-	if text, _ := result(t, resps[3]); !strings.Contains(text, `"children":1`) {
+	if text, _ := result(t, resps[3]); !strings.Contains(text, `"children":1`) || strings.Contains(text, `"hint":`) || strings.Contains(text, `"parent_id":`) {
 		t.Fatalf("categories: %s", text)
 	}
 }
@@ -949,5 +949,91 @@ func TestListCategoriesAndUpdateQuestCategory(t *testing.T) {
 	}
 	if catGets < 2 || questPatches != 2 {
 		t.Fatalf("expected >=2 category GETs and 2 quest PATCHes, got %v", f.seen)
+	}
+}
+
+func TestListNoteCategoriesFiltersAndHints(t *testing.T) {
+	notes := `[
+		{"id":1,"title":"Гайды","is_category":true,"description":"Общие гайды","parent_id":null},
+		{"id":2,"title":"Деплой","is_category":true,"description":"Как деплоить","parent_id":1},
+		{"id":3,"title":"Docker","is_category":true,"description":"Контейнеры","parent_id":2},
+		{"id":4,"title":"Учёба","is_category":true,"description":"Лабы","parent_id":null}
+	]`
+	f := &fakeAPI{routes: map[string]string{"GET /api/notes": notes}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s,
+		call(1, "list_note_categories", `{"depth":1}`),
+		call(2, "list_note_categories", `{"parent_id":1,"depth":1,"hints":true}`),
+		call(3, "list_note_categories", `{"query":"контейнеры"}`),
+	)
+	if text, isErr := result(t, resps[0]); isErr || !strings.Contains(text, `"id":1`) || !strings.Contains(text, `"id":4`) || strings.Contains(text, `"id":2`) || strings.Contains(text, `"hint":`) {
+		t.Fatalf("depth=1: %s", text)
+	}
+	if text, isErr := result(t, resps[1]); isErr || !strings.Contains(text, `"id":2`) || strings.Contains(text, `"id":3`) || !strings.Contains(text, `"hint":"Как деплоить"`) {
+		t.Fatalf("parent_id=1 depth=1 hints: %s", text)
+	}
+	if text, isErr := result(t, resps[2]); isErr || !strings.Contains(text, `"id":3`) || strings.Contains(text, `"id":4`) {
+		t.Fatalf("query=контейнеры: %s", text)
+	}
+}
+
+func TestCreateQuestRejectsNullAndEmptySteps(t *testing.T) {
+	f := &fakeAPI{routes: map[string]string{"POST /api/quests": `{"id":1,"status":"active","progress_label":"0 / 1"}`}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s,
+		call(1, "create_quest", `{"title":"t","questline":"none","steps":[null]}`),
+		call(2, "create_quest", `{"title":"t","questline":"none","steps":[{"title":"  "}]}`),
+	)
+	if text, isErr := result(t, resps[0]); !isErr || !strings.Contains(text, "must not be null") {
+		t.Fatalf("null step: %s (isErr=%v)", text, isErr)
+	}
+	if text, isErr := result(t, resps[1]); !isErr || !strings.Contains(text, "must not be empty") {
+		t.Fatalf("empty step title: %s (isErr=%v)", text, isErr)
+	}
+}
+
+func TestSlimListsAndCursors(t *testing.T) {
+	f := &fakeAPI{routes: map[string]string{
+		"GET /api/quests":      `{"items":[{"id":1,"title":"A","status":"active","significance":"common","pinned":false,"automated":false,"overlay_hidden":false,"failure_inbox":false,"progress_label":"0 / 1","steps_done":0,"steps_total":1,"questline_id":3,"questline_title":"Quests","updated_at":"2026-12-24T12:50:03.123456Z"},{"id":2,"title":"B","status":"active","significance":"epic","pinned":true,"progress_label":"1 / 2","steps_done":1,"steps_total":2,"updated_at":"2026-12-24T12:00:00Z"}],"total":2,"truncated":false}`,
+		"GET /api/notes":       `{"items":[{"id":10,"title":"N","is_category":false,"is_private":false,"is_readme":false,"is_sample":false,"pinned":false,"outdated":true,"outdated_reason":"stale","has_check":false,"updated_at":"2026-12-24T10:00:00.555Z"}],"total":1,"truncated":false}`,
+		"GET /api/scripts":     `[{"id":1,"title":"S1","version":1,"subjects":[],"purpose":"","needs_runner":false,"template":null},{"id":2,"title":"S2","version":1,"subjects":[],"purpose":"hook","needs_runner":true,"template":null}]`,
+		"GET /api/hooks":       `[{"id":1,"name":"H1","signals":["a"],"signals_raw":["a"]},{"id":2,"name":"H2","signals":["b"],"signals_raw":["b"]}]`,
+		"GET /api/templates":   `[{"id":1,"title":"T1","freq":"daily","weekdays":"0,1,2","monthdays":"1","cycle_length":4,"cycle_start":"","cycle_days":"1,2","enabled":true,"emit_mode":"fixed","emit_pool_command":"","significance":"common"},{"id":2,"title":"T2","freq":"weekly","weekdays":"1,3","enabled":false,"emit_mode":"surprise","emit_pool_command":"echo hi","significance":"uncommon"}]`,
+		"GET /api/runner-jobs": `[{"id":100,"state":"success","timed_out":false},{"id":99,"state":"failed","timed_out":true}]`,
+	}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s,
+		call(1, "list_quests", `{}`),
+		call(2, "list_notes", `{}`),
+		call(3, "script", `{"action":"list","limit":1}`),
+		call(4, "script", `{"action":"list","limit":1,"cursor":"1"}`),
+		call(5, "hook", `{"action":"list","limit":1}`),
+		call(6, "list_templates", `{"limit":1}`),
+		call(7, "list_templates", `{"limit":1,"cursor":"1"}`),
+		call(8, "list_runner_jobs", `{"limit":1}`),
+	)
+	if text, isErr := result(t, resps[0]); isErr || strings.Contains(text, `"pinned":false`) || strings.Contains(text, `"steps_done"`) || !strings.Contains(text, `"flags":["pinned"]`) || !strings.Contains(text, `"progress":"1 / 2"`) || strings.Contains(text, `.123456Z`) {
+		t.Fatalf("list_quests: %s", text)
+	}
+	if text, isErr := result(t, resps[1]); isErr || strings.Contains(text, `"is_private":false`) || !strings.Contains(text, `"flags":["outdated"]`) || !strings.Contains(text, `"outdated_reason":"stale"`) {
+		t.Fatalf("list_notes: %s", text)
+	}
+	if text, isErr := result(t, resps[2]); isErr || !strings.Contains(text, `"truncated":true`) || !strings.Contains(text, `"next":"1"`) {
+		t.Fatalf("script list p1: %s", text)
+	}
+	if text, isErr := result(t, resps[3]); isErr || !strings.Contains(text, `"id":2`) || !strings.Contains(text, `"truncated":false`) {
+		t.Fatalf("script list p2: %s", text)
+	}
+	if text, isErr := result(t, resps[4]); isErr || strings.Contains(text, `"signals_raw"`) || !strings.Contains(text, `"next":"1"`) {
+		t.Fatalf("hook list: %s", text)
+	}
+	if text, isErr := result(t, resps[5]); isErr || strings.Contains(text, `"weekdays"`) || strings.Contains(text, `"cycle_days"`) || !strings.Contains(text, `"next":"1"`) {
+		t.Fatalf("templates p1: %s", text)
+	}
+	if text, isErr := result(t, resps[6]); isErr || !strings.Contains(text, `"weekdays":"1,3"`) || !strings.Contains(text, `"has_command":true`) {
+		t.Fatalf("templates p2: %s", text)
+	}
+	if text, isErr := result(t, resps[7]); isErr || !strings.Contains(text, `"truncated":true`) || !strings.Contains(text, `"next":"100"`) || strings.Contains(text, `"timed_out":false`) || strings.Contains(text, `"total"`) {
+		t.Fatalf("runner jobs: %s", text)
 	}
 }

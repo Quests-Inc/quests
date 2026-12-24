@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,7 @@ func scriptTools(c *Client) []Tool {
 		Subject     string            `json:"subject,omitempty" enum:"step,note,template" desc:"bind/unbind: what to attach the script to"`
 		ScriptID    int64             `json:"script_id,omitempty" desc:"bind / hook_create / hook_update: which script"`
 		Limit       int               `json:"limit,omitempty" desc:"list: default 20, max 100"`
+		Cursor      string            `json:"cursor,omitempty" desc:"list: next from the previous page"`
 		Args        map[string]string `json:"args,omitempty" desc:"eval / try: named arguments of the script's Args node, as text"`
 		Source      string            `json:"source,omitempty" enum:"step,note,template,hook,embed,test" desc:"runs: only runs started by this kind of source (with source_id)"`
 		SourceID    int64             `json:"source_id,omitempty" desc:"runs: the step, note, template, hook or script that started them"`
@@ -38,7 +40,7 @@ func scriptTools(c *Client) []Tool {
 		func(ctx context.Context, a args) (any, error) {
 			switch a.Action {
 			case "list":
-				return scriptList(ctx, c, a.Limit)
+				return scriptList(ctx, c, a.Limit, a.Cursor)
 			case "get":
 				return scriptGet(ctx, c, a.ID, a.Version)
 			case "create":
@@ -160,24 +162,43 @@ func scriptTry(ctx context.Context, c *Client, id int64, entity, event string, a
 	return map[string]any{"run": out["run"], "dry": !live, "hint": "read it with action=run", "workspace": c.Workspace(ctx)}, nil
 }
 
-func scriptList(ctx context.Context, c *Client, limit int) (any, error) {
+func scriptList(ctx context.Context, c *Client, limit int, cursor string) (any, error) {
 	var rows []map[string]any
 	if err := c.Do(ctx, http.MethodGet, "/api/scripts", nil, nil, &rows); err != nil {
 		return nil, err
 	}
-	lim := clampLimit(limit, 20)
-	items := make([]map[string]any, 0, min(lim, len(rows)))
-	for i, r := range rows {
-		if i == lim {
-			break
-		}
-		items = append(items, map[string]any{
-			"id": r["id"], "title": r["title"], "version": r["version"],
-			"subjects": r["subjects"], "purpose": r["purpose"], "needs_runner": r["needs_runner"], "template": r["template"],
-			"updated_at": r["updated_at"],
-		})
+	offset, err := parseCursorOffset(cursor)
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{"items": items, "total": len(rows), "truncated": len(rows) > lim, "workspace": c.Workspace(ctx)}, nil
+	lim := clampLimit(limit, 20)
+	start := min(offset, len(rows))
+	end := min(start+lim, len(rows))
+	items := make([]map[string]any, 0, end-start)
+	for _, r := range rows[start:end] {
+		it := map[string]any{
+			"id": r["id"], "title": r["title"], "version": r["version"],
+			"subjects": r["subjects"],
+		}
+		if p := str(r["purpose"]); p != "" {
+			it["purpose"] = p
+		}
+		if nr, _ := r["needs_runner"].(bool); nr {
+			it["needs_runner"] = true
+		}
+		if r["template"] != nil {
+			it["template"] = r["template"]
+		}
+		if u := trimTimestamp(r["updated_at"]); u != "" {
+			it["updated_at"] = u
+		}
+		items = append(items, it)
+	}
+	out := map[string]any{"items": items, "total": len(rows), "truncated": end < len(rows), "workspace": c.Workspace(ctx)}
+	if end < len(rows) {
+		setNext(out, true, strconv.Itoa(end))
+	}
+	return out, nil
 }
 
 func scriptGet(ctx context.Context, c *Client, id int64, version int) (any, error) {

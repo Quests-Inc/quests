@@ -124,6 +124,7 @@ func questTools(c *Client) []Tool {
 			if err != nil {
 				return nil, err
 			}
+			mapItems(page, slimQuest)
 			page["workspace"] = c.Workspace(ctx)
 			return page, nil
 		})
@@ -206,7 +207,7 @@ func questTools(c *Client) []Tool {
 		deadlineFields
 		Category  string   `json:"category,omitempty" desc:"id or name; ignored when questline is given (it inherits)"`
 		Questline string   `json:"questline" desc:"REQUIRED: id or name of the project this quest belongs to (list_questlines), or \"none\" to deliberately leave it standalone"`
-		Steps     []stepIn `json:"steps,omitempty"`
+		Steps     []*stepIn `json:"steps,omitempty"`
 		TagIDs    []int64  `json:"tag_ids,omitempty" desc:"pick from list_tags, max 5; a quest without tags is usually a miss"`
 		Quiet     *bool    `json:"quiet,omitempty" desc:"default true: no overlay toast"`
 	}
@@ -253,7 +254,13 @@ func questTools(c *Client) []Tool {
 			}
 			if len(a.Steps) > 0 {
 				steps := make([]map[string]any, 0, len(a.Steps))
-				for _, s := range a.Steps {
+				for i, s := range a.Steps {
+					if s == nil {
+						return nil, &Err{422, fmt.Sprintf("steps[%d] must not be null", i)}
+					}
+					if strings.TrimSpace(s.Title) == "" {
+						return nil, &Err{422, fmt.Sprintf("steps[%d].title must not be empty", i)}
+					}
 					steps = append(steps, s.body())
 				}
 				body["steps"] = steps
