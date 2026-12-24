@@ -1,8 +1,8 @@
 // Операции над вложением на странице «Вложения»: версии, комментарий, скрытие, удаление.
 // Каждая мутация выполняется под `busyId`, затем индекс и версии открытой карточки перечитываются.
 import { ownerKind } from '@/entities/attachment'
-import type { RevisionRead } from '@/shared/api/knowledge.gen.ts'
 import { RevisionConfirmError, type RevisionConfirmPayload } from '@/shared/api/attachments'
+import type { RevisionRead } from '@/shared/api/knowledge.gen.ts'
 import { toast } from '@/shared/lib/toasts.svelte.ts'
 
 type Att = { id: number; owner_id: number; hidden?: boolean; comment?: string; filename?: string } & Record<
@@ -174,7 +174,14 @@ export function createAttachmentOps(deps: {
   async function doUploadVersion(a: Att, file: File, confirm: boolean) {
     busyId = a.id
     try {
-      const res = await deps.api.uploadRevision(ownerKind(a), a.owner_id, a.id, file, '', confirm ? { confirm: true } : {})
+      const res = await deps.api.uploadRevision(
+        ownerKind(a),
+        a.owner_id,
+        a.id,
+        file,
+        '',
+        confirm ? { confirm: true } : {}
+      )
       handleUploadResult(res)
       deps.onChanged()
       if (deps.selectedId() === a.id) await loadRevs(a)
