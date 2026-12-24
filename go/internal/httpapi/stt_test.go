@@ -197,7 +197,8 @@ func TestTranscriptClearedOnNewRevision(t *testing.T) {
 	if _, err := s.knowledgeHTTP().Store.SetAttachmentTranscript(t.Context(), aid, "черновик"); err != nil {
 		t.Fatal(err)
 	}
-	rev := postFile(t, h, fmt.Sprintf("/api/quests/%d/attachments/%d/revisions", qid, aid), "take2.mp3", "", audio)
+	audio2 := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x02"), bytes.Repeat([]byte{1}, 64)...)
+	rev := postFile(t, h, fmt.Sprintf("/api/quests/%d/attachments/%d/revisions", qid, aid), "take2.mp3", "", audio2)
 	if rev.Code != http.StatusCreated {
 		t.Fatalf("revision = %d %s", rev.Code, rev.Body.String())
 	}

@@ -56,7 +56,7 @@ func TestAttachmentPreviewRevisionAndCache(t *testing.T) {
 	if rec := get(path, tag); rec.Code != 304 {
 		t.Fatal(rec.Code)
 	}
-	rev := postFile(t, h, fmt.Sprintf("%s/%d/revisions", base, a.ID), "example.html", "", []byte("Second revision"))
+	rev := postFile(t, h, fmt.Sprintf("%s/%d/revisions", base, a.ID), "example.html", "", []byte("<h1>Second revision</h1>"))
 	if rev.Code != 201 {
 		t.Fatal(rev.Code, rev.Body.String())
 	}
