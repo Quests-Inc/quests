@@ -72,7 +72,7 @@ COPY src ./src
 RUN uv sync --locked --no-dev
 
 # --- ONNX markup worker (Rust/ort: mdlabel, rupunct, emphasis without Python/PyTorch) ---
-FROM rust:1-bookworm AS markup-build
+FROM rust:1-trixie AS markup-build
 WORKDIR /src/markup
 COPY tools/quests-markup/Cargo.toml tools/quests-markup/Cargo.lock* ./
 COPY tools/quests-markup/src ./src
@@ -82,7 +82,7 @@ RUN cargo build --release && cp target/release/quests-markup /out-quests-markup
 # (embedded migrations), PDF export is in-process Go (go/internal/pdfdoc), and the server executes no
 # user shell: check/emit/hook Code run on runners (quests-runner). Trusted sinks may dial HTTP/unix;
 # pg_dump is for backups. ---
-FROM debian:bookworm-slim AS api
+FROM debian:trixie-slim AS api
 LABEL org.opencontainers.image.source="https://github.com/Quests-Inc/quests"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates tzdata poppler-utils libstdc++6 \
