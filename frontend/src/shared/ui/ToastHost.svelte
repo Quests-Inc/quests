@@ -29,6 +29,15 @@
         >
           ×
         </button>
+        {#if t.kind === 'progress' && t.progress !== undefined}
+          <span class="toast__track" aria-hidden="true">
+            <span
+              class="toast__fill"
+              class:toast__fill--indeterminate={t.progress === null}
+              style:width={t.progress === null ? undefined : `${Math.max(0, Math.min(100, t.progress))}%`}
+            ></span>
+          </span>
+        {/if}
       </div>
     {/each}
   </div>
@@ -49,6 +58,8 @@
   }
 
   .toast {
+    position: relative;
+    overflow: hidden;
     pointer-events: auto;
     display: flex;
     align-items: baseline;
@@ -134,6 +145,37 @@
     background: var(--color-accent, #c9a227);
     align-self: center;
     animation: toast-pulse 1.1s ease-in-out infinite;
+  }
+
+  .toast__track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: color-mix(in srgb, var(--color-accent, #c9a227) 18%, transparent);
+    overflow: hidden;
+  }
+
+  .toast__fill {
+    display: block;
+    height: 100%;
+    background: var(--color-accent, #c9a227);
+    transition: width 120ms linear;
+  }
+
+  .toast__fill--indeterminate {
+    width: 35%;
+    animation: toast-slide 1.1s ease-in-out infinite;
+  }
+
+  @keyframes toast-slide {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
   }
 
   @keyframes toast-in {

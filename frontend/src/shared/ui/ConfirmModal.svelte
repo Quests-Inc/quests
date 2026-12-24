@@ -8,12 +8,26 @@
     title = 'Подтверждение',
     message = '',
     confirmLabel = 'Удалить',
+    confirmIcon = 'delete',
+    confirmVariant = 'danger-solid',
     cancelLabel = 'Отмена',
     busy = false,
     zIndex = 60,
     onConfirm = () => {},
     onCancel = () => {},
-  }: { open?: boolean, title?: string, message?: string, confirmLabel?: string, cancelLabel?: string, busy?: boolean, zIndex?: number, onConfirm?: () => void, onCancel?: () => void } = $props()
+  }: {
+    open?: boolean
+    title?: string
+    message?: string
+    confirmLabel?: string
+    confirmIcon?: string
+    confirmVariant?: 'accent' | 'danger-solid'
+    cancelLabel?: string
+    busy?: boolean
+    zIndex?: number
+    onConfirm?: () => void
+    onCancel?: () => void
+  } = $props()
 </script>
 
 <ModalShell {open} onClose={onCancel} labelledby="confirm-modal-title" {zIndex} maxWidth="24rem" closeDisabled={busy}>
@@ -24,8 +38,8 @@
       onCancel={onCancel}
       {cancelLabel}
       submitLabel={confirmLabel}
-      submitIcon="delete"
-      submitVariant="danger-solid"
+      submitIcon={confirmIcon}
+      submitVariant={confirmVariant}
       onSubmit={onConfirm}
       {busy}
     />

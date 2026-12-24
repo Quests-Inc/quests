@@ -590,8 +590,11 @@
 
 <ConfirmModal
   open={ops.revConfirm != null}
-  title="Новая версия сильно отличается"
+  title="Подтвердить версию"
   message={ops.revConfirm ? ops.formatRevConfirm(ops.revConfirm.info) : ''}
+  confirmLabel="Загрузить"
+  confirmIcon="renew"
+  confirmVariant="accent"
   busy={ops.revConfirmBusy}
   onCancel={() => {
     if (!ops.revConfirmBusy) ops.revConfirm = null

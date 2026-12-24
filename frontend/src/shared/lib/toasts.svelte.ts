@@ -4,7 +4,7 @@ import { statusWord } from './questStatus.ts'
 export type ToastKind = 'info' | 'success' | 'error' | 'progress'
 /** A button in a toast («Отменить»). It runs once; the toast goes away when it is pressed. */
 export type ToastAction = { label: string; run: () => void | Promise<void> }
-export type Toast = { id: string; kind: ToastKind; message: string; action?: ToastAction }
+export type Toast = { id: string; kind: ToastKind; message: string; action?: ToastAction; progress?: number | null }
 
 /** A toast with a button stays long enough to be pressed. */
 const ACTION_TTL = 8000
@@ -27,7 +27,7 @@ function clearTimer(id: string) {
 /** @returns toast id */
 export function toast(
   message: string,
-  opts: { id?: string; kind?: ToastKind; ttl?: number | null; action?: ToastAction } = {}
+  opts: { id?: string; kind?: ToastKind; ttl?: number | null; action?: ToastAction; progress?: number | null } = {}
 ): string {
   const id = opts.id ?? `t${++seq}`
   const kind = opts.kind ?? 'info'
@@ -47,6 +47,7 @@ export function toast(
     kind,
     message: String(message || '').trim() || '…',
     ...(opts.action ? { action: opts.action } : {}),
+    ...(opts.progress !== undefined ? { progress: opts.progress } : {}),
   }
   const idx = toasts.findIndex((t) => t.id === id)
   if (idx >= 0) toasts[idx] = entry
@@ -102,8 +103,8 @@ export async function runToastAction(id: string) {
   }
 }
 
-export function toastProgress(id: string, message: string) {
-  return toast(message, { id, kind: 'progress', ttl: null })
+export function toastProgress(id: string, message: string, progress?: number | null) {
+  return toast(message, { id, kind: 'progress', ttl: null, ...(progress !== undefined ? { progress } : {}) })
 }
 
 export function toastDone(id: string, message: string, kind: ToastKind = 'success') {

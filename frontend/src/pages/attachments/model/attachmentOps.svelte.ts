@@ -3,7 +3,7 @@
 import { ownerKind } from '@/entities/attachment'
 import { RevisionConfirmError, type RevisionConfirmPayload } from '@/shared/api/attachments'
 import type { RevisionRead } from '@/shared/api/knowledge.gen.ts'
-import { toast } from '@/shared/lib/toasts.svelte.ts'
+import { dismissToast, toast, toastDone, toastProgress } from '@/shared/lib/toasts.svelte.ts'
 
 type Att = { id: number; owner_id: number; hidden?: boolean; comment?: string; filename?: string } & Record<
   string,
@@ -32,7 +32,7 @@ export function createAttachmentOps(deps: {
       id: number,
       file: File,
       comment?: string,
-      opts?: { confirm?: boolean }
+      opts?: { confirm?: boolean; onProgress?: (pct: number | null) => void }
     ) => Promise<unknown>
   }
 }) {
@@ -142,17 +142,55 @@ export function createAttachmentOps(deps: {
     versionFor = a
   }
 
-  function handleUploadResult(res: unknown) {
+  function handleUploadResult(tid: string, res: unknown) {
     const r = res as { duplicate?: boolean; duplicate_revision?: number; switched?: boolean } | null
     if (r?.duplicate) {
       if (r.switched) {
-        toast(`Такой файл уже есть (v${r.duplicate_revision}) — переключено на него`, { kind: 'info', ttl: 2600 })
+        toastDone(tid, `Такой файл уже есть (v${r.duplicate_revision}) — переключено на него`, 'info')
       } else {
-        toast(`Файл полностью совпадает с текущей версией (v${r.duplicate_revision})`, { kind: 'info', ttl: 2600 })
+        toastDone(tid, `Файл полностью совпадает с текущей версией (v${r.duplicate_revision})`, 'info')
       }
       return
     }
-    toast('Новая версия загружена', { kind: 'success', ttl: 1800 })
+    toastDone(tid, 'Новая версия загружена', 'success')
+  }
+
+  function preflightRevision(a: Att, file: File): RevisionConfirmPayload | null {
+    const curSize = Number(a.size_bytes ?? 0)
+    const newSize = file.size
+    const curMime = String(a.content_type_detected ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+    const newMime = String(file.type ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase()
+    const reasons: string[] = []
+    let ratio = 0
+    if (curSize > 0 && newSize > 0) {
+      if (newSize > curSize * 3) {
+        reasons.push('size_ratio')
+        ratio = Math.round((newSize / curSize) * 10) / 10
+      } else if (curSize > newSize * 3) {
+        reasons.push('size_ratio')
+        ratio = Math.round((curSize / newSize) * 10) / 10
+      }
+    }
+    if (curMime && newMime && curMime !== newMime) {
+      reasons.push('mime_changed')
+    }
+    if (reasons.length === 0) return null
+    return {
+      detail: 'новая версия сильно отличается от текущей — подтвердите загрузку',
+      confirmation_required: true,
+      reasons,
+      current_size: curSize,
+      new_size: newSize,
+      current_mime: String(a.content_type_detected ?? ''),
+      new_mime: file.type,
+      size_ratio: ratio,
+    }
   }
 
   function formatRevConfirm(info: RevisionConfirmPayload): string {
@@ -172,26 +210,36 @@ export function createAttachmentOps(deps: {
   }
 
   async function doUploadVersion(a: Att, file: File, confirm: boolean) {
+    if (!confirm) {
+      const warn = preflightRevision(a, file)
+      if (warn) {
+        revConfirm = { att: a, file, info: warn }
+        return false
+      }
+    }
+    const tid = `upload-rev-${a.id}`
+    const label = file.name || 'файл'
+    toastProgress(tid, `Загрузка «${label}»… 0%`, 0)
     busyId = a.id
     try {
-      const res = await deps.api.uploadRevision(
-        ownerKind(a),
-        a.owner_id,
-        a.id,
-        file,
-        '',
-        confirm ? { confirm: true } : {}
-      )
-      handleUploadResult(res)
+      const res = await deps.api.uploadRevision(ownerKind(a), a.owner_id, a.id, file, '', {
+        ...(confirm ? { confirm: true } : {}),
+        onProgress: (pct) => {
+          if (pct === null) toastProgress(tid, `Проверка и сохранение «${label}»…`, null)
+          else toastProgress(tid, `Загрузка «${label}»… ${pct}%`, pct)
+        },
+      })
+      handleUploadResult(tid, res)
       deps.onChanged()
       if (deps.selectedId() === a.id) await loadRevs(a)
       return true
     } catch (e) {
       if (e instanceof RevisionConfirmError && !confirm) {
+        dismissToast(tid)
         revConfirm = { att: a, file, info: e.payload }
         return false
       }
-      fail(e)
+      toastDone(tid, messageOf(e), 'error')
       return false
     } finally {
       busyId = null
