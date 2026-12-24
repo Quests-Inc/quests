@@ -1,9 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# PYTHON_BASE names what the api stage is built FROM: the local api-python stage by default (dev and
-# CI build everything in one graph); releases pin the published quests-api-python image so the fat
-# python layers keep their digests across releases (quest=630). Global scope: it feeds a FROM.
-ARG PYTHON_BASE=api-python
+# --- Frontend (Vite / Svelte) ---
 
 # --- Frontend (Vite / Svelte) ---
 FROM oven/bun:1.4.2-debian AS frontend
@@ -74,33 +71,21 @@ COPY src ./src
 # Core only (dotenv/tzdata) for the bot and STT images below.
 RUN uv sync --locked --no-dev
 
-# >>> api-python: the markup workers' python (line roles, punctuation, emphasis run in-process
-# one-line JSON workers tools/*/serve.py that import torch and transformers). Published as its own
-# image (see release-plan.sh and release.yml): the layer is ~1.3 GB and release pulls stay small only
-# if its digest does not churn between releases. release-plan.sh hashes THIS BLOCK to decide whether
-# the base needs a rebuild; do not move the markers. CPU wheels only; PyTorch's index rides as an
-# EXTRA index (--index-url would displace PyPI and torch's own dependencies stop resolving); PEP 668
-# needs --break-system-packages for Debian's system python. --no-compile drops the bytecode from the
-# layer; the first worker start compiles into the container's own layer instead.
-FROM debian:bookworm-slim AS api-python
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-pip \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip install --break-system-packages --no-cache-dir --no-compile torch==2.15.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu \
-    && pip install --break-system-packages --no-cache-dir --no-compile transformers==5.25.0 \
-    && apt-get purge -y python3-pip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
-# <<< api-python
+# --- ONNX markup worker (Rust/ort: mdlabel, rupunct, emphasis without Python/PyTorch) ---
+FROM rust:1-bookworm AS markup-build
+WORKDIR /src/markup
+COPY tools/quests-markup/Cargo.toml tools/quests-markup/Cargo.lock* ./
+COPY tools/quests-markup/src ./src
+RUN cargo build --release && cp target/release/quests-markup /out-quests-markup
 
-# --- API runtime: Go server + SPA. The server migrates its own schema (embedded migrations), PDF export is
-# in-process Go (go/internal/pdfdoc), and the server executes no user shell: check/emit/hook Code run on
-# runners (quests-runner). Trusted sinks may dial HTTP/unix; pg_dump is for backups. ---
-# PYTHON_BASE defaults to the local api-python stage above (dev and CI build everything in one graph);
-# releases pin the published base image so the fat python layers keep their digests across releases
-# (quest=630). Dropping pip above is safe: runtime imports need python3, not pip.
-FROM ${PYTHON_BASE} AS api
+# --- API runtime: Go server + SPA + lightweight ONNX worker. The server migrates its own schema
+# (embedded migrations), PDF export is in-process Go (go/internal/pdfdoc), and the server executes no
+# user shell: check/emit/hook Code run on runners (quests-runner). Trusted sinks may dial HTTP/unix;
+# pg_dump is for backups. ---
+FROM debian:bookworm-slim AS api
 LABEL org.opencontainers.image.source="https://github.com/Quests-Inc/quests"
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates tzdata poppler-utils \
+    && apt-get install -y --no-install-recommends curl ca-certificates tzdata poppler-utils libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 # pg_dump for PostgreSQL backups: the client must be at least the server's major
 # version, which Debian's own package is not — take it from the PGDG repo.
@@ -111,20 +96,16 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=go-build /out/quests-server /usr/local/bin/quests-server
 COPY --from=go-build /out/quests /usr/local/bin/quests
+COPY --from=markup-build /out-quests-markup /usr/local/bin/quests-markup
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 COPY models /app/models
-COPY tools/mdlabel/serve.py /app/tools/mdlabel/serve.py
-COPY tools/rupunct/serve.py /app/tools/rupunct/serve.py
-COPY tools/emphasis/serve.py /app/tools/emphasis/serve.py
 # `quests` (the Go CLI) is on PATH for the operator's hook scripts.
 WORKDIR /app
 ENV QUESTS_HOST=0.0.0.0 \
     QUESTS_PORT=8765 \
     QUESTS_ROOT=/app \
     QUESTS_DATA_DIR=/app/data \
-    QUESTS_MDLABEL_PY=/usr/bin/python3 \
-    QUESTS_RUPUNCT_PY=/usr/bin/python3 \
-    QUESTS_EMPHASIS_PY=/usr/bin/python3
+    QUESTS_MARKUP_BIN=/usr/local/bin/quests-markup
 EXPOSE 8765
 RUN mkdir -p /app/data
 VOLUME ["/app/data"]

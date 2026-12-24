@@ -72,12 +72,20 @@ func emReady() error {
 	if emIn != nil {
 		emStop()
 	}
-	py, script := emPython(), emScript()
-	if py == "" || script == "" || dir == "" {
-		return errors.New("выделение слов не настроено: нужен python, tools/emphasis/serve.py и каталог модели")
+	if dir == "" {
+		return errors.New("выделение слов не настроено: нужен каталог модели")
 	}
-	cmd := exec.Command(py, script)
-	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "QUESTS_EMPHASIS_DIR="+dir)
+	var cmd *exec.Cmd
+	if bin := markupBinary(); bin != "" && hasONNX(dir) {
+		cmd = exec.Command(bin, "emphasis", "--model-dir", dir)
+	} else {
+		py, script := emPython(), emScript()
+		if py == "" || script == "" {
+			return errors.New("выделение слов не настроено: нужен quests-markup (или python + tools/emphasis/serve.py) и каталог модели")
+		}
+		cmd = exec.Command(py, script)
+		cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "QUESTS_EMPHASIS_DIR="+dir)
+	}
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	stdin, err := cmd.StdinPipe()

@@ -161,16 +161,21 @@ func punctReady() bool {
 	if pinned && dir == "" {
 		return false
 	}
-	py := punctPython()
-	script := punctScript()
-	if py == "" || script == "" {
-		punctOff = true
-		return false
-	}
-	cmd := exec.Command(py, script)
-	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
-	if dir != "" {
-		cmd.Env = append(cmd.Env, "QUESTS_RUPUNCT_DIR="+dir)
+	var cmd *exec.Cmd
+	if bin := markupBinary(); bin != "" && hasONNX(dir) {
+		cmd = exec.Command(bin, "rupunct", "--model-dir", dir)
+	} else {
+		py := punctPython()
+		script := punctScript()
+		if py == "" || script == "" {
+			punctOff = true
+			return false
+		}
+		cmd = exec.Command(py, script)
+		cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
+		if dir != "" {
+			cmd.Env = append(cmd.Env, "QUESTS_RUPUNCT_DIR="+dir)
+		}
 	}
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}

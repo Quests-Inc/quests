@@ -21,6 +21,9 @@ frontend/dist
 # Model weights are mounted, not baked into the image.
 models/*/*/
 
+# Rust build artifacts (built inside Docker stage).
+tools/quests-markup/target
+
 # Runtime / secrets
 data
 .env

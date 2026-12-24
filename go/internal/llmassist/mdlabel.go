@@ -106,13 +106,21 @@ func labelReady() error {
 	if labelIn != nil {
 		labelStop()
 	}
-	py := labelPython()
-	script := labelScript()
-	if py == "" || script == "" || dir == "" {
-		return errors.New("разметчик строк не настроен: нужен python, tools/mdlabel/serve.py и каталог модели")
+	if dir == "" {
+		return errors.New("разметчик строк не настроен: нужен каталог модели")
 	}
-	cmd := exec.Command(py, script)
-	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "QUESTS_MDLABEL_DIR="+dir)
+	var cmd *exec.Cmd
+	if bin := markupBinary(); bin != "" && hasONNX(dir) {
+		cmd = exec.Command(bin, "mdlabel", "--model-dir", dir)
+	} else {
+		py := labelPython()
+		script := labelScript()
+		if py == "" || script == "" {
+			return errors.New("разметчик строк не настроен: нужен quests-markup (или python + tools/mdlabel/serve.py) и каталог модели")
+		}
+		cmd = exec.Command(py, script)
+		cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "QUESTS_MDLABEL_DIR="+dir)
+	}
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	stdin, err := cmd.StdinPipe()
