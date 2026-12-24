@@ -1,14 +1,15 @@
 <script lang="ts">
- import {browseRepository,browseRepositoryEntries,type Repository,type RepositoryView} from '@/shared/api/repositories.ts'
+ import {browseRepository,browseRepositoryEntries,fetchRepositoryReadme,type Repository,type RepositoryReadme,type RepositoryView} from '@/shared/api/repositories.ts'
  import {untrack} from 'svelte'
  import {ago} from '@/shared/lib/time.ts'
  import FileKindIcon from '@/shared/ui/FileKindIcon.svelte'
  import Icon from '@/shared/ui/Icon.svelte'
+ import MarkdownBody from '@/shared/ui/MarkdownBody.svelte'
  import Picker from '@/shared/ui/Picker.svelte'
  import EmptyState from '@/shared/ui/EmptyState.svelte'
  import {copyText} from '@/shared/lib/clipboard.ts'
  let {repo,initialPath='',onNavigate,onLoaded}:{repo:Repository,initialPath?:string,onNavigate?:()=>void,onLoaded?:(view:RepositoryView)=>void}=$props()
- let branch=$state(''),commit=$state(''),path=$state(''),data=$state<RepositoryView|null>(null),error=$state(''),loading=$state(false),timesLoading=$state(false),revision=$state(0),force=$state(false),key=$state(''),hit=$state(''),hitFresh=$state('auto')
+ let branch=$state(''),commit=$state(''),path=$state(''),data=$state<RepositoryView|null>(null),error=$state(''),loading=$state(false),timesLoading=$state(false),revision=$state(0),force=$state(false),key=$state(''),hit=$state(''),hitFresh=$state('auto'),readme=$state<RepositoryReadme|null>(null),readmeLoading=$state(false),readmeError=$state('')
  $effect(()=>{const next=`${repo.id}:${repo.url}:${repo.branch}`;if(key!==next){key=next;branch=repo.branch;commit='';path=initialPath||'';data=null;hit=initialPath||'';hitFresh='auto'}})
  // Подсветка живёт до первого самостоятельного перехода пользователя внутри дерева.
  $effect(()=>{if(hitFresh==='auto'){hitFresh=path;return}if(hit&&path!==hit){hit='';onNavigate?.()}})
@@ -18,12 +19,26 @@
  void browseRepository(id,b,p,abort.signal,c,refresh).then(result=>{
   if(abort.signal.aborted)return
   data=result
+  readme=null
+  readmeError=''
   if(p===''&&c==='')onLoaded?.(result)
+  if(result.readme_path) loadReadme(id,b,result.readme_path,c,abort.signal)
   // Файлы и коммиты уже на экране; времена последнего коммита по записям — самое медленное
   // (вызов провайдеру на каждую запись), поэтому едут вторым запросом после рендера.
   if(repo.kind!=='local'&&!result.empty) loadTimes(id,b,p,c,refresh,abort.signal)
   if(p&&hit===p) queueMicrotask(()=>{const el=document.querySelector(`[data-entry="${CSS.escape(p)}"]`);el?.scrollIntoView({block:'center'})})
  }).catch(e=>{if(!abort.signal.aborted)error=e.message||String(e)}).finally(()=>{if(!abort.signal.aborted)loading=false});return()=>abort.abort()})
+ function loadReadme(id:number,b:string,rPath:string,c:string,sig:AbortSignal){
+  readmeLoading=true
+  readmeError=''
+  void fetchRepositoryReadme(id,b,rPath,c,sig).then(res=>{
+   if(!sig.aborted) readme=res
+  }).catch(e=>{
+   if(!sig.aborted) readmeError=(e as Error).message||String(e)
+  }).finally(()=>{
+   if(!sig.aborted) readmeLoading=false
+  })
+ }
  function loadTimes(id:number,b:string,p:string,c:string,refresh:boolean,sig:AbortSignal){
   timesLoading=true
   void browseRepositoryEntries(id,b,p,c,refresh).then(res=>{
@@ -85,6 +100,26 @@
     <span class="repo-message" title={entry.last_commit?.title??(timesLoading?'Уточняю историю…':'История недоступна')}>{entry.last_commit?.title??(timesLoading?'…':'—')}</span>
     {#if entry.last_commit}<time datetime={entry.last_commit.date} title={`${entry.last_commit.author} · ${new Date(entry.last_commit.date).toLocaleString()}`}>{ago(entry.last_commit.date)}</time>{:else}<span class="repo-date">{timesLoading?'…':'—'}</span>{/if}
    </li>{/each}</ul>
+   {#if data.readme_name}
+    <section class="repo-readme" aria-label={data.readme_name}>
+     <header class="repo-readme__head">
+      <Icon name="document" size={15}/>
+      <span>{data.readme_name}</span>
+     </header>
+     <div class="repo-readme__body">
+      {#if readmeLoading}
+       <p class="hint" role="status">Загрузка {data.readme_name}…</p>
+      {:else if readmeError}
+       <p class="repo-error" role="alert">{readmeError}</p>
+      {:else if readme}
+       <MarkdownBody source={readme.content} />
+       {#if readme.truncated}
+        <p class="hint">Файл обрезан (показаны первые 256 КБ).</p>
+       {/if}
+      {/if}
+     </div>
+    </section>
+   {/if}
   {/if}
  {/if}
 </div>
@@ -118,5 +153,8 @@
  @media(max-width:640px){.repo-tree{grid-template-columns:minmax(0,1fr) auto;column-gap:.4rem}.repo-tree li{row-gap:.4rem;column-gap:.4rem}.repo-message{grid-column:1;grid-row:2;font-size:.75rem}.repo-tree time,.repo-date{grid-column:2;grid-row:1 / span 2}}
  nav{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
  nav code{margin-left:auto;color:var(--color-fg-muted);font-size:.75rem}
+ .repo-readme{margin-top:1.5rem;border:1px solid var(--color-border-strong,#4a4a4a);border-radius:var(--radius-lg,10px);background:var(--color-bg-raised,#1a1a1a);box-shadow:0 2px 10px color-mix(in srgb,#000 22%,transparent);overflow:hidden}
+ .repo-readme__head{display:flex;align-items:center;gap:.5rem;padding:.6rem 1.1rem;border-bottom:1px solid var(--color-border-strong,#4a4a4a);background:color-mix(in srgb,var(--color-fg,#e8e8e8) 5%,transparent);font-family:var(--font-mono,monospace);font-size:.8rem;font-weight:600;color:var(--color-fg)}
+ .repo-readme__body{padding:1.25rem 1.5rem;min-width:0;overflow-wrap:anywhere}
  .repo-error{color:var(--color-danger)}
 </style>

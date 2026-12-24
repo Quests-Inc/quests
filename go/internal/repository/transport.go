@@ -157,6 +157,9 @@ func (h *Handler) transport(w http.ResponseWriter, r *http.Request) {
 		}
 		actor, _ := identity.PrincipalFrom(r.Context())
 		log.Printf("repository push workspace=%d repository=%d actor=%d username=%q status=%d", wsctx.From(r.Context()), repo.ID, wsctx.UserFrom(r.Context()), actor.User.Username, buffer.status)
+		if buffer.status >= 200 && buffer.status < 300 {
+			h.refreshLocalRepoCache(r.Context(), wsctx.From(r.Context()), &repo)
+		}
 		if buffer.status >= 200 && buffer.status < 300 && h.Hub != nil {
 			ref := repo.Branch
 			if ref == "" {

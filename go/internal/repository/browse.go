@@ -33,6 +33,8 @@ type View struct {
 	Commits        []Commit `json:"commits"`
 	Tree           []Entry  `json:"tree"`
 	Empty          bool     `json:"empty"`
+	ReadmeName     string   `json:"readme_name,omitempty"`
+	ReadmePath     string   `json:"readme_path,omitempty"`
 }
 
 func (h *Handler) browse(w http.ResponseWriter, r *http.Request) {
@@ -154,8 +156,18 @@ func (h *Handler) browse(w http.ResponseWriter, r *http.Request) {
 		view.Limited = !localEntryCommits(r.Context(), h.directory(wsctx.From(r.Context()), repo.ID), view.SelectedCommit, path, view.Tree)
 	}
 	if err != nil {
+		if repo.Kind != "local" {
+			h.saveRepoSyncError(r.Context(), repo.ID, err.Error())
+		}
 		fail(w, 502, err)
 		return
+	}
+	if readme := findReadme(view.Tree); readme != nil {
+		view.ReadmeName = readme.Name
+		view.ReadmePath = readme.Path
+	}
+	if path == "" && selected == "" && len(view.Commits) > 0 && branch == repo.Branch {
+		h.saveRepoCache(r.Context(), repo.ID, view.Commits[0], view.Branch, len(view.Branches))
 	}
 	httpx.WriteJSON(w, 200, view)
 }

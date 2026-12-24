@@ -3,6 +3,8 @@
  import {ago} from '@/shared/lib/time.ts'
  import ContextMenu from '@/shared/ui/ContextMenu.svelte'
  import {copyText} from '@/shared/lib/clipboard.ts'
+ import Picker from '@/shared/ui/Picker.svelte'
+ import QuickCards from '@/shared/ui/QuickCards.svelte'
  import SidebarLayout from '@/shared/ui/SidebarLayout.svelte'
  import SidebarTools from '@/shared/ui/SidebarTools.svelte'
  import Icon from '@/shared/ui/Icon.svelte'
@@ -18,7 +20,7 @@
  import ModalFoot from '@/shared/ui/ModalFoot.svelte'
  let {owner}:{owner?:RepositoryLink}=$props()
  let repos=$state<Repository[]>([]),error=$state(''),busy=$state(false),loaded=$state(false),expanded=$state(false),creating=$state(false),selected=$state<number|null>(untrack(()=>{const raw=new URL(location.href).searchParams.get('repo')||'';const id=Number(raw.split('/')[0]);return Number.isFinite(id)&&id>0?id:null}))
- let search=$state(''),attaching=$state(false),editingId=$state<number|null>(null),slug=$state(''),originalSlug=$state('')
+ let search=$state(''),sourceFilter=$state(''),folded=$state<Record<string,boolean>>({}),attaching=$state(false),editingId=$state<number|null>(null),slug=$state(''),originalSlug=$state('')
  let title=$state(''),kind=$state('local'),url=$state(''),branch=$state('main'),token=$state(''),attachId=$state(''),quota=$state(0),tokenSaved=$state(false),removeToken=$state(false)
  let refreshNo=$state(0)
  let detailTab=$state<'code'|'pipelines'>('code')
@@ -29,15 +31,53 @@
   const base=raw.slice(0,raw.lastIndexOf('/')+1)
   return `git config --global url."${base}".insteadOf "q:"`
  })
- type RepoPreview={title:string;author:string;date:string;branch:string}
- const PREVIEWS_KEY='quests.repo.previews.v1'
- function loadPreviews():Record<number,RepoPreview>{try{const raw=JSON.parse(localStorage.getItem(PREVIEWS_KEY)??'{}');return raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}}catch{return{}}}
- let previews=$state<Record<number,RepoPreview>>(loadPreviews())
- function recordPreview(id:number,view:RepositoryView){const c=view.commits?.[0];if(!c)return;previews={...previews,[id]:{title:c.title,author:c.author,date:c.date,branch:view.branch||''}};try{localStorage.setItem(PREVIEWS_KEY,JSON.stringify(previews))}catch{/* ignore */}}
- const SOURCE:{[k:string]:{label:string;color:string}}={local:{label:'свой git',color:'#3a9a7a'},github:{label:'github',color:'#6a7ab8'},gitlab:{label:'gitlab',color:'#c47a20'}}
+ const SOURCE:{[k:string]:{label:string;color:string}}={local:{label:'Свой Git',color:'#3a9a7a'},github:{label:'GitHub',color:'#6a7ab8'},gitlab:{label:'GitLab',color:'#c47a20'}}
+ const SOURCE_OPTIONS=[
+  {id:'local',label:'Свой Git',color:'#3a9a7a'},
+  {id:'github',label:'GitHub',color:'#6a7ab8'},
+  {id:'gitlab',label:'GitLab',color:'#c47a20'},
+ ]
+ function recordPreview(id:number,view:RepositoryView){
+  const c=view.commits?.[0]
+  if(!c)return
+  const cur=repos.find(r=>r.id===id)
+  if(!cur)return
+  const nextBranch=view.branch||cur.active_branch||''
+  const nextCount=view.branches?.length||cur.branches_count||0
+  if(cur.last_commit_sha===c.id&&cur.last_commit_title===c.title&&cur.last_commit_author===c.author&&cur.last_commit_at===c.date&&cur.active_branch===nextBranch&&cur.branches_count===nextCount&&!cur.last_sync_error)return
+  repos=repos.map(r=>r.id===id?{...r,last_commit_sha:c.id,last_commit_title:c.title,last_commit_author:c.author,last_commit_at:c.date,active_branch:nextBranch,branches_count:nextCount,last_sync_error:''}:r)
+ }
  /** Путь, с которым открыли репозиторий (ссылка вида repo=5/путь); сбрасывается первым переходом внутри дерева. */
  let deepPath=$state(untrack(()=>{const p=new URL(location.href).searchParams.get('path');return p&&p.startsWith('/')?p.slice(1):p||''}))
- const shown=$derived(owner?repos.filter(repo=>repo.links.some(l=>l.kind===owner.kind&&l.id===owner.id)):repos.filter(repo=>{const q=search.trim().toLowerCase().replace(/^(?:repository|repo)=/,'');return !q||String(repo.id)===q||repo.slug?.includes(q)||repo.title.toLowerCase().includes(q)||repo.url.toLowerCase().includes(q)}))
+ const shown=$derived(owner?repos.filter(repo=>repo.links.some(l=>l.kind===owner.kind&&l.id===owner.id)):repos.filter(repo=>{
+  if(sourceFilter&&repo.kind!==sourceFilter)return false
+  const q=search.trim().toLowerCase().replace(/^(?:repository|repo)=/,'')
+  return !q||String(repo.id)===q||repo.slug?.includes(q)||repo.title.toLowerCase().includes(q)||repo.url.toLowerCase().includes(q)
+ }))
+ const grouped=$derived.by(()=>{
+  const order:['local','github','gitlab']=['local','github','gitlab']
+  return order.map(k=>({kind:k,...SOURCE[k],items:shown.filter(r=>r.kind===k).sort((a,b)=>(b.last_commit_at||'').localeCompare(a.last_commit_at||'')||a.title.localeCompare(b.title))})).filter(g=>g.items.length>0)
+ })
+ const recentCards=$derived.by(()=>{
+  return [...repos]
+   .sort((a,b)=>(b.last_commit_at||'').localeCompare(a.last_commit_at||'')||a.id-b.id)
+   .slice(0,8)
+   .map(r=>({
+    id:r.id,
+    title:r.title,
+    icon:r.kind==='local'?'terminal':'folder',
+    color:SOURCE[r.kind]?.color,
+    meta:r.last_commit_at?`${r.active_branch||r.branch} · ${ago(r.last_commit_at)}`:r.last_sync_error?'ошибка доступа':r.kind==='local'?'нет коммитов':'откройте для загрузки',
+   }))
+ })
+ function onWindowKeydown(e:KeyboardEvent){
+  if(owner||e.key!=='Escape'||selected===null)return
+  const t=e.target
+  if(t instanceof Element&&t.closest('input,textarea,select,[contenteditable="true"],.modal'))return
+  selected=null
+  deepPath=''
+  replaceSearch({tab:'repositories'})
+ }
  $effect(()=>{if(!owner){const id=selected;untrack(()=>replaceSearch(id?{repo:id,...(deepPath?{path:deepPath}:{})}:{tab:'repositories'}))}})
  const available=$derived(repos.filter(repo=>!shown.some(x=>x.id===repo.id)))
  $effect(()=>{void owner?.id;void owner?.kind;void refreshNo;const abort={active:true};loaded=false
@@ -55,6 +95,7 @@
  onMount(()=>{const open=(e:Event)=>{const d=(e as CustomEvent<{id:number;path?:string}>).detail;if(!owner)selectRepo(d.id,d.path)};window.addEventListener('quests:repository',open);return()=>window.removeEventListener('quests:repository',open)})
  const activeRepo=$derived(repos.find(repo=>repo.id===selected)??null)
 </script>
+<svelte:window onkeydown={onWindowKeydown} />
 {#if owner}
  <section class="repositories repositories--linked" aria-label="Привязанные репозитории">
   {#if shown.length}<button type="button" class="block__label repo-heading" aria-expanded={expanded} onclick={()=>expanded=!expanded}>Репозитории ({shown.length}) <Icon name={expanded?'chevron-down':'chevron-right'} size={12}/></button>{:else}<span class="block__label repo-heading">Репозитории</span>{/if}
@@ -67,17 +108,83 @@
   {#if attaching}<div class="repo-attach"><select aria-label="Привязать существующий репозиторий" bind:value={attachId}><option value="">Существующий репозиторий…</option>{#each available as repo}<option value={repo.id}>{repo.title}</option>{/each}</select><button type="button" class="btn btn--ghost" disabled={busy||!attachId} onclick={attach}>Привязать</button>{#if !available.length}<span class="hint">Нет непривязанных репозиториев.</span>{/if}</div>{/if}
  </section>
 {:else}
- <SidebarLayout key="repositories" hasSelection={Boolean(activeRepo)}>
-  {#snippet sidebar()}<aside class="repo-sidebar" aria-label="Репозитории пространства">
-   <SidebarTools bind:value={search} label="Поиск репозиториев" placeholder="Название, адрес или ID" createLabel="Новый репозиторий" onCreate={openCreate}>
+ <SidebarLayout key="repositories" hasSelection={Boolean(activeRepo)} class="journal__body">
+  {#snippet sidebar()}<aside class="sidebar" aria-label="Репозитории пространства">
+   <SidebarTools bind:value={search} label="Поиск репозиториев" placeholder="Поиск..." createLabel="Новый репозиторий" onCreate={openCreate}>
+    <div class="sidebar__scope">
+     <div class="sidebar__scope-pick">
+      <Picker
+       kind="plain"
+       options={SOURCE_OPTIONS}
+       bind:value={sourceFilter}
+       label="Источник"
+       noneLabel="Все источники"
+       searchable={false}
+      />
+     </div>
+    </div>
     <div class="repo-summary"><span>{shown.length} из {repos.length}</span><span>Git: {Math.round(repos.reduce((sum,r)=>sum+r.bytes,0)/1048576)} / {Math.round(quota/1048576)} МБ</span></div>
    </SidebarTools>
-   <div class="repo-list">{#if error}<p role="alert" class="repo-empty repo-error">{error}</p>{:else if !loaded}<p class="repo-empty hint" role="status">Загрузка репозиториев…</p>{:else if !shown.length}{#if search.trim()}<EmptyState variant="inline" title="Ничего не найдено" />{:else}<EmptyState variant="inline" title="Репозиториев пока нет" />{/if}{/if}
-    {#each shown as repo (repo.id)}{@const last=previews[repo.id]}<button type="button" class="repo-row" class:repo-row--on={selected===repo.id} aria-current={selected===repo.id?'true':undefined} onclick={()=>selectRepo(repo.id)} oncontextmenu={e=>context(e,repo)}>
-     <span class="repo-row__title">{repo.title}</span>
-     <span class="repo-row__chips"><span class="repo-chip" style:--tag={SOURCE[repo.kind]?.color}>{SOURCE[repo.kind]?.label??repo.kind}</span>{#if repo.branch&&repo.branch!=='main'&&repo.branch!=='master'}<span class="repo-chip" title="Ветка по умолчанию">{repo.branch}</span>{/if}</span>
-     {#if last}<span class="repo-row__meta"><span class="repo-row__commit" title={`${last.author} · ${last.title}`}>{last.title}</span><span class="repo-row__time">{ago(last.date)}</span></span>{/if}
-    </button>{/each}
+   <div class="sidebar__list" aria-label="Список репозиториев">
+    {#if error}
+     <p role="alert" class="repo-empty repo-error">{error}</p>
+    {:else if !loaded}
+     <p class="repo-empty hint" role="status">Загрузка репозиториев…</p>
+    {:else if !shown.length}
+     {#if search.trim()||sourceFilter}<EmptyState variant="inline" title="Ничего не найдено" />{:else}<EmptyState variant="inline" title="Репозиториев пока нет" />{/if}
+    {:else}
+     {#each grouped as g (g.kind)}
+      <div class="quest-subgroup" style:--cat-color={g.color}>
+       <button
+        type="button"
+        class="quest-subgroup__toggle"
+        aria-expanded={!folded[g.kind]}
+        onclick={()=>(folded={...folded,[g.kind]:!folded[g.kind]})}
+       >
+        <span class="quest-subgroup__swatch" aria-hidden="true"></span>
+        <span class="quest-subgroup__label">{g.label}</span>
+        <span class="quest-subgroup__hint">{g.items.length}</span>
+        <span class="quest-subgroup__chevron" aria-hidden="true">
+         <Icon name={folded[g.kind]?'chevron-right':'chevron-down'} size={12}/>
+        </span>
+       </button>
+       {#if !folded[g.kind]}
+        <div class="quest-subgroup__body">
+         {#each g.items as repo (repo.id)}
+          <button
+           type="button"
+           class="quest-row repo-jrow"
+           class:quest-row--active={selected===repo.id}
+           aria-current={selected===repo.id?'true':undefined}
+           onclick={()=>selectRepo(repo.id)}
+           oncontextmenu={e=>context(e,repo)}
+          >
+           <span class="quest-row__top">
+            <span class="quest-row__title">{repo.title}</span>
+            {#if repo.last_sync_error}
+             <span class="repo-err-dot" title={repo.last_sync_error} aria-label={repo.last_sync_error}>!</span>
+            {/if}
+           </span>
+           <span class="quest-row__meta">
+            <span class="quest-row__meta-left repo-jmeta">
+             {#if repo.active_branch||repo.branch}
+              <span class="period-badge repo-jbadge">{repo.active_branch||repo.branch}</span>
+             {/if}
+             {#if repo.last_commit_title}
+              <span class="repo-jcommit" title={`${repo.last_commit_author||''} · ${repo.last_commit_title}`}>{repo.last_commit_title}</span>
+             {/if}
+            </span>
+            {#if repo.last_commit_at}
+             <span class="repo-jtime">{ago(repo.last_commit_at)}</span>
+            {/if}
+           </span>
+          </button>
+         {/each}
+        </div>
+       {/if}
+      </div>
+     {/each}
+    {/if}
    </div>
    <div class="repo-sidebar__foot">
     <button type="button" class="repo-help-btn" onclick={()=>helpOpen=true}>
@@ -87,7 +194,7 @@
    </div>
   </aside>{/snippet}
   <section class="repo-detail" aria-label="Репозиторий">
-   {#if activeRepo}<header class="repo-detail__head"><h1 oncontextmenu={e=>context(e,activeRepo)}>{activeRepo.title}</h1><div class="repo-detail__tabs" role="tablist" aria-label="Раздел репозитория"><button type="button" role="tab" aria-selected={detailTab==='code'} class:repo-tab--on={detailTab==='code'} onclick={()=>detailTab='code'}>Код</button><button type="button" role="tab" aria-selected={detailTab==='pipelines'} class:repo-tab--on={detailTab==='pipelines'} onclick={()=>detailTab='pipelines'}>Пайплайны</button></div><button type="button" class="repo-settings" title="Редактировать репозиторий" aria-label="Редактировать репозиторий" onclick={()=>openEdit(activeRepo)}><Icon name="edit" size={18}/></button></header><div class="repo-detail__body">{#if detailTab==='pipelines'}<RepositoryPipelines repoId={activeRepo.id}/>{:else}{#key activeRepo}<RepositoryBrowser repo={activeRepo} initialPath={deepPath} onNavigate={()=>deepPath=''} onLoaded={v=>recordPreview(activeRepo.id,v)}/>{/key}{/if}</div>{:else}<EmptyState variant="panel" title="Репозитории" hint="Выберите репозиторий для просмотра дерева." />{/if}
+   {#if activeRepo}<header class="repo-detail__head"><h1 oncontextmenu={e=>context(e,activeRepo)}>{activeRepo.title}</h1><div class="repo-detail__tabs" role="tablist" aria-label="Раздел репозитория"><button type="button" role="tab" aria-selected={detailTab==='code'} class:repo-tab--on={detailTab==='code'} onclick={()=>detailTab='code'}>Код</button><button type="button" role="tab" aria-selected={detailTab==='pipelines'} class:repo-tab--on={detailTab==='pipelines'} onclick={()=>detailTab='pipelines'}>Пайплайны</button></div><button type="button" class="repo-settings" title="Редактировать репозиторий" aria-label="Редактировать репозиторий" onclick={()=>openEdit(activeRepo)}><Icon name="edit" size={18}/></button></header><div class="repo-detail__body">{#if detailTab==='pipelines'}<RepositoryPipelines repoId={activeRepo.id}/>{:else}{#key activeRepo.id}<RepositoryBrowser repo={activeRepo} initialPath={deepPath} onNavigate={()=>deepPath=''} onLoaded={v=>recordPreview(activeRepo.id,v)}/>{/key}{/if}</div>{:else}<EmptyState variant="panel" icon="git-branch">{#snippet heading()}Выберите репозиторий слева или <button type="button" class="es-link" onclick={openCreate}>создайте новый</button>{/snippet}{#if recentCards.length}<QuickCards items={recentCards} label="Последние репозитории" onSelect={id=>selectRepo(Number(id))}/>{/if}</EmptyState>{/if}
   </section>
  </SidebarLayout>
 {/if}
@@ -147,17 +254,14 @@
  .repo-unlink{display:flex;padding:.25rem;background:transparent;border:0;color:var(--color-fg-muted);cursor:pointer}
  .repo-text-action{padding:0;background:transparent;border:0;color:var(--color-accent);font:inherit;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
  .repo-attach-line{font-size:var(--text-sm, .875rem);font-weight:400;display:flex;align-items:baseline;gap:.35rem;flex-wrap:wrap;color:var(--color-fg-muted)}.repo-attach{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}.repo-attach select{min-width:0;max-width:100%;flex:1}
- .repo-sidebar{display:flex;flex-direction:column;min-height:0;overflow:hidden;font-family:var(--font-ui);background:var(--color-bg-raised,#141414)}
- .repo-summary{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;font-size:.75rem;color:var(--color-fg-muted)}
- .repo-list{overflow:auto;min-height:0;flex:1;display:grid;align-content:start;gap:0;padding:.25rem 0}
- .repo-row{display:grid;gap:.22rem;width:100%;text-align:left;border:0;border-left:2px solid transparent;border-bottom:1px solid color-mix(in srgb,var(--color-border) 45%,transparent);background:transparent;color:var(--color-fg);padding:.5rem .7rem .5rem .6rem;cursor:pointer;font:inherit;min-width:0;transition:background .12s ease,border-color .12s ease}
- .repo-row:hover{background:color-mix(in srgb,var(--color-fg,#e8e8e8) 4%,transparent)}
- .repo-row--on,.repo-row--on:hover{border-left-color:var(--color-accent,#c9a227);background:color-mix(in srgb,var(--color-accent,#c9a227) 14%,var(--color-bg-raised,#1a1a1a))}
- .repo-row__title{font-family:var(--font-body,Georgia,serif);font-size:var(--text-sm,.875rem);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.repo-row--on .repo-row__title{color:var(--color-accent)}
- .repo-row__chips{display:flex;gap:.35rem;flex-wrap:wrap;min-width:0}
- .repo-chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.05rem .45rem;border-radius:999px;font-size:.68rem;font-family:var(--font-ui);letter-spacing:.04em;color:color-mix(in srgb,var(--tag,#9a9a9a) 80%,var(--color-fg));background:color-mix(in srgb,var(--tag,#9a9a9a) 14%,transparent)}
- .repo-row__meta{display:flex;align-items:baseline;gap:.5rem;min-width:0;font-size:.75rem;color:var(--color-fg-muted)}
- .repo-row__commit{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.repo-row__time{flex:none;white-space:nowrap}
+ .repo-summary{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;font-size:.72rem;color:var(--color-fg-muted);margin-top:.35rem}
+ .repo-jrow{min-width:0;max-width:100%;overflow:hidden}
+ .repo-jrow .quest-row__meta{display:flex;align-items:center;justify-content:space-between;gap:.45rem;min-width:0;width:100%;overflow:hidden}
+ .repo-jmeta{display:flex;align-items:center;gap:.35rem;min-width:0;flex:1 1 0%;overflow:hidden}
+ .repo-jbadge{flex:0 0 auto;max-width:6.5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .repo-jcommit{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--color-fg-muted);font-size:.72rem}
+ .repo-jtime{flex:0 0 auto;white-space:nowrap;font-size:.7rem;color:var(--color-fg-subtle,#6e6e6e)}
+ .repo-err-dot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1rem;height:1rem;border-radius:999px;font-size:.68rem;font-weight:700;color:var(--color-danger,#b54a3a);background:color-mix(in srgb,var(--color-danger,#b54a3a) 18%,transparent)}
  .repo-detail{min-width:0;min-height:0;overflow:auto}.repo-detail__head{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:1.5rem 2rem 1rem;border-bottom:1px solid var(--color-border)}.repo-detail h1{margin:0;font-size:1.5rem;overflow-wrap:anywhere;flex:1 1 auto}.repo-detail__tabs{display:inline-flex;gap:.25rem;padding:.2rem;border:1px solid var(--color-border);border-radius:10px;background:var(--color-bg-raised,#141414)}.repo-detail__tabs button{padding:.25rem .65rem;border:0;border-radius:7px;background:transparent;color:var(--color-fg-muted);font:inherit;font-size:.8rem;cursor:pointer}.repo-detail__tabs button.repo-tab--on{background:color-mix(in srgb,var(--color-accent) 18%,var(--color-bg));color:var(--color-accent);font-weight:600}.repo-detail__body{padding:1.5rem 2rem}.repo-empty{padding:1rem;margin:0}.repo-error{color:var(--color-danger)}
  .repo-sidebar__foot{flex:none;border-top:1px solid var(--color-border);padding:.45rem .6rem}
  .repo-help-btn{display:flex;align-items:center;justify-content:center;gap:.45rem;width:100%;padding:.45rem .55rem;border:0;border-radius:var(--radius-md,6px);background:transparent;color:var(--color-fg-muted);font:inherit;font-size:.82rem;line-height:1;cursor:pointer}

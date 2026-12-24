@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	platformdb "github.com/quests-inc/quests/go/internal/platform/db"
 	"github.com/quests-inc/quests/go/internal/platform/egress"
@@ -38,16 +39,24 @@ type Handler struct {
 	Quota         int64
 }
 type Record struct {
-	CloneURL string `json:"clone_url"`
-	Slug     string `json:"slug"`
-	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	Kind     string `json:"kind"`
-	URL      string `json:"url"`
-	Branch   string `json:"branch"`
-	HasToken bool   `json:"has_token"`
-	Bytes    int64  `json:"bytes"`
-	Links    []Link `json:"links"`
+	CloneURL         string  `json:"clone_url"`
+	Slug             string  `json:"slug"`
+	ID               int64   `json:"id"`
+	Title            string  `json:"title"`
+	Kind             string  `json:"kind"`
+	URL              string  `json:"url"`
+	Branch           string  `json:"branch"`
+	HasToken         bool    `json:"has_token"`
+	Bytes            int64   `json:"bytes"`
+	Links            []Link  `json:"links"`
+	LastCommitSHA    string  `json:"last_commit_sha,omitempty"`
+	LastCommitTitle  string  `json:"last_commit_title,omitempty"`
+	LastCommitAuthor string  `json:"last_commit_author,omitempty"`
+	LastCommitAt     *string `json:"last_commit_at,omitempty"`
+	ActiveBranch     string  `json:"active_branch,omitempty"`
+	BranchesCount    int     `json:"branches_count,omitempty"`
+	LastSyncedAt     *string `json:"last_synced_at,omitempty"`
+	LastSyncError    string  `json:"last_sync_error,omitempty"`
 }
 type Link struct {
 	Kind string `json:"kind"`
@@ -88,6 +97,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/repositories/{id}/links", h.link)
 	mux.HandleFunc("DELETE /api/repositories/{id}/links", h.unlink)
 	mux.HandleFunc("GET /api/repositories/{id}/browse", h.browse)
+	mux.HandleFunc("GET /api/repositories/{id}/readme", h.readme)
 	mux.HandleFunc("GET /api/repositories/{id}/pipelines", h.pipelines)
 	mux.HandleFunc("GET /api/repositories/{id}/git/{path...}", h.transport)
 	mux.HandleFunc("POST /api/repositories/{id}/git/{path...}", h.transport)
@@ -114,7 +124,13 @@ func (h *Handler) get(r *http.Request) (Record, error) {
 	return repo, err
 }
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.QueryContext(r.Context(), `SELECT id,title,kind,url,branch,EXISTS(SELECT 1 FROM repository_token rt WHERE rt.repository_id=repository.id)  ,slug FROM repository ORDER BY id`)
+	rows, err := h.DB.QueryContext(r.Context(), `
+		SELECT id,title,kind,url,branch,
+		       EXISTS(SELECT 1 FROM repository_token rt WHERE rt.repository_id=repository.id),
+		       slug,
+		       last_commit_sha,last_commit_title,last_commit_author,last_commit_at,
+		       active_branch,branches_count,last_synced_at,last_sync_error
+		FROM repository ORDER BY id`)
 	if err != nil {
 		fail(w, 500, err)
 		return
@@ -122,8 +138,19 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	repos := []Record{}
 	for rows.Next() {
 		var a Record
-		if err = rows.Scan(&a.ID, &a.Title, &a.Kind, &a.URL, &a.Branch, &a.HasToken, &a.Slug); err != nil {
+		var commitAt, syncedAt sql.NullTime
+		if err = rows.Scan(&a.ID, &a.Title, &a.Kind, &a.URL, &a.Branch, &a.HasToken, &a.Slug,
+			&a.LastCommitSHA, &a.LastCommitTitle, &a.LastCommitAuthor, &commitAt,
+			&a.ActiveBranch, &a.BranchesCount, &syncedAt, &a.LastSyncError); err != nil {
 			break
+		}
+		if commitAt.Valid {
+			s := commitAt.Time.UTC().Format(time.RFC3339)
+			a.LastCommitAt = &s
+		}
+		if syncedAt.Valid {
+			s := syncedAt.Time.UTC().Format(time.RFC3339)
+			a.LastSyncedAt = &s
 		}
 		a.Links = []Link{}
 		repos = append(repos, a)
@@ -139,8 +166,13 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	wsID := wsctx.From(r.Context())
 	for i := range repos {
 		a := &repos[i]
+		// Lazily index local repositories once on first listing (no network calls).
+		if a.Kind == "local" && a.LastSyncedAt == nil {
+			h.refreshLocalRepoCache(r.Context(), wsID, a)
+		}
 		a.CloneURL = h.cloneURL(r.Context(), *a)
 		links, e := h.DB.QueryContext(r.Context(), `SELECT owner_type,owner_id FROM repository_link WHERE repository_id=? ORDER BY owner_type,owner_id`, a.ID)
 		if e != nil {

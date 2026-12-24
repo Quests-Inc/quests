@@ -25,6 +25,7 @@
   import filter from '@/assets/icons/filter.svg?raw'
   import flag from '@/assets/icons/flag.svg?raw'
   import folder from '@/assets/icons/folder.svg?raw'
+  import gitBranch from '@/assets/icons/git-branch.svg?raw'
   import grid from '@/assets/icons/grid.svg?raw'
   import help from '@/assets/icons/help.svg?raw'
   import key from '@/assets/icons/key.svg?raw'
@@ -97,6 +98,7 @@
     search,
     flag,
     folder,
+    'git-branch': gitBranch,
     grid,
     help,
     key,

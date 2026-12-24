@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,7 +102,7 @@ func cachedRemote(ctx context.Context, key remoteKey, refresh bool, fetch func(s
 				result.Body = old.Body
 				result.ETag = old.ETag
 			} else if result.Status != http.StatusOK {
-				err = fmt.Errorf("хост репозитория вернул HTTP %d", result.Status)
+				err = formatRemoteError(result.Status, result.Body)
 			}
 			if err == nil {
 				err = json.Unmarshal(result.Body, out)
@@ -146,4 +147,61 @@ func cachedRemote(ctx context.Context, key remoteKey, refresh bool, fetch func(s
 		}
 		return nil
 	}
+}
+
+func formatRemoteError(status int, body []byte) error {
+	msg := extractRemoteMessage(body)
+	switch status {
+	case http.StatusUnauthorized:
+		if msg != "" {
+			return fmt.Errorf("токен хоста недействителен или истёк (HTTP 401: %s) — обновите токен в настройках репозитория", msg)
+		}
+		return fmt.Errorf("токен хоста недействителен или истёк (HTTP 401) — обновите токен в настройках репозитория")
+	case http.StatusForbidden:
+		if msg != "" {
+			return fmt.Errorf("нет доступа к репозиторию (HTTP 403: %s)", msg)
+		}
+		return fmt.Errorf("нет доступа к репозиторию (HTTP 403) — проверьте права токена")
+	case http.StatusNotFound:
+		if msg != "" {
+			return fmt.Errorf("репозиторий или ветка не найдены (HTTP 404: %s)", msg)
+		}
+		return fmt.Errorf("репозиторий или ветка не найдены (HTTP 404) — для приватного репо проверьте токен")
+	default:
+		if msg != "" {
+			return fmt.Errorf("хост репозитория вернул HTTP %d: %s", status, msg)
+		}
+		return fmt.Errorf("хост репозитория вернул HTTP %d", status)
+	}
+}
+
+func extractRemoteMessage(body []byte) string {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+		return ""
+	}
+	var payload struct {
+		Message          any    `json:"message"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return ""
+	}
+	var msg string
+	switch v := payload.Message.(type) {
+	case string:
+		msg = v
+	default:
+		if payload.ErrorDescription != "" {
+			msg = payload.ErrorDescription
+		} else if payload.Error != "" {
+			msg = payload.Error
+		}
+	}
+	msg = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(msg, "\n", " "), "\r", " "))
+	if len(msg) > 160 {
+		msg = msg[:160] + "…"
+	}
+	return msg
 }

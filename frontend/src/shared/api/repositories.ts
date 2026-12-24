@@ -13,6 +13,14 @@ export type Repository = {
   has_token: boolean
   bytes: number
   links: RepositoryLink[]
+  last_commit_sha?: string
+  last_commit_title?: string
+  last_commit_author?: string
+  last_commit_at?: string
+  active_branch?: string
+  branches_count?: number
+  last_synced_at?: string
+  last_sync_error?: string
 }
 export type RepositoryView = {
   limited?: boolean
@@ -29,6 +37,8 @@ export type RepositoryView = {
   }[]
   selected_commit: string
   empty: boolean
+  readme_name?: string
+  readme_path?: string
 }
 type Catalog = { items: Repository[]; quota_bytes: number }
 let catalog: Promise<Catalog> | undefined
@@ -179,4 +189,23 @@ export type PipelineQuest = {
 
 export async function listRepositoryPipelines(id: number): Promise<{ items: PipelineQuest[] }> {
   return request<{ items: PipelineQuest[] }>(`/api/repositories/${id}/pipelines`)
+}
+
+export type RepositoryReadme = {
+  path: string
+  content: string
+  truncated?: boolean
+}
+
+export async function fetchRepositoryReadme(
+  id: number,
+  branch: string,
+  path: string,
+  commit = '',
+  signal?: AbortSignal
+): Promise<RepositoryReadme> {
+  const qs = `branch=${encodeURIComponent(branch)}&path=${encodeURIComponent(path)}&commit=${encodeURIComponent(commit)}`
+  const res = await request<RepositoryReadme>(`/api/repositories/${id}/readme?${qs}`)
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  return res
 }
