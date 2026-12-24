@@ -2,6 +2,7 @@
 // Каждая мутация выполняется под `busyId`, затем индекс и версии открытой карточки перечитываются.
 import { ownerKind } from '@/entities/attachment'
 import type { RevisionRead } from '@/shared/api/knowledge.gen.ts'
+import { RevisionConfirmError, type RevisionConfirmPayload } from '@/shared/api/attachments'
 import { toast } from '@/shared/lib/toasts.svelte.ts'
 
 type Att = { id: number; owner_id: number; hidden?: boolean; comment?: string; filename?: string } & Record<
@@ -9,6 +10,7 @@ type Att = { id: number; owner_id: number; hidden?: boolean; comment?: string; f
   unknown
 >
 type Pending = { att: Att; revision: number | null }
+type RevConfirm = { att: Att; file: File; info: RevisionConfirmPayload }
 const messageOf = (e: unknown) => (e as { message?: string })?.message || String(e)
 
 export function createAttachmentOps(deps: {
@@ -23,7 +25,15 @@ export function createAttachmentOps(deps: {
     updateComment: (kind: string, ownerId: number, id: number, comment: string) => Promise<unknown>
     remove: (kind: string, ownerId: number, id: number) => Promise<unknown>
     removeRevision: (kind: string, ownerId: number, id: number, revision: number) => Promise<unknown>
-    uploadRevision: (kind: string, ownerId: number, id: number, file: File) => Promise<unknown>
+    pruneRevisions: (kind: string, ownerId: number, id: number) => Promise<{ deleted: number }>
+    uploadRevision: (
+      kind: string,
+      ownerId: number,
+      id: number,
+      file: File,
+      comment?: string,
+      opts?: { confirm?: boolean }
+    ) => Promise<unknown>
   }
 }) {
   let busyId = $state<number | null>(null)
@@ -34,6 +44,10 @@ export function createAttachmentOps(deps: {
   let revsBusy = $state(false)
   let pending = $state<Pending | null>(null)
   let deleteBusy = $state(false)
+  let prunePending = $state<Att | null>(null)
+  let pruneBusy = $state(false)
+  let revConfirm = $state<RevConfirm | null>(null)
+  let revConfirmBusy = $state(false)
   let versionFor: Att | null = null
 
   const fail = (e: unknown) => toast(messageOf(e), { kind: 'error' })
@@ -127,11 +141,91 @@ export function createAttachmentOps(deps: {
   function expectVersion(a: Att): void {
     versionFor = a
   }
+
+  function handleUploadResult(res: unknown) {
+    const r = res as { duplicate?: boolean; duplicate_revision?: number; switched?: boolean } | null
+    if (r?.duplicate) {
+      if (r.switched) {
+        toast(`Такой файл уже есть (v${r.duplicate_revision}) — переключено на него`, { kind: 'info', ttl: 2600 })
+      } else {
+        toast(`Файл полностью совпадает с текущей версией (v${r.duplicate_revision})`, { kind: 'info', ttl: 2600 })
+      }
+      return
+    }
+    toast('Новая версия загружена', { kind: 'success', ttl: 1800 })
+  }
+
+  function formatRevConfirm(info: RevisionConfirmPayload): string {
+    const fmt = (n: number) => {
+      if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} МБ`
+      if (n >= 1024) return `${Math.round(n / 1024)} КБ`
+      return `${n} Б`
+    }
+    const parts: string[] = []
+    if (info.reasons?.includes('size_ratio')) {
+      parts.push(`размер изменился в ${info.size_ratio || '>3'}× (${fmt(info.current_size)} → ${fmt(info.new_size)})`)
+    }
+    if (info.reasons?.includes('mime_changed')) {
+      parts.push(`тип файла сменился (${info.current_mime || '—'} → ${info.new_mime || '—'})`)
+    }
+    return `Загружаемая версия подозрительна: ${parts.join('; ')}. Всё равно загрузить её как новую версию?`
+  }
+
+  async function doUploadVersion(a: Att, file: File, confirm: boolean) {
+    busyId = a.id
+    try {
+      const res = await deps.api.uploadRevision(ownerKind(a), a.owner_id, a.id, file, '', confirm ? { confirm: true } : {})
+      handleUploadResult(res)
+      deps.onChanged()
+      if (deps.selectedId() === a.id) await loadRevs(a)
+      return true
+    } catch (e) {
+      if (e instanceof RevisionConfirmError && !confirm) {
+        revConfirm = { att: a, file, info: e.payload }
+        return false
+      }
+      fail(e)
+      return false
+    } finally {
+      busyId = null
+    }
+  }
+
   async function uploadVersion(file: File | undefined) {
     const a = versionFor
     versionFor = null
     if (!file || !a) return
-    await run(a, () => deps.api.uploadRevision(ownerKind(a), a.owner_id, a.id, file), 'Новая версия загружена')
+    await doUploadVersion(a, file, false)
+  }
+
+  async function confirmSuspiciousVersion() {
+    const c = revConfirm
+    if (!c) return
+    revConfirmBusy = true
+    try {
+      await doUploadVersion(c.att, c.file, true)
+    } finally {
+      revConfirmBusy = false
+      revConfirm = null
+    }
+  }
+
+  async function confirmPrune() {
+    const a = prunePending
+    if (!a) return
+    pruneBusy = true
+    try {
+      const res = await deps.api.pruneRevisions(ownerKind(a), a.owner_id, a.id)
+      const n = res?.deleted ?? 0
+      toast(n > 0 ? `Удалено старых версий: ${n}` : 'Старых версий нет', { kind: 'success', ttl: 2000 })
+      if (deps.selectedId() === a.id) await loadRevs(a)
+      deps.onChanged()
+    } catch (e) {
+      fail(e)
+    } finally {
+      pruneBusy = false
+      prunePending = null
+    }
   }
 
   return {
@@ -159,10 +253,31 @@ export function createAttachmentOps(deps: {
     get deleteBusy() {
       return deleteBusy
     },
+    get prunePending() {
+      return prunePending
+    },
+    set prunePending(v: Att | null) {
+      prunePending = v
+    },
+    get pruneBusy() {
+      return pruneBusy
+    },
+    get revConfirm() {
+      return revConfirm
+    },
+    set revConfirm(v: RevConfirm | null) {
+      revConfirm = v
+    },
+    get revConfirmBusy() {
+      return revConfirmBusy
+    },
     toggleHidden,
     makeCurrent,
     saveComment,
     confirmDelete,
+    confirmPrune,
+    confirmSuspiciousVersion,
+    formatRevConfirm,
     expectVersion,
     uploadVersion,
   }

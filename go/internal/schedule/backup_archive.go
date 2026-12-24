@@ -3,7 +3,9 @@ package schedule
 import (
 	"archive/tar"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +22,18 @@ import (
 	"github.com/quests-inc/quests/go/internal/platform/webdav"
 	"github.com/quests-inc/quests/go/internal/store"
 )
+
+type backupObject struct {
+	Path   string
+	SHA256 string
+}
+
+type archiveStats struct {
+	Bytes      int64
+	Missing    int
+	Mismatches int
+	Manifest   []string
+}
 
 // attachmentsArchiveName derives the sidecar archive name from the DB snapshot
 // filename (quests-….dump → quests-…-attachments.tar.zst).
@@ -30,31 +45,79 @@ func attachmentsArchiveName(dbFilename string) string {
 	return base + "-attachments.tar.zst"
 }
 
-// listAllWebDAVPaths collects attachment paths from every workspace of the live
-// database (row-level security shows one workspace at a time).
-func listAllWebDAVPaths(ctx context.Context, st *store.Store) ([]string, error) {
-	var out []string
+// listAllWebDAVObjects collects attachment paths and expected SHA-256 hashes
+// from every workspace of the live database (row-level security shows one workspace at a time).
+func listAllWebDAVObjects(ctx context.Context, st *store.Store) ([]backupObject, error) {
+	var out []backupObject
 	var firstErr error
-	seen := map[string]struct{}{}
+	seen := map[string]int{}
 	err := st.Identity.ForEachWorkspace(ctx, func(wctx context.Context, _ int64) {
-		paths, err := listWebDAVPaths(wctx, st.DB)
+		objs, err := listWebDAVObjects(wctx, st.DB)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			return
 		}
-		for _, p := range paths {
-			if _, ok := seen[p]; !ok {
-				seen[p] = struct{}{}
-				out = append(out, p)
+		for _, o := range objs {
+			if idx, ok := seen[o.Path]; ok {
+				if out[idx].SHA256 == "" && o.SHA256 != "" {
+					out[idx].SHA256 = o.SHA256
+				}
+				continue
 			}
+			seen[o.Path] = len(out)
+			out = append(out, o)
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, firstErr
+}
+
+func listWebDAVObjects(ctx context.Context, db *sql.DB) ([]backupObject, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT webdav_path, sha256 FROM attachment_revision WHERE webdav_path IS NOT NULL AND webdav_path != ''
+		UNION ALL
+		SELECT webdav_path, '' AS sha256 FROM attachment WHERE webdav_path IS NOT NULL AND webdav_path != ''
+		ORDER BY 1`)
+	if err != nil {
+		// Older schemas may lack sha256 or attachment_revision.
+		paths, pErr := listWebDAVPaths(ctx, db)
+		if pErr != nil {
+			return nil, pErr
+		}
+		out := make([]backupObject, len(paths))
+		for i, p := range paths {
+			out[i] = backupObject{Path: p}
+		}
+		return out, nil
+	}
+	defer rows.Close()
+
+	var out []backupObject
+	seen := map[string]int{}
+	for rows.Next() {
+		var p, sum string
+		if err := rows.Scan(&p, &sum); err != nil {
+			return nil, err
+		}
+		p = strings.TrimSpace(p)
+		sum = strings.TrimSpace(sum)
+		if p == "" {
+			continue
+		}
+		if idx, ok := seen[p]; ok {
+			if out[idx].SHA256 == "" && sum != "" {
+				out[idx].SHA256 = sum
+			}
+			continue
+		}
+		seen[p] = len(out)
+		out = append(out, backupObject{Path: p, SHA256: sum})
+	}
+	return out, rows.Err()
 }
 
 // listWebDAVPaths returns every distinct webdav_path referenced by attachment
@@ -97,45 +160,40 @@ func listWebDAVPaths(ctx context.Context, db *sql.DB) ([]string, error) {
 	return out, rows.Err()
 }
 
-// buildAttachmentsArchive writes a zstd-compressed tar of every WebDAV object
-// listed in the DB snapshot. Missing objects (404) are skipped with a log line.
-// Returns bytes written (compressed file size).
-func buildAttachmentsArchive(ctx context.Context, wd *webdav.Client, paths []string, archivePath string) (int64, error) {
-
+// buildAttachmentsArchiveVerified streams each WebDAV object into the tar.zst
+// without loading whole files into RAM, verifies SHA-256 against expected DB
+// hashes when present, and appends a sha256sums.txt manifest.
+func buildAttachmentsArchiveVerified(ctx context.Context, wd *webdav.Client, objs []backupObject, archivePath string) (archiveStats, error) {
+	var stats archiveStats
 	f, err := os.Create(archivePath)
 	if err != nil {
-		return 0, err
+		return stats, err
 	}
 	defer f.Close()
 
 	zw, err := zstd.NewWriter(f)
 	if err != nil {
-		return 0, err
+		return stats, err
 	}
 	tw := tar.NewWriter(zw)
 
-	for _, davPath := range paths {
+	for _, o := range objs {
+		davPath := o.Path
 		if err := ctx.Err(); err != nil {
 			_ = tw.Close()
 			_ = zw.Close()
-			return 0, err
+			return stats, err
 		}
-		body, err := wd.Get(ctx, davPath)
+		obj, err := wd.Open(ctx, davPath, "", "")
 		if err != nil {
 			if err == webdav.ErrNotFound {
+				stats.Missing++
 				log.Printf("backup: attachments skip missing %s", davPath)
 				continue
 			}
 			_ = tw.Close()
 			_ = zw.Close()
-			return 0, fmt.Errorf("get %s: %w", davPath, err)
-		}
-		data, readErr := io.ReadAll(body)
-		body.Close()
-		if readErr != nil {
-			_ = tw.Close()
-			_ = zw.Close()
-			return 0, fmt.Errorf("read %s: %w", davPath, readErr)
+			return stats, fmt.Errorf("get %s: %w", davPath, err)
 		}
 		name := path.Clean("/" + strings.TrimPrefix(davPath, "/"))
 		if name == "/" || name == "." {
@@ -143,39 +201,122 @@ func buildAttachmentsArchive(ctx context.Context, wd *webdav.Client, paths []str
 		} else {
 			name = strings.TrimPrefix(name, "/")
 		}
+
+		hasher := sha256.New()
+		size, _ := strconv.ParseInt(strings.TrimSpace(obj.Length), 10, 64)
+		if size > 0 {
+			hdr := &tar.Header{
+				Name:    name,
+				Mode:    0o644,
+				Size:    size,
+				ModTime: time.Now().UTC(),
+			}
+			if err := tw.WriteHeader(hdr); err != nil {
+				obj.Body.Close()
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, err
+			}
+			_, copyErr := io.Copy(tw, io.TeeReader(obj.Body, hasher))
+			obj.Body.Close()
+			if copyErr != nil {
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, fmt.Errorf("stream %s: %w", davPath, copyErr)
+			}
+		} else {
+			// Unknown Content-Length: buffer to a temp file so we never hold the whole file in RAM.
+			tmp, terr := os.CreateTemp("", "quests-backup-item-*")
+			if terr != nil {
+				obj.Body.Close()
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, terr
+			}
+			tmpPath := tmp.Name()
+			written, copyErr := io.Copy(io.MultiWriter(tmp, hasher), obj.Body)
+			obj.Body.Close()
+			if copyErr != nil {
+				_ = tmp.Close()
+				_ = os.Remove(tmpPath)
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, fmt.Errorf("read %s: %w", davPath, copyErr)
+			}
+			if _, serr := tmp.Seek(0, io.SeekStart); serr != nil {
+				_ = tmp.Close()
+				_ = os.Remove(tmpPath)
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, serr
+			}
+			hdr := &tar.Header{
+				Name:    name,
+				Mode:    0o644,
+				Size:    written,
+				ModTime: time.Now().UTC(),
+			}
+			if err := tw.WriteHeader(hdr); err != nil {
+				_ = tmp.Close()
+				_ = os.Remove(tmpPath)
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, err
+			}
+			_, copyErr = io.Copy(tw, tmp)
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+			if copyErr != nil {
+				_ = tw.Close()
+				_ = zw.Close()
+				return stats, copyErr
+			}
+		}
+
+		got := hex.EncodeToString(hasher.Sum(nil))
+		if o.SHA256 != "" && !strings.EqualFold(got, o.SHA256) {
+			stats.Mismatches++
+			log.Printf("backup: sha256 mismatch for %s: expected=%s got=%s", davPath, o.SHA256, got)
+		}
+		stats.Manifest = append(stats.Manifest, got+"  "+name)
+	}
+
+	if len(stats.Manifest) > 0 {
+		manifestBytes := []byte(strings.Join(stats.Manifest, "\n") + "\n")
 		hdr := &tar.Header{
-			Name:    name,
+			Name:    "sha256sums.txt",
 			Mode:    0o644,
-			Size:    int64(len(data)),
+			Size:    int64(len(manifestBytes)),
 			ModTime: time.Now().UTC(),
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			_ = tw.Close()
 			_ = zw.Close()
-			return 0, err
+			return stats, err
 		}
-		if _, err := tw.Write(data); err != nil {
+		if _, err := tw.Write(manifestBytes); err != nil {
 			_ = tw.Close()
 			_ = zw.Close()
-			return 0, err
+			return stats, err
 		}
 	}
 
 	if err := tw.Close(); err != nil {
 		_ = zw.Close()
-		return 0, err
+		return stats, err
 	}
 	if err := zw.Close(); err != nil {
-		return 0, err
+		return stats, err
 	}
 	if err := f.Close(); err != nil {
-		return 0, err
+		return stats, err
 	}
 	info, err := os.Stat(archivePath)
 	if err != nil {
-		return 0, err
+		return stats, err
 	}
-	return info.Size(), nil
+	stats.Bytes = info.Size()
+	return stats, nil
 }
 
 // localArchiveName derives a sidecar archive name from the DB snapshot filename

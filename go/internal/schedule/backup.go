@@ -84,17 +84,18 @@ func RunBackupOnce(ctx context.Context, st *store.Store, wd *webdav.Client, data
 	if wd != nil && wd.Configured() {
 		attName = localArchiveName(filename, "attachments")
 		attPath := filepath.Join(dir, attName)
-		var sz int64
-		paths, archErr := listAllWebDAVPaths(ctx, st)
+		var stats archiveStats
+		objs, archErr := listAllWebDAVObjects(ctx, st)
 		if archErr == nil {
-			sz, archErr = buildAttachmentsArchive(ctx, wd, paths, attPath)
+			stats, archErr = buildAttachmentsArchiveVerified(ctx, wd, objs, attPath)
 		}
 		if archErr != nil {
 			log.Printf("backup: attachments archive %s: %v", attName, archErr)
 			_ = os.Remove(attPath)
 			attName = ""
 		} else {
-			attSize = sz
+			attSize = stats.Bytes
+			reconcileStorage(ctx, wd, objs, stats, reg)
 		}
 	}
 

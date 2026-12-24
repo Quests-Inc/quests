@@ -32,6 +32,7 @@ type Attachment struct {
 	Hidden              bool
 	Transcript          string // voice-note draft; "" = not recognized. Belongs to the card, cleared when a new revision lands.
 	RevisionCount       int    // filled by list/get helpers; not a DB column
+	SHA256              string // hex digest stored on revision 1 during CreateAttachment; not a DB column
 }
 
 // AttachmentRevision is one immutable version of the file on WebDAV.
@@ -48,6 +49,7 @@ type AttachmentRevision struct {
 	UploadedAt          time.Time
 	ScanStatus          string
 	ScannedAt           *time.Time
+	SHA256              string
 }
 
 // AttachmentRead is an attachment as the API sends it. WebDAVPath is deliberately absent.
@@ -81,6 +83,7 @@ type RevisionRead struct {
 	ScanStatus          string  `json:"scan_status"`
 	ScannedAt           *string `json:"scanned_at"`
 	IsCurrent           bool    `json:"is_current"`
+	SHA256              string  `json:"sha256,omitempty"`
 }
 
 const attachmentCols = `id, owner_type, owner_id, filename, webdav_path, size_bytes,
@@ -88,7 +91,7 @@ const attachmentCols = `id, owner_type, owner_id, filename, webdav_path, size_by
 	current_revision, hidden, transcript`
 
 const revisionCols = `id, attachment_id, revision, filename, webdav_path, size_bytes,
-	content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at`
+	content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at, sha256`
 
 func scanAttachment(row rowScanner) (Attachment, error) {
 	var a Attachment
@@ -121,7 +124,7 @@ func scanRevision(row rowScanner) (AttachmentRevision, error) {
 	var uploaded string
 	var scanned sql.NullString
 	err := row.Scan(&r.ID, &r.AttachmentID, &r.Revision, &r.Filename, &r.WebDAVPath, &r.SizeBytes,
-		&r.ContentTypeDeclared, &r.ContentTypeDetected, &r.Comment, &uploaded, &r.ScanStatus, &scanned)
+		&r.ContentTypeDeclared, &r.ContentTypeDetected, &r.Comment, &uploaded, &r.ScanStatus, &scanned, &r.SHA256)
 	if err != nil {
 		return r, err
 	}
@@ -164,6 +167,7 @@ func RevisionToRead(r AttachmentRevision, current int) RevisionRead {
 		ContentTypeDeclared: r.ContentTypeDeclared, ContentTypeDetected: r.ContentTypeDetected,
 		Comment: r.Comment, UploadedAt: timeutil.ToUTCISO(&r.UploadedAt), ScanStatus: r.ScanStatus,
 		ScannedAt: timeutil.ToUTCISO(r.ScannedAt), IsCurrent: r.Revision == current,
+		SHA256: r.SHA256,
 	}
 }
 
@@ -171,10 +175,27 @@ func (s *Store) fillRevisionCounts(ctx context.Context, rows []Attachment) error
 	if len(rows) == 0 {
 		return nil
 	}
-	for i := range rows {
-		n, err := s.CountAttachmentRevisions(ctx, rows[i].ID)
-		if err != nil {
+	qRows, err := s.DB.QueryContext(ctx, `SELECT attachment_id, COUNT(*) FROM attachment_revision GROUP BY attachment_id`)
+	if err != nil {
+		return err
+	}
+	defer qRows.Close()
+	counts := make(map[int64]int, len(rows))
+	for qRows.Next() {
+		var id int64
+		var n int
+		if err := qRows.Scan(&id, &n); err != nil {
 			return err
+		}
+		counts[id] = n
+	}
+	if err := qRows.Err(); err != nil {
+		return err
+	}
+	for i := range rows {
+		n := counts[rows[i].ID]
+		if n < 1 {
+			n = 1
 		}
 		rows[i].RevisionCount = n
 	}
@@ -295,6 +316,21 @@ func (s *Store) GetAttachmentRevision(ctx context.Context, attachmentID int64, r
 	return r, err
 }
 
+func (s *Store) FindAttachmentRevisionBySHA256(ctx context.Context, attachmentID int64, sha256Hex string) (AttachmentRevision, error) {
+	if sha256Hex == "" {
+		return AttachmentRevision{}, ErrNotFound
+	}
+	row := s.DB.QueryRowContext(ctx, `
+		SELECT `+revisionCols+`
+		FROM attachment_revision WHERE attachment_id = ? AND sha256 = ?
+		ORDER BY revision DESC LIMIT 1`, attachmentID, sha256Hex)
+	r, err := scanRevision(row)
+	if err == sql.ErrNoRows {
+		return AttachmentRevision{}, ErrNotFound
+	}
+	return r, err
+}
+
 func (s *Store) CreateAttachment(ctx context.Context, a Attachment) (Attachment, error) {
 	now := timeutil.NowUTC()
 	if a.UploadedAt.IsZero() {
@@ -331,11 +367,11 @@ func (s *Store) CreateAttachment(ctx context.Context, a Attachment) (Attachment,
 	a.ID = id
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO attachment_revision (attachment_id, revision, filename, webdav_path, size_bytes,
-			content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at, sha256)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.CurrentRevision, a.Filename, a.WebDAVPath, a.SizeBytes,
 		a.ContentTypeDeclared, a.ContentTypeDetected, a.Comment,
-		timeutil.ToDBUTC(a.UploadedAt), a.ScanStatus, scanned)
+		timeutil.ToDBUTC(a.UploadedAt), a.ScanStatus, scanned, a.SHA256)
 	if err != nil {
 		return Attachment{}, err
 	}
@@ -374,11 +410,11 @@ func (s *Store) AddAttachmentRevision(ctx context.Context, attachmentID int64, r
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO attachment_revision (attachment_id, revision, filename, webdav_path, size_bytes,
-			content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			content_type_declared, content_type_detected, comment, uploaded_at, scan_status, scanned_at, sha256)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		attachmentID, next, rev.Filename, rev.WebDAVPath, rev.SizeBytes,
 		rev.ContentTypeDeclared, rev.ContentTypeDetected, rev.Comment,
-		timeutil.ToDBUTC(rev.UploadedAt), rev.ScanStatus, scanned)
+		timeutil.ToDBUTC(rev.UploadedAt), rev.ScanStatus, scanned, rev.SHA256)
 	if err != nil {
 		return Attachment{}, nil, err
 	}

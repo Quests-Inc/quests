@@ -49,6 +49,9 @@ func (h *Handler) RegisterAttachments(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/"+seg+"/{id}/attachments/{aid}/revisions", func(w http.ResponseWriter, r *http.Request) {
 			h.postAttachmentRevision(w, r, typ)
 		})
+		mux.HandleFunc("DELETE /api/"+seg+"/{id}/attachments/{aid}/revisions", func(w http.ResponseWriter, r *http.Request) {
+			h.pruneAttachmentRevisions(w, r, typ)
+		})
 		mux.HandleFunc("DELETE /api/"+seg+"/{id}/attachments/{aid}/revisions/{rev}", func(w http.ResponseWriter, r *http.Request) {
 			h.deleteAttachmentRevision(w, r, typ)
 		})

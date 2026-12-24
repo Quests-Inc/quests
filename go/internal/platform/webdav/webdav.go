@@ -5,11 +5,13 @@ package webdav
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -263,4 +265,116 @@ func (c *Client) Stat(ctx context.Context, path string) (Info, error) {
 		}
 	}
 	return info, nil
+}
+
+// ListFiles recursively lists regular files under prefix using PROPFIND Depth: 1.
+// Returns paths relative to BaseURL (without leading slash).
+func (c *Client) ListFiles(ctx context.Context, prefix string) ([]string, error) {
+	if !c.Configured() {
+		return nil, fmt.Errorf("webdav: not configured")
+	}
+	baseParsed, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	basePath := strings.TrimRight(baseParsed.Path, "/")
+
+	root := strings.Trim(prefix, "/")
+	queue := []string{root}
+	seenDir := map[string]bool{root: true}
+	var files []string
+
+	for len(queue) > 0 {
+		dir := queue[0]
+		queue = queue[1:]
+		entries, err := c.propfindDir(ctx, dir, basePath)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) && dir == root {
+				return nil, nil
+			}
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.isDir {
+				if e.rel == dir || e.rel == "" || seenDir[e.rel] {
+					continue
+				}
+				seenDir[e.rel] = true
+				queue = append(queue, e.rel)
+			} else if e.rel != "" {
+				files = append(files, e.rel)
+			}
+		}
+	}
+	return files, nil
+}
+
+type davEntry struct {
+	rel   string
+	isDir bool
+}
+
+func (c *Client) propfindDir(ctx context.Context, dir, basePath string) ([]davEntry, error) {
+	pctx, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	target := c.BaseURL + "/"
+	if dir != "" {
+		target = c.urlFor(dir) + "/"
+	}
+	body := `<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>`
+	req, err := http.NewRequestWithContext(pctx, "PROPFIND", target, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Depth", "1")
+	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+	resp, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil, ErrNotFound
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusMultiStatus {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil, fmt.Errorf("webdav: PROPFIND %s: %s", dir, resp.Status)
+	}
+	var ms struct {
+		Responses []struct {
+			Href     string `xml:"href"`
+			PropStat []struct {
+				Prop struct {
+					ResourceType struct {
+						Collection *struct{} `xml:"collection"`
+					} `xml:"resourcetype"`
+				} `xml:"prop"`
+			} `xml:"propstat"`
+		} `xml:"response"`
+	}
+	if err := xml.NewDecoder(resp.Body).Decode(&ms); err != nil {
+		return nil, fmt.Errorf("webdav: PROPFIND decode %s: %w", dir, err)
+	}
+	var out []davEntry
+	for _, r := range ms.Responses {
+		u, err := url.Parse(r.Href)
+		if err != nil {
+			continue
+		}
+		p := u.Path
+		if basePath != "" && strings.HasPrefix(p, basePath) {
+			p = strings.TrimPrefix(p, basePath)
+		}
+		rel := strings.Trim(path.Clean("/"+p), "/")
+		isDir := false
+		for _, ps := range r.PropStat {
+			if ps.Prop.ResourceType.Collection != nil {
+				isDir = true
+				break
+			}
+		}
+		out = append(out, davEntry{rel: rel, isDir: isDir})
+	}
+	return out, nil
 }

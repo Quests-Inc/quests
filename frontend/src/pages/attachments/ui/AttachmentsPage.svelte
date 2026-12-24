@@ -26,6 +26,7 @@
     attachmentDownloadUrl,
     deleteAttachment,
     deleteAttachmentRevision,
+    pruneAttachmentRevisions,
     listAttachmentRevisions,
     setAttachmentCurrentRevision,
     setAttachmentHidden,
@@ -181,6 +182,7 @@
       updateComment: updateAttachmentComment,
       remove: deleteAttachment,
       removeRevision: deleteAttachmentRevision,
+      pruneRevisions: pruneAttachmentRevisions,
       uploadRevision: uploadAttachmentRevision,
     },
   })
@@ -433,6 +435,7 @@
         onSaveComment={() => ops.saveComment(a)}
         onMakeCurrent={(revision) => ops.makeCurrent(a, revision)}
         onDeleteRevision={(revision) => (ops.pending = { att: a, revision })}
+        onPruneRevisions={() => (ops.prunePending = a)}
         onCopyRef={() => copyRef(a)}
       />
 
@@ -555,7 +558,7 @@
   onCancel={grp.cancelDelete}
   onConfirm={grp.confirmDelete}
 />
-<input bind:this={versionInput} class="attpage__file-input" type="file" onchange={onVersionPick} />
+<input bind:this={versionInput} class="attpage__file-input" type="file" hidden onchange={onVersionPick} />
 
 <ConfirmModal
   open={ops.pending != null}
@@ -570,6 +573,30 @@
     if (!ops.deleteBusy) ops.pending = null
   }}
   onConfirm={ops.confirmDelete}
+/>
+
+<ConfirmModal
+  open={ops.prunePending != null}
+  title="Очистить старые версии?"
+  message={ops.prunePending
+    ? `Все старые версии файла «${ops.prunePending.filename}» будут удалены безвозвратно. Актуальная версия останется.`
+    : ''}
+  busy={ops.pruneBusy}
+  onCancel={() => {
+    if (!ops.pruneBusy) ops.prunePending = null
+  }}
+  onConfirm={ops.confirmPrune}
+/>
+
+<ConfirmModal
+  open={ops.revConfirm != null}
+  title="Новая версия сильно отличается"
+  message={ops.revConfirm ? ops.formatRevConfirm(ops.revConfirm.info) : ''}
+  busy={ops.revConfirmBusy}
+  onCancel={() => {
+    if (!ops.revConfirmBusy) ops.revConfirm = null
+  }}
+  onConfirm={ops.confirmSuspiciousVersion}
 />
 
 <ContextMenu

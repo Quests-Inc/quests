@@ -77,6 +77,26 @@ async function postForm(
   }
 }
 
+export type RevisionConfirmPayload = {
+  detail: string
+  confirmation_required: true
+  reasons: string[]
+  current_size: number
+  new_size: number
+  current_mime: string
+  new_mime: string
+  size_ratio: number
+}
+
+export class RevisionConfirmError extends Error {
+  payload: RevisionConfirmPayload
+  constructor(payload: RevisionConfirmPayload) {
+    super(payload.detail || 'Требуется подтверждение новой версии')
+    this.name = 'RevisionConfirmError'
+    this.payload = payload
+  }
+}
+
 async function readUpload(res: Response) {
   if (res.status === 401) {
     if (onUnauthorized) onUnauthorized()
@@ -96,6 +116,9 @@ async function readUpload(res: Response) {
     }
   }
   if (!res.ok) {
+    if (res.status === 409 && data?.confirmation_required) {
+      throw new RevisionConfirmError(data as RevisionConfirmPayload)
+    }
     const detail = data?.detail ?? res.statusText
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
   }
@@ -176,17 +199,19 @@ export async function uploadAttachmentRevision(
   attachmentId: number,
   file: File | Blob,
   comment = '',
-  opts: UploadOptions = {}
+  opts: UploadOptions & { confirm?: boolean } = {}
 ) {
   assertUploadSize(file)
   const body = new FormData()
   body.append('file', file)
   if (comment) body.append('comment', comment)
+  if (opts.confirm) body.append('confirm', '1')
   const path = ownerAttachmentsPath(ownerType, ownerId, attachmentId)
   const before = await listAttachmentRevisions(ownerType, ownerId, attachmentId)
     .then((d) => d.current_revision)
     .catch(() => 1)
-  return postForm(`${BASE}${path}/revisions`, body, {
+  const url = opts.confirm ? `${BASE}${path}/revisions?confirm=1` : `${BASE}${path}/revisions`
+  return postForm(url, body, {
     ...opts,
     alreadySaved: async () => {
       const data = await listAttachmentRevisions(ownerType, ownerId, attachmentId)
@@ -248,6 +273,12 @@ export function deleteAttachmentRevision(
   revision: number | string | null
 ) {
   return request(`${ownerAttachmentsPath(ownerType, ownerId, attachmentId)}/revisions/${revision}`, {
+    method: 'DELETE',
+  })
+}
+
+export function pruneAttachmentRevisions(ownerType: string, ownerId: number, attachmentId: number) {
+  return request<{ deleted: number }>(`${ownerAttachmentsPath(ownerType, ownerId, attachmentId)}/revisions`, {
     method: 'DELETE',
   })
 }

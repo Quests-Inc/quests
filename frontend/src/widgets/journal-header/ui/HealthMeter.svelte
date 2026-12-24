@@ -13,6 +13,13 @@
     const live = String(liveStatus || 'off')
     const liveLevel: Level = live === 'live' ? 'ok' : live === 'connecting' || live === 'reconnect' ? 'warn' : 'offline'
     const dbDetail = health?.detail?.components?.db?.detail
+    const davLevel = level(health?.webdav)
+    const storageComp = health?.detail?.components?.storage
+    const storageLevel = level(storageComp?.status)
+    const storageDetail = storageComp?.detail || ''
+    const effectiveDavLevel: Level = davLevel === 'ok' && storageLevel === 'warn' ? 'warn' : davLevel
+    const effectiveDavDetail =
+      davLevel === 'ok' && storageDetail ? storageDetail : health?.detail?.components?.webdav?.detail || undefined
     const mk = (key: string, label: string, lv: Level, detail?: string): Row => ({ key, label, level: lv, text: detail || STATE_TEXT[lv] })
     return [
       mk('live', 'Live', liveLevel, liveLevel === 'ok' ? 'WebSocket: live' : `WebSocket: ${live}`),
@@ -20,7 +27,7 @@
       mk('db', 'DB', level(health?.db), level(health?.db) === 'unknown' ? 'статус неизвестен' : dbDetail),
       mk('hud', 'HUD', level(health?.overlay)),
       mk('bot', 'Bot', level(health?.telegram)),
-      mk('dav', 'DAV', level(health?.webdav)),
+      mk('dav', 'DAV', effectiveDavLevel, effectiveDavDetail),
     ]
   })
 

@@ -1,13 +1,15 @@
 package knowledgehttp
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -75,18 +77,25 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 	if maxBytes <= 0 {
 		maxBytes = 25 << 20
 	}
-	raw, hdr, comment, ok := readUploadFile(w, r, maxBytes)
+	uf, ok := readUploadFileStream(w, r, maxBytes)
 	if !ok {
 		return
 	}
-	if !h.CheckQuota(w, r.Context(), int64(len(raw))) {
+	defer uf.close()
+	if !h.CheckQuota(w, r.Context(), uf.size) {
 		return
 	}
 
-	declared := strings.TrimSpace(hdr.Header.Get("Content-Type"))
-	detected := mimetype.Detect(raw).String()
+	declared := strings.TrimSpace(uf.hdr.Header.Get("Content-Type"))
+	detected := uf.detected
 
-	res, err := h.ClamAV.Scan(r.Context(), bytes.NewReader(raw))
+	scanFile, err := os.Open(uf.tmpPath)
+	if err != nil {
+		writeErr(w, 500, "could not reopen upload for scan: "+err.Error())
+		return
+	}
+	res, err := h.ClamAV.Scan(r.Context(), scanFile)
+	_ = scanFile.Close()
 	if err != nil {
 		// Unknown is not clean: refuse instead of storing an unscanned file.
 		scanFailed(w, err)
@@ -97,7 +106,7 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 		return
 	}
 
-	filename := SafeFilename(hdr.Filename)
+	filename := SafeFilename(uf.hdr.Filename)
 	storedName := uuid.NewString() + "-" + filename
 	webdavPath := fmt.Sprintf("attachments/%s-%d/%s", ownerType, ownerID, storedName)
 
@@ -105,8 +114,15 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 	if ctype == "" {
 		ctype = detected
 	}
-	if err := h.WebDAV.Put(r.Context(), webdavPath, ctype, bytes.NewReader(raw), int64(len(raw))); err != nil {
-		writeErr(w, 502, "upload to file server failed: "+err.Error())
+	putFile, err := os.Open(uf.tmpPath)
+	if err != nil {
+		writeErr(w, 500, "could not reopen upload for storage: "+err.Error())
+		return
+	}
+	putErr := h.WebDAV.Put(r.Context(), webdavPath, ctype, putFile, uf.size)
+	_ = putFile.Close()
+	if putErr != nil {
+		writeErr(w, 502, "upload to file server failed: "+putErr.Error())
 		return
 	}
 
@@ -116,13 +132,14 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 		OwnerID:             ownerID,
 		Filename:            filename,
 		WebDAVPath:          webdavPath,
-		SizeBytes:           int64(len(raw)),
+		SizeBytes:           uf.size,
 		ContentTypeDeclared: declared,
 		ContentTypeDetected: detected,
-		Comment:             comment,
+		Comment:             uf.comment,
 		UploadedAt:          now,
 		ScanStatus:          "clean",
 		ScannedAt:           &now,
+		SHA256:              uf.sha256,
 	})
 	if err != nil {
 		// Don't leave bytes behind that no row points at.
@@ -151,12 +168,28 @@ func uploadLimitLabel(maxBytes int64) string {
 	return fmt.Sprintf("%d bytes", maxBytes)
 }
 
-// readUploadFile parses the multipart upload and enforces maxBytes with an explicit 413,
-// so an over-limit file never looks like a generic malformed form or a silent disconnect.
-func readUploadFile(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, *multipart.FileHeader, string, bool) {
-	tooLarge := func() ([]byte, *multipart.FileHeader, string, bool) {
+type uploadedFile struct {
+	tmpPath  string
+	size     int64
+	sha256   string
+	detected string
+	hdr      *multipart.FileHeader
+	comment  string
+}
+
+func (u uploadedFile) close() {
+	if u.tmpPath != "" {
+		_ = os.Remove(u.tmpPath)
+	}
+}
+
+// readUploadFileStream parses the multipart upload and streams the file to a
+// temporary file on disk while computing its SHA-256 and sniffing MIME from the
+// first 3 KiB. No whole-file RAM buffering, and maxBytes returns an explicit 413.
+func readUploadFileStream(w http.ResponseWriter, r *http.Request, maxBytes int64) (uploadedFile, bool) {
+	tooLarge := func() (uploadedFile, bool) {
 		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds the %s upload limit", uploadLimitLabel(maxBytes)))
-		return nil, nil, "", false
+		return uploadedFile{}, false
 	}
 	if r.ContentLength > maxBytes+(1<<20) {
 		return tooLarge()
@@ -168,26 +201,76 @@ func readUploadFile(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]b
 			return tooLarge()
 		}
 		writeErr(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
-		return nil, nil, "", false
+		return uploadedFile{}, false
 	}
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "file required")
-		return nil, nil, "", false
+		return uploadedFile{}, false
 	}
 	defer file.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	tmp, err := os.CreateTemp("", "quests-upload-*")
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "could not read upload: "+err.Error())
-		return nil, nil, "", false
+		writeErr(w, http.StatusInternalServerError, "could not create temp file: "+err.Error())
+		return uploadedFile{}, false
 	}
-	if len(raw) == 0 {
+	tmpPath := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}
+
+	hasher := sha256.New()
+	var sniff [3072]byte
+	sniffN := 0
+	buf := make([]byte, 32*1024)
+	var total int64
+	limited := io.LimitReader(file, maxBytes+1)
+	for {
+		n, rerr := limited.Read(buf)
+		if n > 0 {
+			total += int64(n)
+			if total > maxBytes {
+				cleanup()
+				return tooLarge()
+			}
+			if sniffN < len(sniff) {
+				copied := copy(sniff[sniffN:], buf[:n])
+				sniffN += copied
+			}
+			if _, werr := tmp.Write(buf[:n]); werr != nil {
+				cleanup()
+				writeErr(w, http.StatusInternalServerError, "could not buffer upload: "+werr.Error())
+				return uploadedFile{}, false
+			}
+			_, _ = hasher.Write(buf[:n])
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			cleanup()
+			writeErr(w, http.StatusBadRequest, "could not read upload: "+rerr.Error())
+			return uploadedFile{}, false
+		}
+	}
+	if total == 0 {
+		cleanup()
 		writeErr(w, http.StatusBadRequest, "empty file")
-		return nil, nil, "", false
+		return uploadedFile{}, false
 	}
-	if int64(len(raw)) > maxBytes {
-		return tooLarge()
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		writeErr(w, http.StatusInternalServerError, "could not finalize upload buffer: "+err.Error())
+		return uploadedFile{}, false
 	}
-	return raw, hdr, strings.TrimSpace(r.FormValue("comment")), true
+	return uploadedFile{
+		tmpPath:  tmpPath,
+		size:     total,
+		sha256:   hex.EncodeToString(hasher.Sum(nil)),
+		detected: mimetype.Detect(sniff[:sniffN]).String(),
+		hdr:      hdr,
+		comment:  strings.TrimSpace(r.FormValue("comment")),
+	}, true
 }

@@ -24,6 +24,7 @@
     onSaveComment,
     onMakeCurrent,
     onDeleteRevision,
+    onPruneRevisions,
     onCopyRef,
   }: {
     a: AttachmentView
@@ -43,6 +44,7 @@
     onSaveComment: () => void
     onMakeCurrent: (revision: number) => void
     onDeleteRevision: (revision: number) => void
+    onPruneRevisions: () => void
     onCopyRef: () => void
   } = $props()
 </script>
@@ -52,7 +54,14 @@
         <button type="button" class="attpage__back" onclick={onClose} aria-label="Закрыть">
           <Icon name="close" size={16} />
         </button>
-        <span class="attpage__pref">attachment={a.id}</span>
+        <button
+          type="button"
+          class="attpage__pref attpage__pref--btn"
+          title="Копировать attachment={a.id}"
+          onclick={onCopyRef}
+        >
+          <Icon name="copy" size={11} /> attachment={a.id}
+        </button>
       </div>
 
       <div class="attpage__preview" class:attpage__preview--hidden={a.hidden}>
@@ -108,7 +117,19 @@
         onblur={onSaveComment}
       ></textarea>
 
-      <div class="attpage__lbl">Версии ({revs.length || a.revision_count || 1})</div>
+      <div class="attpage__lbl attpage__lbl--row">
+        <span>Версии ({revs.length || a.revision_count || 1})</span>
+        {#if (revs.length || a.revision_count || 1) > 1}
+          <button
+            type="button"
+            class="attpage__prune"
+            disabled={busy}
+            onclick={onPruneRevisions}
+          >
+            Очистить старые
+          </button>
+        {/if}
+      </div>
       {#if revsBusy && revs.length === 0}
         <p class="attpage__muted">загрузка…</p>
       {:else}
@@ -153,10 +174,6 @@
         version={`${a.revision}-${a.hidden}-${a.uploaded_at}`}
         labelClass="attpage__lbl"
       />
-
-      <button type="button" class="attpage__link attpage__copy" onclick={onCopyRef}>
-        <Icon name="copy" size={12} /> Копировать attachment={a.id}
-      </button>
     </aside>
 
 <style>
@@ -193,6 +210,51 @@
     font-family: var(--font-mono, monospace);
     font-size: var(--text-xs, 0.75rem);
     color: var(--color-fg-muted, #9a9a9a);
+  }
+
+  .attpage__pref--btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.35rem;
+    border: 0;
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .attpage__pref--btn:hover {
+    color: var(--color-accent, #c9a227);
+    background: color-mix(in srgb, var(--color-fg, #e8e8e8) 8%, transparent);
+  }
+
+  .attpage__lbl--row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .attpage__prune {
+    padding: 0.1rem 0.35rem;
+    border: 0;
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    font: inherit;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    text-transform: none;
+    color: var(--color-danger, #b54a3a);
+    cursor: pointer;
+  }
+
+  .attpage__prune:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-danger, #b54a3a) 14%, transparent);
+  }
+
+  .attpage__prune:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .attpage__back {

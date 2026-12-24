@@ -83,6 +83,58 @@ func (s *Store) DeleteAttachmentRevision(ctx context.Context, attachmentID int64
 	return rev.WebDAVPath, nil
 }
 
+// PruneOldAttachmentRevisions removes every non-current revision for attachmentID
+// and returns their WebDAV paths for cleanup.
+func (s *Store) PruneOldAttachmentRevisions(ctx context.Context, attachmentID int64) ([]string, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var curRev int
+	err = tx.QueryRowContext(ctx, `SELECT current_revision FROM attachment WHERE id = ?`, attachmentID).Scan(&curRev)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx,
+		`SELECT webdav_path FROM attachment_revision WHERE attachment_id = ? AND revision <> ?`,
+		attachmentID, curRev)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		paths = append(paths, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM attachment_revision WHERE attachment_id = ? AND revision <> ?`,
+		attachmentID, curRev); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return paths, nil
+}
+
 func (s *Store) DeleteAttachment(ctx context.Context, id int64) error {
 	// CASCADE on attachment_revision when FK is present; also explicit so the rows go even where a constraint was dropped.
 	_, _ = s.DB.ExecContext(ctx, `DELETE FROM attachment_revision WHERE attachment_id = ?`, id)

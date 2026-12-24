@@ -30,6 +30,7 @@ export interface Attachment {
   Hidden: boolean;
   Transcript: string; // voice-note draft; "" = not recognized. Belongs to the card, cleared when a new revision lands.
   RevisionCount: number /* int */; // filled by list/get helpers; not a DB column
+  SHA256: string; // hex digest stored on revision 1 during CreateAttachment; not a DB column
 }
 /**
  * AttachmentRevision is one immutable version of the file on WebDAV.
@@ -47,6 +48,7 @@ export interface AttachmentRevision {
   UploadedAt: string;
   ScanStatus: string;
   ScannedAt?: string;
+  SHA256: string;
 }
 /**
  * AttachmentRead is an attachment as the API sends it. WebDAVPath is deliberately absent.
@@ -82,6 +84,7 @@ export interface RevisionRead {
   scan_status: string;
   scanned_at?: string;
   is_current: boolean;
+  sha256?: string;
 }
 
 //////////
