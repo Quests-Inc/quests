@@ -448,6 +448,10 @@ export interface JobFilter {
    * RunID: the jobs of one script run (its Code nodes).
    */
   RunID: number /* int64 */;
+  /**
+   * BeforeID: keyset pagination, return jobs with id < BeforeID.
+   */
+  BeforeID: number /* int64 */;
   Limit: number /* int */;
 }
 

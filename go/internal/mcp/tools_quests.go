@@ -205,11 +205,11 @@ func questTools(c *Client) []Tool {
 		Automated     *bool   `json:"automated,omitempty" desc:"fewer overlay toasts"`
 		SortOrder     *int    `json:"sort_order,omitempty"`
 		deadlineFields
-		Category  string   `json:"category,omitempty" desc:"id or name; ignored when questline is given (it inherits)"`
-		Questline string   `json:"questline" desc:"REQUIRED: id or name of the project this quest belongs to (list_questlines), or \"none\" to deliberately leave it standalone"`
+		Category  string    `json:"category,omitempty" desc:"id or name; ignored when questline is given (it inherits)"`
+		Questline string    `json:"questline" desc:"REQUIRED: id or name of the project this quest belongs to (list_questlines), or \"none\" to deliberately leave it standalone"`
 		Steps     []*stepIn `json:"steps,omitempty"`
-		TagIDs    []int64  `json:"tag_ids,omitempty" desc:"pick from list_tags, max 5; a quest without tags is usually a miss"`
-		Quiet     *bool    `json:"quiet,omitempty" desc:"default true: no overlay toast"`
+		TagIDs    []int64   `json:"tag_ids,omitempty" desc:"pick from list_tags, max 5; a quest without tags is usually a miss"`
+		Quiet     *bool     `json:"quiet,omitempty" desc:"default true: no overlay toast"`
 	}
 	create := Typed("create_quest", "Create a quest (optionally with steps). Returns {id, ok, workspace, status, progress_label}.",
 		func(ctx context.Context, a createArgs) (any, error) {
