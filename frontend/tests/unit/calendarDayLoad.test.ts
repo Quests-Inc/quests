@@ -49,3 +49,24 @@ test('day load puts an event on the board for its start day', () => {
   expect(load.eventRows[0].id).toBe(7)
   expect(buildDayLoad('2026-11-13', [], events).eventRows).toHaveLength(0)
 })
+
+test('all-day event does not spill onto the adjacent day boards', () => {
+  const start = new Date(2026, 11, 26, 0, 0, 0, 0).toISOString()
+  const end = new Date(2026, 11, 27, 0, 0, 0, 0).toISOString()
+  const events = [
+    {
+      id: 8,
+      title: 'ДР отца',
+      color: '#b54a3a',
+      icon: 'crown',
+      all_day: true,
+      starts_at: start,
+      ends_at: end,
+    } as EventRead,
+  ]
+  expect(buildDayLoad('2026-12-25', [], events).eventRows).toHaveLength(0)
+  const day = buildDayLoad('2026-12-26', [], events)
+  expect(day.eventRows).toHaveLength(1)
+  expect(day.eventRows[0].point).toBe(false)
+  expect(buildDayLoad('2026-12-27', [], events).eventRows).toHaveLength(0)
+})

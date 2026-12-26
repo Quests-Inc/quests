@@ -27,6 +27,18 @@ test('clipping keeps the part of a window that falls on the day', () => {
   const inside = clipToDay({ start: at(10), end: at(12) }, start, end)
   expect(inside?.point).toBe(false)
   expect(clipToDay({ start: at(10), end: at(9) }, start, end)).toBeNull()
+  // Intervals use half-open [start, end): ending at midnight does not spill onto the next day.
+  const prevEnd = clipToDay({ start: new Date(2026, 10, 11, 0, 0), end: start }, start, end)
+  expect(prevEnd).toBeNull()
+  const nextStart = clipToDay({ start: end, end: new Date(2026, 10, 13, 0, 0) }, start, end)
+  expect(nextStart).toBeNull()
+  // True point events keep [dayStart, dayEnd).
+  expect(clipToDay({ start, end: start }, start, end)).toEqual({
+    startMs: start.getTime(),
+    endMs: start.getTime(),
+    point: true,
+  })
+  expect(clipToDay({ start: end, end }, start, end)).toBeNull()
 })
 
 test('bar captions name an all-day event and a finished quest', () => {

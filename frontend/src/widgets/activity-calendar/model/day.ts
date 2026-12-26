@@ -97,10 +97,17 @@ export function actualWindow(
 }
 
 export function clipToDay(win: { start: Date; end: Date }, dayStart: Date, dayEnd: Date) {
-  const s = Math.max(win.start.getTime(), dayStart.getTime())
-  const e = Math.min(win.end.getTime(), dayEnd.getTime())
-  if (e < s) return null
-  if (e === s) return { startMs: s, endMs: s, point: true }
+  const ds = dayStart.getTime()
+  const de = dayEnd.getTime()
+  const ws = win.start.getTime()
+  const we = win.end.getTime()
+  if (ws === we) {
+    if (ws < ds || ws >= de) return null
+    return { startMs: ws, endMs: ws, point: true }
+  }
+  const s = Math.max(ws, ds)
+  const e = Math.min(we, de)
+  if (e <= s) return null
   return { startMs: s, endMs: e, point: false }
 }
 
