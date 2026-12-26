@@ -68,6 +68,9 @@ export function renderRefTextHtml(source: string, opts: { labels?: Record<string
 }
 
 export function parseRefHref(href: string) {
+  // Only application-relative query links navigate entities; an external URL
+  // may coincidentally have a note/quest query parameter.
+  if (!href.startsWith('?') && !href.startsWith('/?')) return null
   try {
     const u = new URL(href, 'http://local')
     for (const kind of REF_KINDS) {

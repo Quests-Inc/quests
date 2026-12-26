@@ -157,7 +157,7 @@ export function createJournalDesk(deps: {
     }
   }
 
-  const multi = createMultiSelect({ current: () => deps.getSelectedId() })
+  const multi = createMultiSelect()
   // Перезагрузка списка или удаление не оставляют в выделении квесты, которых уже нет.
   $effect.root(() => {
     $effect(() => {

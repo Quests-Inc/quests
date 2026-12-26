@@ -206,6 +206,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if err != nil {
 		return err
 	}
+	collectHints(ctx, data)
 	if out == nil || len(data) == 0 {
 		return nil
 	}

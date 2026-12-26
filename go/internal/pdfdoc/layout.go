@@ -39,16 +39,17 @@ var (
 
 // style is the look of a run of text.
 type style struct {
-	fam       string
-	bold      bool
-	italic    bool
-	size      float64 // pt
-	color     rgb
-	bg        *rgb
-	link      string // external URL: becomes a link annotation
-	internal  int
-	strike    bool
-	underline bool
+	fam         string
+	bold        bool
+	italic      bool
+	size        float64 // pt
+	color       rgb
+	bg          *rgb
+	link        string // external URL: becomes a link annotation
+	internal    int
+	strike      bool
+	underline   bool
+	literalRefs bool // authored link captions must not be relabelled
 }
 
 func (s style) fpdfStyle() string {

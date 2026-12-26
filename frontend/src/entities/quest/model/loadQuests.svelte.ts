@@ -53,11 +53,6 @@ function commit(list: QuestRead[], held: Map<string, Set<number>>) {
   setQuests(list)
 }
 
-function heldByWanted(id: number) {
-  for (const slice of wanted()) if (loaded.get(slice.key)?.has(id)) return true
-  return false
-}
-
 async function fetchSlice(slice: QuestSlice, force: boolean) {
   const existing = inflight.get(slice.key)
   if (existing && !force) return existing
@@ -105,25 +100,49 @@ export function questWatch(id: string, slices: QuestSlice[]) {
 
 /** Перечитать срезы, которые сейчас кому-то нужны, и число замороженных. */
 export async function refreshQuests(selectedId?: number | null) {
-  const want = new Set(wanted().map((slice) => slice.key))
-  const drops = [...loaded.keys()].filter((key) => !want.has(key) && !key.startsWith('ids:'))
-  if (drops.length) {
-    await enqueue((): void => {
-      let list = serverQuests()
-      let held: Map<string, Set<number>> = loaded
-      for (const key of drops) {
-        const applied = applyQuestSlice(list, held, key, [])
-        applied.held.delete(key)
-        list = applied.list
-        held = applied.held
-        if (key === 'frozen') questHold.frozenLoaded = false
-      }
-      commit(list, held)
-    })
-  }
-  await Promise.all(wanted().map((slice) => fetchSlice(slice, true)))
+  const slices = wanted()
+  // Hold the current card before any concurrent watcher can replace its old slice.
+  // Release it on the next refresh after selection changes.
+  await enqueue((): void => {
+    loaded.set('selection', new Set([...(loaded.get('selection') ?? []), ...(selectedId == null ? [] : [selectedId])]))
+  })
+  await Promise.all([...inflight.values()])
+  const [pages, selectedRows] = await Promise.all([
+    Promise.all(slices.map((slice) => listQuests({ status: slice.status, failureInbox: slice.failureInbox }))),
+    selectedId == null ? Promise.resolve([] as QuestRead[]) : listQuests({ ids: [selectedId] }),
+  ])
+  await enqueue((): void => {
+    let list = serverQuests()
+    let held: Map<string, Set<number>> = loaded
+    const want = new Set(slices.map((slice) => slice.key))
+    const changes: [string, QuestRead[]][] = slices.map((slice, i) => [slice.key, pages[i]])
+    changes.push(['selection', selectedRows])
+    for (const key of loaded.keys()) {
+      if (!want.has(key) && key !== 'selection' && !key.startsWith('ids:')) changes.push([key, []])
+    }
+    // Register all incoming memberships before dropping outgoing ones: moving
+    // between open/frozen/failed/history must never temporarily evict a card.
+    held = new Map(held)
+    for (const [key, rows] of changes) {
+      const ids = new Set(held.get(key) ?? [])
+      for (const row of rows) ids.add(row.id)
+      held.set(key, ids)
+    }
+    for (const [key, rows] of changes) {
+      const applied = applyQuestSlice(list, held, key, rows)
+      list = applied.list
+      held = applied.held
+      if (!want.has(key) && key !== 'selection' && !key.startsWith('ids:')) held.delete(key)
+    }
+    if (selectedId != null && !selectedRows.some((row) => row.id === selectedId)) {
+      // A deleted/inaccessible selection must not survive via a cached id slice.
+      list = list.filter((row) => row.id !== selectedId)
+      for (const ids of held.values()) ids.delete(selectedId)
+    }
+    commit(list, held)
+    questHold.frozenLoaded = want.has('frozen')
+  })
   await refreshFrozenCount()
-  if (selectedId != null && !heldByWanted(selectedId)) await ensureQuestIds([selectedId], { force: true })
 }
 
 /** Догрузить карточки, которых ещё нет (поиск, прямая ссылка). Параллельные вызовы делят один запрос на id. */

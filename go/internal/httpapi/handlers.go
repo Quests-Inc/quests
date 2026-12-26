@@ -96,7 +96,7 @@ type Server struct {
 }
 
 func (s *Server) Handler() http.Handler {
-	h := s.secure(s.cors(s.requireAuth(s.withWorkspace(s.routes()))))
+	h := s.secure(s.cors(s.requireAuth(s.withWorkspace(s.referenceHints(s.routes())))))
 	if s.Metrics != nil {
 		h = s.Metrics.Middleware(h)
 	}

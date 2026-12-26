@@ -235,7 +235,7 @@ func templateTools(c *Client) []Tool {
 		if err := c.Do(ctx, http.MethodDelete, fmt.Sprintf("/api/templates/%d", a.ID), nil, nil, nil); err != nil {
 			return nil, err
 		}
-		return ok(ctx, c, a.ID, map[string]any{"deleted": true}), nil
+		return ok(ctx, c, a.ID, map[string]any{"deleted": true, "trashed": true}), nil
 	})
 
 	type dryArgs struct {

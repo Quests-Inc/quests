@@ -639,6 +639,57 @@ func TestCreateTemplateNeedsAnExplicitQuestline(t *testing.T) {
 	}
 }
 
+func TestRecoverableDeletes(t *testing.T) {
+	for _, tc := range []struct{ name, args, path string }{
+		{"delete_quest", `{"id":5}`, "/api/quests/5"},
+		{"delete_note", `{"id":5}`, "/api/notes/5"},
+		{"script", `{"action":"delete","id":5}`, "/api/scripts/5"},
+		{"hook", `{"action":"delete","id":5}`, "/api/hooks/5"},
+		{"delete_template", `{"id":5}`, "/api/templates/5"},
+		{"delete_questline", `{"id":5}`, "/api/questlines/5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeAPI{routes: map[string]string{"DELETE " + tc.path: ""}}
+			s, _ := newTestServer(t, f)
+			text, isErr := result(t, rpc(t, s, call(1, tc.name, tc.args))[0])
+			if isErr || !strings.Contains(text, `"trashed":true`) || !strings.Contains(text, `"workspace":"Основное"`) {
+				t.Fatalf("soft delete: %s", text)
+			}
+			for i, req := range f.seen {
+				if strings.HasPrefix(req, "DELETE ") && f.hdrs[i].Get(WorkspaceHeader) != "1" {
+					t.Fatalf("delete must target the active workspace: %v", f.hdrs[i])
+				}
+			}
+		})
+	}
+}
+
+func TestDeleteQuestValidationQuietAndErrors(t *testing.T) {
+	f := &fakeAPI{routes: map[string]string{"DELETE /api/quests/5": ""}, fail: map[string]int{"DELETE /api/quests/6": 403}}
+	s, _ := newTestServer(t, f)
+	resps := rpc(t, s,
+		call(1, "delete_quest", `{"id":0}`),
+		call(2, "delete_quest", `{"id":-1}`),
+		call(3, "delete_quest", `{"id":5}`),
+		call(4, "delete_quest", `{"id":5,"quiet":false}`),
+		call(5, "delete_quest", `{"id":6}`),
+	)
+	for _, i := range []int{0, 1, 4} {
+		if text, isErr := result(t, resps[i]); !isErr {
+			t.Fatalf("request %d must fail: %s", i, text)
+		}
+	}
+	var deletes []string
+	for _, req := range f.seen {
+		if strings.HasPrefix(req, "DELETE ") {
+			deletes = append(deletes, req)
+		}
+	}
+	if got := strings.Join(deletes, "\n"); got != "DELETE /api/quests/5?quiet=1&source=mcp\nDELETE /api/quests/5?source=mcp\nDELETE /api/quests/6?quiet=1&source=mcp" {
+		t.Fatalf("invalid ids must not reach the API; quiet must be preserved: %s", got)
+	}
+}
+
 func TestTrashToolListsAndRestores(t *testing.T) {
 	f := &fakeAPI{routes: map[string]string{
 		"GET /api/trash/quests":           `[{"kind":"quest","id":5,"title":"q","deleted_at":"2026-10-17T10:00:00Z"}]`,

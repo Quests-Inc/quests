@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { renderMarkdown } from '@/shared/lib/markdown.ts'
 import { markSpanTargets } from '@/shared/lib/markdownSpanMark.ts'
-import { fragmentQuote, scrollFragment } from '@/shared/lib/markdownSpans.ts'
+import { fragmentQuote, refQuotes, scrollFragment } from '@/shared/lib/markdownSpans.ts'
 import { findMarkdownTarget } from '@/shared/lib/markdownTargets.ts'
 import { parseRefHref } from '@/shared/lib/refs.ts'
 
@@ -63,4 +63,28 @@ test('a table-row fragment quotes the row and stays one link', () => {
   expect(findMarkdownTarget(root, { table: 'spell', row: 'classes' })?.textContent).toContain('note=553')
   expect(root.querySelector('[data-md-span="light"]')?.textContent).toContain('домен')
   expect(scrollFragment(root, 'spell/classes')).toBe(true)
+})
+
+test('explicit fragment captions are not overwritten by automatic quotations', async () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('[своими **словами**](?note=1#light)')
+  document.body.append(root)
+  const action = refQuotes(root, { source: '<!-- span-id: light -->другой текст<!-- /span-id: light -->', noteId: 1 })
+  await Promise.resolve()
+  expect(root.querySelector('a')?.textContent).toBe('своими словами')
+  expect(root.querySelector('strong')?.textContent).toBe('словами')
+  action.destroy()
+  root.remove()
+})
+
+test('fragment quotations include nested block text exactly once with word boundaries', () => {
+  const wrap = (text: string) => `<!-- span-id: sample -->\n${text}\n<!-- /span-id: sample -->`
+  expect(fragmentQuote(wrap('> **Важная фраза:** собственная подпись.'), 'sample')).toBe(
+    'Важная фраза: собственная подпись.'
+  )
+  expect(fragmentQuote(wrap('> Первый абзац.\n>\n> Второй абзац.'), 'sample')).toBe('Первый абзац. Второй абзац.')
+  expect(fragmentQuote(wrap('- Первый\n  - Вложенный\n- Последний'), 'sample')).toBe('Первый Вложенный Последний')
+  expect(fragmentQuote(wrap('Обычный **жирный** текст.\n\nСледующий абзац.'), 'sample')).toBe(
+    'Обычный жирный текст. Следующий абзац.'
+  )
 })

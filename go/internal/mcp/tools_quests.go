@@ -380,6 +380,21 @@ func questTools(c *Client) []Tool {
 			return q.result(ctx, c, false), nil
 		})
 
+	type deleteArgs struct {
+		ID    int64 `json:"id"`
+		Quiet *bool `json:"quiet,omitempty" desc:"default true: no overlay toast"`
+	}
+	del := Typed("delete_quest", "Move a quest to the trash for 30 days, preserving its steps, tags, attachments and history. Restore with trash(action=restore, kind=quest, id).",
+		func(ctx context.Context, a deleteArgs) (any, error) {
+			if a.ID < 1 {
+				return nil, &Err{422, "delete needs a positive quest id"}
+			}
+			if err := c.Do(ctx, http.MethodDelete, fmt.Sprintf("/api/quests/%d", a.ID), mutationQuery(a.Quiet), nil, nil); err != nil {
+				return nil, err
+			}
+			return ok(ctx, c, a.ID, map[string]any{"deleted": true, "trashed": true}), nil
+		})
+
 	type pingArgs struct {
 		Message string  `json:"message" desc:"becomes the quest title"`
 		Details *string `json:"details,omitempty"`
@@ -408,7 +423,7 @@ func questTools(c *Client) []Tool {
 			return map[string]any{"items": rows, "total": len(rows), "workspace": c.Workspace(ctx)}, nil
 		})
 
-	return []Tool{list, get, getStep, create, update, ping, listCats}
+	return []Tool{list, get, getStep, create, update, del, ping, listCats}
 }
 
 func includeSet(inc []string, defaults ...string) map[string]bool {

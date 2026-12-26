@@ -18,8 +18,23 @@ The same sanitized renderer is used for notes and descriptions. UI explanations 
 | Table | Pipe table, column alignment | Local horizontal scroll when needed | Wrapped cells |
 | Rule | `---` | Themed line | Printed line |
 | Link | `[name](https://…)`, `note=N` etc. | Entity navigation or safe external link | Text and external links |
-| Image | `![caption](attachment=N)` | Attachment images only | Authorized attachments only |
+| Image | `![caption](?attachment=N)` | Attachment images only | Authorized attachments only |
 | Math | `$inline$`, `$$display$$` | KaTeX, local fonts | Native vector layout, embedded DejaVu fonts |
+
+Entity links support authored captions with ordinary Markdown: `[your wording](?note=123)`.
+The caption may contain emphasis and is preserved even for fragment links such as
+`[these instructions](?note=123#setup)`. Bare `note=123` still displays the entity's
+current title; bare fragment references still quote their target. Reference-style
+Markdown links work too. Link destinations and authored captions are never auto-linked again.
+
+Canonical media destinations use the same leading `?`: `![caption](?attachment=5)`
+and `![recording](?attachment=5 "audio")`. The legacy `attachment=5` form remains
+supported in the browser and PDF. Image alignment (`caption|center`) still works.
+
+Quests links, value placeholders and script insertions are inline parser tokens,
+not replacements in the Markdown source. Fenced code (backticks or tildes),
+indented code, inline code, math, existing link destinations and raw code HTML
+are excluded. Resolved titles and values are rendered as literal text.
 
 Soft newlines remain line breaks. Raw HTML is restricted; it is not an extension API. External images are not loaded.
 Of the interactive extensions researched in quest=528, exactly three were added: collapsible blocks, browser-only

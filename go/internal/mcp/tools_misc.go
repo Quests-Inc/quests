@@ -163,7 +163,7 @@ func questlineTools(c *Client) []Tool {
 			if err := c.Do(ctx, http.MethodDelete, fmt.Sprintf("/api/questlines/%d", a.ID), nil, nil, nil); err != nil {
 				return nil, err
 			}
-			return ok(ctx, c, a.ID, map[string]any{"deleted": true}), nil
+			return ok(ctx, c, a.ID, map[string]any{"deleted": true, "trashed": true}), nil
 		})
 	return []Tool{list, get, create, upd, del}
 }

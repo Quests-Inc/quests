@@ -41,6 +41,28 @@ const hover = (el: Element) => {
   el.dispatchEvent(e)
 }
 
+test('a wrapped reference preview anchors to the fragment under the pointer', async () => {
+  setRefPreviewProvider(() => ({ kind: 'note', title: 'Заметка', type: 'Заметка', meta: [] }))
+  const el = body('note=5', { labels: { 'note:5': 'Длинная ссылка' } })
+  const a = el.querySelector('a')!
+  const first = new DOMRect(700, 40, 200, 20)
+  const second = new DOMRect(20, 60, 300, 20)
+  a.getBoundingClientRect = () => new DOMRect(20, 40, 880, 40)
+  a.getClientRects = () => [first, second] as unknown as DOMRectList
+  a.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', clientX: 710, clientY: 50 }))
+  await sleep(400)
+  const card = document.querySelector<HTMLElement>('.ref-preview')!
+  expect(parseFloat(card.style.left)).toBe(Math.min(700, window.innerWidth - card.offsetWidth - 8))
+  expect(card.style.top).toBe('66px')
+  // The other line has its own anchor, rather than the union of both lines.
+  a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  a.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', clientX: 30, clientY: 70 }))
+  await sleep(400)
+  const next = document.querySelector<HTMLElement>('.ref-preview')!
+  expect(next.style.left).toBe('20px')
+  expect(next.style.top).toBe('86px')
+})
+
 test('the widgets are plain exports the shared components wire in', () => {
   expect(typeof bindRefRegistries).toBe('function')
   expect(typeof scriptEmbed).toBe('function')

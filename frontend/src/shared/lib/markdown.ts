@@ -1,12 +1,12 @@
 import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { Marked, type Tokens } from 'marked'
 
 import { highlightCode } from './codeHighlight.ts'
 import { mathExtensions, renderMathElements } from './markdownMath.ts'
 import { markSpanTargets } from './markdownSpanMark.ts'
 import { markTableTargets } from './markdownTargets.ts'
 import { REF_LINK_RE, REF_RE, refHref } from './refs.ts'
-import { escapeMdInline, scriptEmbedRe, scriptFlags, scriptHref, scriptLabel } from './scriptRef.ts'
+import { scriptEmbedRe, scriptFlags, scriptHref, scriptLabel } from './scriptRef.ts'
 import { serverLimits } from './serverLimits.ts'
 
 /** Canonical language id for CSS / data-lang (aliases → primary). */
@@ -27,24 +27,56 @@ const LANG_CANON: Record<string, string> = {
   toml: 'ini',
 }
 
-marked.setOptions({ gfm: true, breaks: true })
+type RenderOptions = { labels?: Record<string, string>; values?: Record<string, string>; valuesLoading?: boolean }
 
-marked.use({
-  extensions: mathExtensions,
-  renderer: {
-    code({ text, lang }) {
-      const rawLang = String(lang || '')
-        .trim()
-        .split(/\s+/)[0]
-        .toLowerCase()
-      const canon = LANG_CANON[rawLang] || rawLang
-      const highlighted = highlightFence(text, canon || rawLang)
-      const langAttr = canon ? ` data-lang="${escapeAttr(canon)}"` : ''
-      const classAttr = canon ? ` class="hljs language-${escapeAttr(canon)}"` : ' class="hljs"'
-      return `<div class="md-codeblock"${langAttr}><pre><code${classAttr}>${highlighted}</code></pre></div>\n`
-    },
-  },
-})
+/** Extensions are inline tokens, never a rewrite of Markdown source or link destinations. */
+function markdownParser(opts: RenderOptions = {}) {
+  return new Marked(
+    { gfm: true, breaks: true },
+    {
+      extensions: [
+        ...mathExtensions,
+        {
+          name: 'quests',
+          level: 'inline',
+          start: (src) => src.search(QUEST_TOKEN_RE),
+          tokenizer(src) {
+            if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return
+            const match = QUEST_TOKEN_RE.exec(src)
+            if (match?.index !== 0) return
+            return { type: 'quests', raw: match[0], text: match[0] }
+          },
+          renderer: (token) => renderQuestToken(token.text, opts),
+        },
+      ],
+      renderer: {
+        link(token: Tokens.Link) {
+          const href = token.href
+          const title = token.title ? ` title="${escapeHtmlText(token.title)}"` : ''
+          // Explicit Markdown captions remain authored, including note fragments.
+          return `<a href="${escapeHtmlText(href)}" data-ref-caption="1"${title}>${this.parser.parseInline(token.tokens)}</a>`
+        },
+        image(token: Tokens.Image) {
+          const match = ATTACHMENT_DEST_RE.exec(token.href)
+          const src = match ? attachmentImageSrc(match[1]) : token.href
+          const title = token.title ? ` title="${escapeHtmlText(token.title)}"` : ''
+          return `<img src="${escapeHtmlText(src)}" alt="${escapeHtmlText(token.text)}"${title}>`
+        },
+        code({ text, lang }) {
+          const rawLang = String(lang || '')
+            .trim()
+            .split(/\s+/)[0]
+            .toLowerCase()
+          const canon = LANG_CANON[rawLang] || rawLang
+          const highlighted = highlightFence(text, canon || rawLang)
+          const langAttr = canon ? ` data-lang="${escapeAttr(canon)}"` : ''
+          const classAttr = canon ? ` class="hljs language-${escapeAttr(canon)}"` : ' class="hljs"'
+          return `<div class="md-codeblock"${langAttr}><pre><code${classAttr}>${highlighted}</code></pre></div>\n`
+        },
+      },
+    }
+  )
+}
 
 function highlightFence(code: string, lang: string) {
   return highlightCode(String(code ?? '').replace(/\n$/, ''), lang)
@@ -98,6 +130,8 @@ const PURIFY_OPTS = {
     'data-math',
     'data-display',
     'data-md-audio',
+    'data-ref-caption',
+    'data-value',
     'type',
     'checked',
     'disabled',
@@ -171,9 +205,8 @@ export function shapeTables(dirty: string): string {
 /** The only `<img src>` the sanitizer lets through: an attachment's inline view. */
 export const ATTACHMENT_IMAGE_SRC_RE = /^\/api\/attachments\/(\d+)\/image$/
 
-/** `![alt](attachment=N)` and `![alt](attachment=N "audio")` — images come only from
- * attachments (ClamAV-scanned at upload); the title marks a voice recording. */
-const ATTACHMENT_IMG_RE = /!\[([^\]\n]*)\]\(\s*attachment=(\d+)\s*(?:"([^"]*)")?\s*\)/g
+/** Attachment destinations accept both canonical ?attachment=N and legacy attachment=N. */
+const ATTACHMENT_DEST_RE = /^\??attachment=(\d+)$/
 
 export function attachmentImageSrc(id: number | string) {
   return `/api/attachments/${id}/image`
@@ -252,23 +285,16 @@ export type ForeignValueRef = { key: string; kind: string; id: number; name: str
 export function foreignValueRefs(source: string, limit = serverLimits.foreign_values): ForeignValueRef[] {
   const out: ForeignValueRef[] = []
   const seen = new Set<string>()
-  const parts = splitCode(source)
-  FOREIGN_MUSTACHE_RE.lastIndex = 0
-  for (let i = 0; i < parts.length; i += 2) {
-    FOREIGN_MUSTACHE_RE.lastIndex = 0
-    const shielded = shieldScripts(parts[i] ?? '')
-    for (const m of shielded.text.matchAll(FOREIGN_MUSTACHE_RE)) {
-      const key = `${m[1]}=${m[2]}.${m[3]}`
-      if (seen.has(key)) continue
-      if (seen.size >= limit) {
-        FOREIGN_MUSTACHE_RE.lastIndex = 0
-        return out
-      }
-      seen.add(key)
-      out.push({ key, kind: m[1], id: Number(m[2]), name: m[3] })
-    }
-  }
-  FOREIGN_MUSTACHE_RE.lastIndex = 0
+  const parser = markdownParser()
+  parser.walkTokens(parser.lexer(source), (token) => {
+    if (token.type !== 'quests') return
+    const m = new RegExp(`^${FOREIGN_MUSTACHE_RE.source}$`).exec(token.raw)
+    if (!m || out.length >= limit) return
+    const key = `${m[1]}=${m[2]}.${m[3]}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ key, kind: m[1], id: Number(m[2]), name: m[3] })
+  })
   return out
 }
 
@@ -281,81 +307,37 @@ function valueChip(source: string, text: string) {
   return `<span class="md-value" data-value="${escapeHtmlText(source)}">${escapeHtmlText(text)}</span>`
 }
 
-/** Script braces are one token: a `note=12` inside them must not become its own link. */
-function shieldScripts(chunk: string) {
-  const saved: string[] = []
-  const text = chunk.replace(scriptEmbedRe(), (full) => {
-    saved.push(full)
-    return `%%SCRIPT${saved.length - 1}%%`
-  })
-  return { text, saved }
-}
+// Scripts must win over the references/values inside their arguments.
+const QUEST_TOKEN_RE = new RegExp(
+  `${scriptEmbedRe().source}|${FOREIGN_MUSTACHE_RE.source}|${MUSTACHE_RE.source}|${REF_LINK_RE.source}`
+)
 
-function linkifyRefs(
-  source: string,
-  opts: { labels?: Record<string, string>; values?: Record<string, string>; valuesLoading?: boolean } = {},
-  bag: string[] = []
-) {
-  const labels = opts.labels || {}
-  const values = opts.values || {}
-  const withMdLinks = splitCode(source)
-    .map((part, i) => {
-      if (i % 2 === 1) return part
-      const shielded = shieldScripts(part)
-      const held: string[] = []
-      FOREIGN_MUSTACHE_RE.lastIndex = 0
-      let chunk = shielded.text.replace(FOREIGN_MUSTACHE_RE, (full, kind, id, name) => {
-        const key = `${kind}=${id}.${name}`
-        if (Object.prototype.hasOwnProperty.call(values, key)) {
-          const token = `⟦V${bag.length}⟧`
-          bag.push(valueChip(`${kind}=${id}.${name}`, values[key]))
-          return token
-        }
-        if (opts.valuesLoading) {
-          const token = `⟦V${bag.length}⟧`
-          bag.push(valueChip(key, '…'))
-          return token
-        }
-        const token = `%%HOLD${held.length}%%`
-        held.push(full)
-        return token
-      })
-      chunk = chunk.replace(MUSTACHE_RE, (full, name) => {
-        if (!Object.prototype.hasOwnProperty.call(values, name) && !opts.valuesLoading) return full
-        const token = `⟦V${bag.length}⟧`
-        bag.push(valueChip(name, values[name] ?? '…'))
-        return token
-      })
-      chunk = chunk
-        .replace(ATTACHMENT_IMG_RE, (_, alt, id, title) =>
-          (title || '').trim().toLowerCase() === 'audio'
-            ? `![${alt}](${attachmentImageSrc(id)} "audio")`
-            : `![${alt}](${attachmentImageSrc(id)})`
-        )
-        .replace(REF_LINK_RE, (full, noteKind, noteId, fragment, repoKind, repoId, repoPath, otherKind, otherId) => {
-          const kind = noteKind || repoKind || otherKind
-          const id = noteId || repoId || otherId
-          // A fragment link's text is the quoted piece, filled in later. The note title is not a second label.
-          let label = fragment ? full : labels[`${kind}:${id}`] || full
-          let href = refHref(kind, Number(id)) + (noteKind ? fragment || '' : '')
-          if (kind === 'repo' && repoPath) {
-            label = (labels[`repo:${id}`] || `repo=${id}`) + repoPath
-            href += `&path=${encodeURIComponent(repoPath.slice(1))}`
-          }
-          return `[${label}](${href})`
-        })
-        .replace(/%%SCRIPT(\d+)%%/g, (_, n) => shielded.saved[Number(n)] ?? '')
-        .replace(/%%HOLD(\d+)%%/g, (_, n) => held[Number(n)] ?? '')
-      // `script=12{3к8}` computes on click. `?auto` computes when shown. `?hide` shows `?` until then.
-      return chunk.replace(scriptEmbedRe(), (_, id, arg, query) => {
-        const text = String(arg).trim()
-        const flags = scriptFlags(query)
-        const label = escapeMdInline(scriptLabel(text, flags))
-        return `[${label}](${scriptHref(id, text, flags)})`
-      })
-    })
-    .join('')
-  return withMdLinks
+function renderQuestToken(raw: string, opts: RenderOptions) {
+  const script = scriptEmbedRe().exec(raw)
+  if (script?.index === 0 && script[0] === raw) {
+    const flags = scriptFlags(script[3])
+    return `<a href="${escapeHtmlText(scriptHref(script[1], script[2].trim(), flags))}">${escapeHtmlText(scriptLabel(script[2].trim(), flags))}</a>`
+  }
+  const foreign = new RegExp(`^${FOREIGN_MUSTACHE_RE.source}$`).exec(raw)
+  const own = new RegExp(`^${MUSTACHE_RE.source}$`).exec(raw)
+  if (foreign || own) {
+    const key = foreign ? `${foreign[1]}=${foreign[2]}.${foreign[3]}` : own![1]
+    if (Object.prototype.hasOwnProperty.call(opts.values ?? {}, key)) return valueChip(key, opts.values![key])
+    return opts.valuesLoading ? valueChip(key, '…') : escapeHtmlText(raw)
+  }
+  const m = new RegExp(`^${REF_LINK_RE.source}$`).exec(raw)
+  if (!m) return escapeHtmlText(raw)
+  const kind = m[1] || m[4] || m[7]
+  const id = m[2] || m[5] || m[8]
+  const fragment = m[3] || ''
+  const path = m[6] || ''
+  let label = fragment ? raw : opts.labels?.[`${kind}:${id}`] || raw
+  let href = refHref(kind, Number(id)) + fragment
+  if (kind === 'repo' && path) {
+    label = (opts.labels?.[`repo:${id}`] || `repo=${id}`) + path
+    href += `&path=${encodeURIComponent(path.slice(1))}`
+  }
+  return `<a href="${escapeHtmlText(href)}">${escapeHtmlText(label)}</a>`
 }
 
 /** Rendered notes by source and the labels their refs resolve to: switching tabs back to a note must not redo marked + DOMPurify. */
@@ -387,13 +369,11 @@ export function renderMarkdown(
     renderCache.set(key, hit)
     return hit
   }
-  const bag: string[] = []
-  let dirty = marked.parse(linkifyRefs(text, opts, bag), { async: false })
+  let dirty = markdownParser(opts).parse(text, { async: false })
   if (typeof dirty !== 'string' || typeof window === 'undefined') return ''
   ensureLinkHook()
   dirty = shapeTables(markTableTargets(markSpanTargets(dirty)))
   let html = DOMPurify.sanitize(dirty, PURIFY_OPTS)
-  if (bag.length) html = html.replace(/⟦V(\d+)⟧/g, (_, n) => bag[Number(n)] ?? '')
   html = renderMathElements(html)
   renderCache.set(key, html)
   if (renderCache.size > RENDER_CACHE_MAX) renderCache.delete(renderCache.keys().next().value as string)

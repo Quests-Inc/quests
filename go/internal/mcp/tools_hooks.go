@@ -28,7 +28,7 @@ func hookTools(c *Client) []Tool {
 		Limit          int      `json:"limit,omitempty" desc:"list: default 30, max 100"`
 		Cursor         string   `json:"cursor,omitempty" desc:"list: next from the previous page"`
 	}
-	s := Typed("hook", "For step/шаг mirror (следить за квестом, зависимость, make a quest a step of another), use follow_quest({step_id:1778,quest_id:188}); it manages the hook and script. Workspace hooks: a signal (a quest, a step, a note, a variable, an attachment changed) runs a library script. Actions: list, get, create (signals + script_id), update (any field; quest_id=0 detaches from the quest), delete, signals (the catalog: aliases, kinds, the fields each signal carries). The area (scope_kind/scope_id) and the limits keep a hook from storms. Owner-only for create/update/delete.",
+	s := Typed("hook", "For step/шаг mirror (следить за квестом, зависимость, make a quest a step of another), use follow_quest({step_id:1778,quest_id:188}); it manages the hook and script. Workspace hooks: a signal (a quest, a step, a note, a variable, an attachment changed) runs a library script. Actions: list, get, create (signals + script_id), update (any field; quest_id=0 detaches from the quest), delete (to the trash for 30 days; stops firing; restore with trash), signals (the catalog: aliases, kinds, the fields each signal carries). The area (scope_kind/scope_id) and the limits keep a hook from storms. Owner-only for create/update/delete.",
 		func(ctx context.Context, a args) (any, error) {
 			extra := map[string]any{}
 			if a.ScopeKind != nil {

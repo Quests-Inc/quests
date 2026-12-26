@@ -39,6 +39,18 @@ export function followScrollPosition(current: number, target: number, elapsedMs:
   return current + (target - current) * (1 - Math.exp(-Math.max(0, elapsedMs) / 110))
 }
 
+type ScrollAnchor = { source: number; target: number }
+
+/** A collapsed source interval maps onto one header. Changes in the viewport
+ * anchor must not pull the preview backwards while the source keeps moving. */
+export function directedScrollTarget(previous: ScrollAnchor | null, source: number, target: number): ScrollAnchor {
+  if (!previous) return { source, target }
+  if (source > previous.source) target = Math.max(previous.target, target)
+  else if (source < previous.source) target = Math.min(previous.target, target)
+  else target = previous.target
+  return { source, target }
+}
+
 /** The raw text/page owns scrolling; the preview follows the middle visible line. */
 
 /** textContent of `root` without svg <style> blobs (see the caller in syncNoteColumns). */
@@ -63,8 +75,11 @@ export function syncNoteColumns(node: HTMLElement, initial: Options) {
   let motion = 0,
     last = 0,
     destination = 0
-  function follow(preview: HTMLElement, target: number) {
-    destination = Math.max(0, Math.min(target, preview.scrollHeight - preview.clientHeight))
+  let scrollAnchor: ScrollAnchor | null = null
+  function follow(preview: HTMLElement, target: number, source: number) {
+    const bounded = Math.max(0, Math.min(target, preview.scrollHeight - preview.clientHeight))
+    scrollAnchor = directedScrollTarget(scrollAnchor, source, bounded)
+    destination = Math.max(0, Math.min(scrollAnchor.target, preview.scrollHeight - preview.clientHeight))
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       preview.scrollTop = destination
       return
@@ -156,11 +171,11 @@ export function syncNoteColumns(node: HTMLElement, initial: Options) {
     const remaining = Math.max(0, a.bottom - bottom)
     const fraction = syncAnchorFraction(passed, remaining, visible)
     if (passed <= 1) {
-      follow(preview, 0)
+      follow(preview, 0, passed)
       return
     }
     if (remaining <= 1) {
-      follow(preview, preview.scrollHeight)
+      follow(preview, preview.scrollHeight, passed)
       return
     }
     measure(ta)
@@ -253,7 +268,7 @@ export function syncNoteColumns(node: HTMLElement, initial: Options) {
     const position = from + (to - from) * anchors.fraction
     const previewTop = Math.max(box.top, p.top),
       previewBottom = Math.min(box.bottom, p.bottom)
-    follow(preview, position - (previewTop - box.top + (previewBottom - previewTop) * fraction))
+    follow(preview, position - (previewTop - box.top + (previewBottom - previewTop) * fraction), passed)
   }
   function schedule() {
     if (!frame) frame = requestAnimationFrame(sync)
@@ -263,20 +278,30 @@ export function syncNoteColumns(node: HTMLElement, initial: Options) {
     if (!(e.target instanceof Element && e.target.closest('.notes__preview'))) schedule()
   }
   node.addEventListener('scroll', sourceScroll, true)
-  const resized = schedule
+  const resized = () => {
+    scrollAnchor = null
+    schedule()
+  }
+  const toggled = () => {
+    scrollAnchor = null
+    schedule()
+  }
+  node.addEventListener('toggle', toggled, true)
   const fontsChanged = () => {
     signature = ''
+    scrollAnchor = null
     schedule()
   }
   window.addEventListener('resize', resized)
   document.fonts?.addEventListener('loadingdone', fontsChanged)
   const observer = new ResizeObserver(resized)
   observer.observe(node)
-  const changes = new MutationObserver(schedule)
+  const changes = new MutationObserver(resized)
   changes.observe(node, { childList: true, subtree: true })
   schedule()
   return {
     update(next: Options) {
+      if (next.source !== options.source || next.enabled !== options.enabled) scrollAnchor = null
       options = next
       schedule()
     },
@@ -285,6 +310,7 @@ export function syncNoteColumns(node: HTMLElement, initial: Options) {
       if (frame) cancelAnimationFrame(frame)
       page?.removeEventListener('scroll', schedule)
       node.removeEventListener('scroll', sourceScroll, true)
+      node.removeEventListener('toggle', toggled, true)
       window.removeEventListener('resize', resized)
       document.fonts?.removeEventListener('loadingdone', fontsChanged)
       observer.disconnect()

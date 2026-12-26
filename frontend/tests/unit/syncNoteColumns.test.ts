@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import {
+  directedScrollTarget,
   middleSourceOffset,
   syncAnchorFraction,
   followScrollPosition,
@@ -52,4 +53,23 @@ test('reference shifts continuously between neighbouring visual lines', () => {
   }
   expect(position(29)).toBeCloseTo(38)
   expect(position(31)).toBeCloseTo(42)
+})
+
+test('closed-block plateau never reverses the preview during a directional pass', () => {
+  let anchor = null as { source: number; target: number } | null
+  const result = [
+    [745, 718],
+    [806, 681],
+    [869, 674],
+    [930, 722],
+  ].map(([source, target]) => {
+    anchor = directedScrollTarget(anchor, source, target)
+    return anchor.target
+  })
+  expect(result).toEqual([718, 718, 718, 722])
+  anchor = directedScrollTarget(anchor, 869, 700)
+  expect(anchor.target).toBe(700)
+  anchor = directedScrollTarget(anchor, 806, 710)
+  expect(anchor.target).toBe(700)
+  expect(directedScrollTarget(null, 806, 710).target).toBe(710) // layout/toggle resets
 })

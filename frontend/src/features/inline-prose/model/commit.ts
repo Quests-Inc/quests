@@ -16,6 +16,20 @@ export async function commitQuestDescription(id: number, description: string) {
   }
 }
 
+/** Rename a quest without touching its description or steps. */
+export async function commitQuestTitle(id: number, title: string) {
+  const token = pushQuestPatch(id, { title })
+  try {
+    const saved = await updateQuest(id, { title })
+    replaceQuest(saved)
+    dropQuestPatch(id, token)
+    return saved
+  } catch (e) {
+    dropQuestPatch(id, token)
+    throw e
+  }
+}
+
 /** Save one step's description. `steps` is the quest's current list — the optimistic patch replaces it whole. */
 export async function commitStepDescription(
   questId: number,

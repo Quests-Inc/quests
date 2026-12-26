@@ -49,7 +49,7 @@ export function createNoteGroup(deps: {
   downloadMarkdown: (note: { title: string; description: string }) => void | Promise<void>
   toast: (message: string, kind: 'success' | 'error', action?: ToastAction) => void
 }) {
-  const multi = createMultiSelect({ current: () => deps.selectedId() })
+  const multi = createMultiSelect()
   let open = $state(false)
   let x = $state(0)
   let y = $state(0)

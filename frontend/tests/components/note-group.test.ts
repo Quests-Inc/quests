@@ -120,8 +120,8 @@ test('PRIVATE: поставить можно сразу, снять — толь
 })
 
 test('удаление: подтверждение с перечнем и пометкой о черновике; сбой одного не рвёт остальных', async () => {
-  const t = make(4) // открыта 4: первый Ctrl-клик берёт её с собой
-  t.pick(2, 3)
+  const t = make(4)
+  t.pick(4, 2, 3) // все три заметки выбраны явно
   t.grp.openMenu(t.ev, 3)
   await t.grp.select('delete')
   expect(t.grp.confirm?.title).toBe('Удалить заметки (3)?')

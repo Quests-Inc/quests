@@ -448,7 +448,11 @@ func (h *Handler) patchQuest(w http.ResponseWriter, r *http.Request) {
 			kind, detail, toast = "status_changed", string(beforeStatus)+" → "+string(q.Status), true
 		}
 	}
-	updated, err := h.Store.UpdateQuest(r.Context(), q, kind, detail)
+	update := h.Store.UpdateQuest
+	if _, explicitStatus := raw["status"]; explicitStatus {
+		update = h.Store.UpdateQuestManualStatus
+	}
+	updated, err := update(r.Context(), q, kind, detail)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

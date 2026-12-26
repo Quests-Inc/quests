@@ -5,11 +5,58 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/quests-inc/quests/go/internal/journal"
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 )
+
+func TestManualFailedStatusSkipsInbox(t *testing.T) {
+	s := newAttachmentServer(t, "", "", 0)
+	h := s.Handler()
+	ctx := t.Context()
+	now := timeutil.NowUTC()
+	q, err := s.Store.Journal.CreateQuest(ctx, journal.Quest{
+		Title: "manual", Status: journal.StatusActive, Significance: journal.SigCommon,
+		CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := func(body string, inbox bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/api/quests/"+strconv.FormatInt(q.ID, 10), strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("patch: %d %s", w.Code, w.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out["status"] != "failed" || out["failure_inbox"] != inbox {
+			t.Fatalf("unexpected failure state: %s", w.Body.String())
+		}
+	}
+	patch(`{"status":"failed"}`, false)
+	patch(`{"description":"edited"}`, false)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/quests/"+strconv.FormatInt(q.ID, 10)+"/steps", strings.NewReader(`{"title":"edited step"}`)))
+	if w.Code != http.StatusOK && w.Code != http.StatusCreated {
+		t.Fatalf("add step: %d %s", w.Code, w.Body.String())
+	}
+	patch(`{"description":"still read after step edit"}`, false)
+	// An automatic failure still needs acknowledgement, even after a plain edit.
+	q.Status = journal.StatusFailed
+	if _, err := s.Store.Journal.UpdateQuest(ctx, q, "quest_failed", "automatic"); err != nil {
+		t.Fatal(err)
+	}
+	patch(`{"description":"keep unread"}`, true)
+	// Explicitly choosing failed again counts as seeing the existing failure.
+	patch(`{"status":"failed"}`, false)
+	patch(`{"description":"stay read"}`, false)
+}
 
 func TestAckFailureInbox(t *testing.T) {
 	s := newAttachmentServer(t, "", "", 0)

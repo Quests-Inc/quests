@@ -369,6 +369,16 @@ func (s *Store) createQuest(ctx context.Context, q Quest, changeKind, changeDeta
 }
 
 func (s *Store) UpdateQuest(ctx context.Context, q Quest, changeKind, changeDetail string) (Quest, error) {
+	return s.updateQuest(ctx, q, changeKind, changeDetail, false)
+}
+
+// UpdateQuestManualStatus records an explicit status choice as already seen.
+// Automatic failures still enter the inbox through UpdateQuest.
+func (s *Store) UpdateQuestManualStatus(ctx context.Context, q Quest, changeKind, changeDetail string) (Quest, error) {
+	return s.updateQuest(ctx, q, changeKind, changeDetail, true)
+}
+
+func (s *Store) updateQuest(ctx context.Context, q Quest, changeKind, changeDetail string, manualStatus bool) (Quest, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Quest{}, err
@@ -395,7 +405,11 @@ func (s *Store) UpdateQuest(ctx context.Context, q Quest, changeKind, changeDeta
 			return Quest{}, err
 		}
 	}
-	if q.Status == StatusFailed {
+	if manualStatus {
+		if _, err := tx.ExecContext(ctx, `UPDATE quest_failure_inbox SET dismissed_at = ? WHERE quest_id = ? AND dismissed_at IS NULL`, timeutil.ToDBUTC(q.UpdatedAt), q.ID); err != nil {
+			return Quest{}, err
+		}
+	} else if q.Status == StatusFailed && changeKind == "quest_failed" {
 		if err := ensureFailureInboxTx(tx, ctx, q.ID, q.UpdatedAt); err != nil {
 			return Quest{}, err
 		}
@@ -437,9 +451,7 @@ func persistQuestRow(tx *sql.Tx, ctx context.Context, q Quest) error {
 	if err != nil {
 		return err
 	}
-	if q.Status == StatusFailed {
-		return ensureFailureInboxTx(tx, ctx, q.ID, q.UpdatedAt)
-	}
+	// Step edits preserve acknowledgement; they do not produce a new failure.
 	return nil
 }
 
@@ -527,7 +539,7 @@ func (s *Store) UpdateQuestComment(ctx context.Context, q Quest, changeKind, cha
 			return Quest{}, err
 		}
 	}
-	if q.Status == StatusFailed {
+	if q.Status == StatusFailed && changeKind == "quest_failed" {
 		if err := ensureFailureInboxTx(tx, ctx, q.ID, q.UpdatedAt); err != nil {
 			return Quest{}, err
 		}

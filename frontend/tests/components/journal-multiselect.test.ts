@@ -6,14 +6,36 @@ import { inRoot } from './root.svelte.ts'
 
 const order = [5, 6, 7, 8, 9]
 
-function make(current: number | null = null) {
-  let cur = current
+function make() {
   let ms!: ReturnType<typeof createMultiSelect>
   inRoot(() => {
-    ms = createMultiSelect({ current: () => cur })
+    ms = createMultiSelect()
   })
-  return { ms, open: (id: number | null) => (cur = id) }
+  return { ms }
 }
+
+test('обычное открытие и снятая точка не задают начало диапазона', () => {
+  const { ms } = make()
+  ms.click({}, 5, order)
+  ms.click({ shiftKey: true }, 7, order)
+  expect(ms.list).toEqual([7])
+  ms.click({ ctrlKey: true }, 7, order)
+  ms.click({ shiftKey: true }, 6, order)
+  expect(ms.list).toEqual([6])
+  ms.click({ shiftKey: true }, 8, order)
+  expect(ms.list).toEqual([6, 7, 8])
+})
+
+test('исчезнувшая точка диапазона и Ctrl+A не оставляют старый якорь', () => {
+  const { ms } = make()
+  ms.click({ ctrlKey: true }, 5, order)
+  ms.prune((id) => id !== 5)
+  ms.click({ shiftKey: true }, 7, order)
+  expect(ms.list).toEqual([7])
+  ms.selectAll(order)
+  ms.click({ shiftKey: true }, 9, order)
+  expect(ms.list).toEqual([9])
+})
 
 test('pickRange: диапазон в любую сторону, нет в списке — только цель', () => {
   expect(pickRange(order, 6, 8)).toEqual([6, 7, 8])
@@ -21,19 +43,18 @@ test('pickRange: диапазон в любую сторону, нет в спи
   expect(pickRange(order, 99, 7)).toEqual([7])
 })
 
-test('Ctrl-клик добавляет и убирает; первый Ctrl-клик берёт с собой открытый квест', () => {
-  const { ms } = make(5)
+test('Ctrl-клик добавляет и убирает; открытый квест не входит в выделение', () => {
+  const { ms } = make()
   expect(ms.click({ ctrlKey: true }, 7, order)).toBe(true)
-  expect(ms.list.sort()).toEqual([5, 7])
+  expect(ms.list.sort()).toEqual([7])
   ms.click({ metaKey: true }, 7, order)
-  expect(ms.list).toEqual([5])
-  ms.click({ ctrlKey: true }, 5, order)
+  expect(ms.list).toEqual([])
   expect(ms.size).toBe(0)
 })
 
 test('Shift-клик: диапазон от якоря, повторный Shift пересчитывает от того же якоря', () => {
-  const { ms } = make(null)
-  expect(ms.click({}, 6, order)).toBe(false) // обычный клик задаёт якорь
+  const { ms } = make()
+  expect(ms.click({ ctrlKey: true }, 6, order)).toBe(true) // первая явная точка
   ms.click({ shiftKey: true }, 8, order)
   expect(ms.list.sort()).toEqual([6, 7, 8])
   ms.click({ shiftKey: true }, 5, order)
@@ -41,9 +62,7 @@ test('Shift-клик: диапазон от якоря, повторный Shift
 })
 
 test('Ctrl+Shift добавляет диапазон к выбранному', () => {
-  const { ms } = make(null)
-  ms.click({}, 5, order)
-  ms.click({ ctrlKey: true }, 5, order)
+  const { ms } = make()
   ms.click({ ctrlKey: true }, 5, order)
   ms.click({ ctrlKey: true, shiftKey: true }, 7, order)
   expect(ms.list.sort()).toEqual([5, 6, 7])
@@ -53,7 +72,7 @@ test('Ctrl+Shift добавляет диапазон к выбранному', (
 })
 
 test('обычный клик сбрасывает выделение и отдаёт строку вызывающему', () => {
-  const { ms } = make(null)
+  const { ms } = make()
   ms.click({ ctrlKey: true }, 6, order)
   ms.click({ ctrlKey: true }, 7, order)
   expect(ms.click({}, 9, order)).toBe(false)
@@ -61,7 +80,7 @@ test('обычный клик сбрасывает выделение и отд�
 })
 
 test('targets: группа, если квест в ней, иначе он один; prune убирает исчезнувшие', () => {
-  const { ms } = make(null)
+  const { ms } = make()
   ms.click({ ctrlKey: true }, 6, order)
   ms.click({ ctrlKey: true }, 7, order)
   expect(ms.targets(7).sort()).toEqual([6, 7])

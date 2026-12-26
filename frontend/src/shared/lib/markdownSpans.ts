@@ -77,9 +77,23 @@ function plainQuote(source: string) {
   if (typeof html !== 'string' || typeof document === 'undefined') return oneLine(source)
   const doc = document.createElement('div')
   doc.innerHTML = html
-  const blocks = [...doc.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre')]
-  const text = blocks.length ? blocks.map((n) => n.textContent || '').join(' ') : doc.textContent || ''
-  return oneLine(text)
+  // Visit each text node once: collecting textContent from both blockquote/li
+  // and their nested paragraphs counted the same text repeatedly.
+  const parts: string[] = []
+  const read = (node: Node) => {
+    if (node.nodeType === 3) {
+      parts.push(node.textContent || '')
+      return
+    }
+    const el = node as Element
+    if (el.matches?.('script,style')) return
+    const block = el.matches?.('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,div,br,ul,ol,table,tr,th,td')
+    if (block) parts.push(' ')
+    for (const child of node.childNodes) read(child)
+    if (block) parts.push(' ')
+  }
+  read(doc)
+  return oneLine(parts.join(''))
 }
 
 export function spanQuote(source: string, key: string) {
@@ -189,6 +203,7 @@ export function refQuotes(node: HTMLElement, initial: { source: string; noteId: 
     sig = next
     const mine = ++generation
     for (const a of node.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      if (a.hasAttribute('data-ref-caption')) continue
       const href = a.getAttribute('href') || ''
       const hash = href.includes('#') ? decodeURIComponent(href.slice(href.indexOf('#') + 1)) : ''
       if (!hash || !/^[a-z][a-z0-9_-]{0,63}(?:\/[a-z][a-z0-9_-]{0,63})?$/.test(hash)) continue

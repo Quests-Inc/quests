@@ -20,7 +20,7 @@ var md = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Striket
 var refRe = regexp.MustCompile(`\b(note|quest|questline|step|attachment|template)=(\d+)\b(?:#([a-z][a-z0-9_-]{0,63}(?:/[a-z][a-z0-9_-]{0,63})?))?`)
 
 // attachmentDest is how markdown names an image: ![alt|center](attachment=12).
-var attachmentDest = regexp.MustCompile(`^attachment=(\d+)$`)
+var attachmentDest = regexp.MustCompile(`^\??attachment=(\d+)$`)
 
 var alignSuffix = regexp.MustCompile(`^(.*?)\s*\|\s*(left|center|right)\s*$`)
 
@@ -258,7 +258,11 @@ func (r *Renderer) inline(parent ast.Node, src []byte, st style, out *[]token) {
 		case *mathNode:
 			r.mathTokens(v, st, out)
 		case *ast.Text:
-			r.textWithRefs(st, string(v.Segment.Value(src)), out)
+			if st.literalRefs {
+				r.textTokens(st, string(v.Segment.Value(src)), out)
+			} else {
+				r.textWithRefs(st, string(v.Segment.Value(src)), out)
+			}
 			if v.HardLineBreak() || v.SoftLineBreak() { // the app renders soft breaks as breaks (marked breaks:true)
 				*out = append(*out, token{st: st, brk: true})
 			}
@@ -283,9 +287,28 @@ func (r *Renderer) inline(parent ast.Node, src []byte, st style, out *[]token) {
 		case *ast.Link:
 			s := st
 			s.color, s.underline = colExternalLink, true
+			s.literalRefs = true
 			dest := string(v.Destination)
 			if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") || strings.HasPrefix(dest, "mailto:") {
 				s.link = dest
+			}
+			if strings.HasPrefix(dest, "?") {
+				target := strings.TrimPrefix(dest, "?")
+				if m := refRe.FindStringSubmatch(target); m != nil && m[0] == target {
+					key := m[1] + ":" + m[2]
+					if m[3] != "" {
+						key += "#" + m[3]
+					}
+					s.internal = r.bookLinks[key]
+					if s.internal == 0 {
+						s.internal = r.bookLinks[m[1]+":"+m[2]]
+					}
+					if s.internal != 0 {
+						s.color = colLink
+					} else if r.referenceBase != "" {
+						s.link = r.referenceBase + dest
+					}
+				}
 			}
 			r.inline(v, src, s, out)
 		case *ast.AutoLink:

@@ -23,7 +23,7 @@ export function createScriptGroup(deps: {
   /** Scripts are gone: the open one closes. */
   onRemoved: (ids: number[]) => void
 }) {
-  const multi = createMultiSelect({ current: () => deps.selectedId() })
+  const multi = createMultiSelect()
   /** Ids waiting for the delete confirmation. */
   let ask = $state<number[]>([])
   let busy = $state(false)

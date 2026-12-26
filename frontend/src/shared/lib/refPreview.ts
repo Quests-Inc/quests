@@ -74,8 +74,19 @@ function scheduleClose() {
   hideTimer = window.setTimeout(close, HIDE_MS)
 }
 
-function place(el: HTMLElement, a: HTMLElement) {
-  const r = a.getBoundingClientRect()
+type Point = { x: number; y: number }
+
+function place(el: HTMLElement, a: HTMLElement, point: Point | null) {
+  // An inline link can span opposite ends of two lines. Its bounding box
+  // includes all the empty space between them; anchor to the hovered fragment.
+  const rects = [...a.getClientRects()]
+  const distance = (r: DOMRect) =>
+    point
+      ? Math.hypot(Math.max(r.left - point.x, 0, point.x - r.right), Math.max(r.top - point.y, 0, point.y - r.bottom))
+      : 0
+  const r =
+    rects.reduce<DOMRect | null>((best, r) => (!best || distance(r) < distance(best) ? r : best), null) ??
+    a.getBoundingClientRect()
   const w = el.offsetWidth
   const h = el.offsetHeight
   const gap = 6
@@ -86,7 +97,13 @@ function place(el: HTMLElement, a: HTMLElement) {
   el.style.top = `${Math.max(8, top)}px`
 }
 
-function open(a: HTMLAnchorElement, kind: string, id: number, onRef?: (kind: string, id: number) => void) {
+function open(
+  a: HTMLAnchorElement,
+  kind: string,
+  id: number,
+  point: Point | null,
+  onRef?: (kind: string, id: number) => void
+) {
   const p = provider?.(kind, id)
   close()
   // The link may be gone by now (a click navigated away while the delay ran): a card for it would land in a corner.
@@ -142,7 +159,7 @@ function open(a: HTMLAnchorElement, kind: string, id: number, onRef?: (kind: str
   el.addEventListener('pointerleave', scheduleClose)
   el.style.visibility = 'hidden'
   document.body.append(el)
-  place(el, a)
+  place(el, a, point)
   el.style.visibility = ''
   card = el
   anchor = a
@@ -155,6 +172,7 @@ function open(a: HTMLAnchorElement, kind: string, id: number, onRef?: (kind: str
 /** Svelte action: превью по hover (только мышь) и focus-visible, Esc закрывает. Тач — без превью, остаётся обычный клик. */
 export function refPreview(node: HTMLElement, initial?: (kind: string, id: number) => void) {
   let onRef = initial
+  let point: Point | null = null
   const refOf = (t: EventTarget | null) => {
     const a = t instanceof Element ? (t.closest('a[href]') as HTMLAnchorElement | null) : null
     if (!a || !node.contains(a)) return null
@@ -165,18 +183,23 @@ export function refPreview(node: HTMLElement, initial?: (kind: string, id: numbe
     clearTimeout(hideTimer)
     if (anchor === r.a) return
     clearTimeout(showTimer)
-    showTimer = window.setTimeout(() => open(r.a, r.kind, r.id, onRef), delay)
+    showTimer = window.setTimeout(() => open(r.a, r.kind, r.id, point, onRef), delay)
   }
   const onOver = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return
+    point = { x: e.clientX, y: e.clientY }
     const r = refOf(e.target)
     if (r) arm(r, SHOW_MS)
+  }
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') point = { x: e.clientX, y: e.clientY }
   }
   const onOut = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || !refOf(e.target)) return
     scheduleClose()
   }
   const onFocus = (e: FocusEvent) => {
+    point = null
     const r = refOf(e.target)
     if (r && (e.target as Element).matches(':focus-visible')) arm(r, 0)
   }
@@ -193,6 +216,7 @@ export function refPreview(node: HTMLElement, initial?: (kind: string, id: numbe
     if (e.key === 'Escape' && card) close()
   }
   node.addEventListener('pointerover', onOver)
+  node.addEventListener('pointermove', onMove)
   node.addEventListener('pointerout', onOut)
   node.addEventListener('focusin', onFocus)
   node.addEventListener('focusout', onBlur)
@@ -205,6 +229,7 @@ export function refPreview(node: HTMLElement, initial?: (kind: string, id: numbe
     },
     destroy() {
       node.removeEventListener('pointerover', onOver)
+      node.removeEventListener('pointermove', onMove)
       node.removeEventListener('pointerout', onOut)
       node.removeEventListener('focusin', onFocus)
       node.removeEventListener('focusout', onBlur)

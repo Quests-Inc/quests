@@ -1,15 +1,15 @@
 # Trash
 
-Deleting a quest, a note, a script or a hook (the web UI, `DELETE /api/quests/{id}`, `DELETE /api/notes/{id}`,
-`DELETE /api/scripts/{id}`, `DELETE /api/hooks/{id}`, the CLI, the bot, MCP `delete_note`, `script` delete, `hook` delete)
+Deleting a quest, note, script, hook, template or questline (the web UI, their `DELETE /api/{kind}s/{id}` routes,
+the CLI, the bot, MCP `delete_quest`, `delete_note`, `script` delete, `hook` delete, `delete_template`, `delete_questline`)
 **moves it to the trash**; nothing is erased. Items stay for 30 days, then the scheduler erases them
 (`httpapi.PurgeExpiredTrash`, hourly).
 
 | | |
 |---|---|
 | Web | Settings → Корзина: list, restore, erase one, empty |
-| API | `GET /api/trash/{quests,notes,scripts,hooks}`; `POST /api/trash/{kind}s/{id}/restore`; `DELETE /api/trash/{kind}s/{id}` (erase for good, attachments too); `DELETE /api/trash/{kind}s` (empty). Scripts and hooks: restore and erase are owner-only |
-| MCP | `trash` — `action: list` or `restore` (`kind` = quest, note, script or hook; `id`) |
+| API | `GET /api/trash/{quests,notes,scripts,hooks,templates,questlines}`; `POST /api/trash/{kind}s/{id}/restore`; `DELETE /api/trash/{kind}s/{id}` (erase for good, attachments too); `DELETE /api/trash/{kind}s` (empty). Scripts and hooks: restore and erase are owner-only |
+| MCP | `trash` — `action: list` or `restore` (`kind` = quest, note, script, hook, template or questline; `id`). Permanent purge and empty-trash actions are not exposed. `delete_quest` accepts `quiet` (default true); successful soft deletes return `deleted: true, trashed: true`. |
 
 ## What comes back
 
@@ -23,6 +23,8 @@ Deleting a quest, a note, a script or a hook (the web UI, `DELETE /api/quests/{i
   trash (the delete confirmation lists those texts; `GET /api/scripts/{id}/uses` returns them with `via: "text"`).
 - **Hook**: stops firing while in the trash. It does not hold its script, so the script can go to the trash after it; a hook
   comes back only after its script, and erasing the script for good erases its trashed hooks.
+- **Template**: stops emitting while in the trash; existing quests stay. Restoring it leaves it disabled.
+- **Questline**: its quests and links stay until permanent purge; restoring brings the questline back.
 - **A script binding** of a trashed note or step stays: the sweep of orphan bindings sees trashed rows, and only a note or a
   quest erased for good frees its script.
 

@@ -14,6 +14,9 @@ import (
 
 // WriteJSON answers with v as JSON (no HTML escaping: the web client renders text, not markup).
 func WriteJSON(w http.ResponseWriter, status int, v any) {
+	if transform, ok := w.(interface{ TransformJSON(int, any) any }); ok {
+		v = transform.TransformJSON(status, v)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)

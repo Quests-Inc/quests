@@ -41,6 +41,9 @@
 
 .md .md-codeblock {
   position: relative;
+  /* Shared header space for the language label and copy button, including
+     rendered diagrams and code fences without a language. */
+  padding-top: 2rem;
   margin: 0 0 0.45em;
   border-radius: var(--radius-md, 4px);
   background: color-mix(in srgb, var(--color-fg, #e8e8e8) 8%, transparent);
@@ -76,7 +79,7 @@
 .md .md-codeblock[data-lang]::before {
   content: attr(data-lang);
   position: absolute;
-  top: 0.35em;
+  top: 0.4rem;
   left: 0.65em;
   font-family: var(--font-ui, sans-serif);
   font-size: 0.68rem;
@@ -88,7 +91,7 @@
 
 .md .md-codeblock__copy {
   position: absolute;
-  top: 0.3em;
+  top: 0.2rem;
   right: 0.3em;
   z-index: 1;
   display: inline-flex;
@@ -140,8 +143,8 @@
   background: transparent;
 }
 
-.md .md-codeblock:not([data-lang]) pre {
-  padding-top: 0.55em;
+.md .md-codeblock pre {
+  padding-top: 0.25em;
 }
 
 .md pre code {
@@ -760,6 +763,9 @@ a:has(> .md-ref__ico) {
   background: transparent;
   color: var(--color-fg-muted);
   cursor: pointer;
+}
+.md .md-audio-toggle[hidden] {
+  display: none;
 }
 .md .md-audio-toggle:hover {
   color: var(--color-fg);

@@ -101,8 +101,8 @@
     overflow: hidden;
   }
   .sbl--collapsed {
-    /* Keep a rail for the opener; zero-width panels still paint overflowing controls. */
-    grid-template-columns: 1.25rem minmax(0, 1fr);
+    /* The opener overlays the edge; the hidden panel must not reserve space. */
+    grid-template-columns: 0 minmax(0, 1fr);
   }
   .sbl--dragging {
     user-select: none;

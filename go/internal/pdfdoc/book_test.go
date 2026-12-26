@@ -125,3 +125,29 @@ func TestGothicKeepsCyrillicAndFallsBackForSymbols(t *testing.T) {
 		t.Fatal("Cyrillic or symbol fallback lost")
 	}
 }
+
+func TestAuthoredReferenceCaptionsAndQueryAttachments(t *testing.T) {
+	pdf := fpdf.New("P", "mm", "A4", "")
+	if err := registerFonts(pdf); err != nil {
+		t.Fatal(err)
+	}
+	r := &Renderer{ctx: context.Background(), pdf: pdf, labels: map[string]string{"note:1": "Wrong caption"}, bookLinks: map[string]int{"note:1#setup": 2}}
+	src := []byte("[note=1 **setup**](?note=1#setup)")
+	doc := md.Parser().Parse(text.NewReader(src))
+	toks := r.inlineTokens(doc.FirstChild(), src, bodyStyle())
+	var caption strings.Builder
+	for _, tok := range toks {
+		caption.WriteString(tok.text)
+		if tok.st.internal != 2 {
+			t.Fatalf("lost internal destination: %+v", tok)
+		}
+	}
+	if caption.String() != "note=1 setup" {
+		t.Fatalf("caption: %q", caption.String())
+	}
+	for _, dest := range []string{"attachment=5", "?attachment=5"} {
+		if !attachmentDest.MatchString(dest) {
+			t.Fatalf("unsupported attachment destination: %s", dest)
+		}
+	}
+}

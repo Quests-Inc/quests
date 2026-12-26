@@ -1,4 +1,5 @@
 <script lang="ts">
+ import QuestTitle from './QuestTitle.svelte'
  import {RepositoriesBlock} from '@/entities/repository'
   import { tick, untrack } from 'svelte'
   import Icon from '@/shared/ui/Icon.svelte'
@@ -721,12 +722,7 @@
       <article id="quest-{selected.id}" class="detail__quest">
         <header class="detail__head" data-sig={selected.significance || 'common'}>
           <div class="detail__head-row">
-            <h2
-              class="detail__title"
-              oncontextmenu={(e) => onQuestTitleContextMenu?.(e, selected)}
-            >
-              {#key selected.id}<span class="strike" class:strike--done={selected.status === 'completed'}><RefText source={displayTitle} {labels} {onRef} typing={typingTitle} /></span>{/key}
-            </h2>
+            {#key selected.id}<QuestTitle quest={selected} title={displayTitle} {labels} {onRef} typing={typingTitle} onContextMenu={(e) => onQuestTitleContextMenu?.(e, selected)} />{/key}
             {@render questActions(selected)}
           </div>
           {@render questEyebrow(selected)}
@@ -768,12 +764,7 @@
     <article id="quest-{selected.id}" class="detail__quest">
       <header class="detail__head" data-sig={selected.significance || 'common'}>
         <div class="detail__head-row">
-          <h2
-            class="detail__title"
-            oncontextmenu={(e) => onQuestTitleContextMenu?.(e, selected)}
-          >
-            {#key selected.id}<span class="strike" class:strike--done={selected.status === 'completed'}><RefText source={displayTitle} {labels} {onRef} typing={typingTitle} /></span>{/key}
-          </h2>
+          {#key selected.id}<QuestTitle quest={selected} title={displayTitle} {labels} {onRef} typing={typingTitle} onContextMenu={(e) => onQuestTitleContextMenu?.(e, selected)} />{/key}
           {@render questActions(selected)}
         </div>
         {@render questEyebrow(selected)}
