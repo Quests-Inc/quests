@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 	"github.com/quests-inc/quests/go/internal/platform/webdav"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 	"github.com/quests-inc/quests/go/internal/store"
@@ -22,6 +23,7 @@ func RunWorkspacePurgeLoop(ctx context.Context, st *store.Store, wd *webdav.Clie
 	defer t.Stop()
 	for {
 		PurgeDueWorkspaces(ctx, st, wd, dataDir)
+		PurgeOldSubDailyRolls(ctx, st)
 		select {
 		case <-ctx.Done():
 			return
@@ -84,5 +86,18 @@ func PurgeDueWorkspaces(ctx context.Context, st *store.Store, wd *webdav.Client,
 			continue
 		}
 		log.Printf("purge: workspace %d removed", id)
+	}
+}
+
+// PurgeOldSubDailyRolls removes empty (miss) emit rolls older than 24h from
+// sub-daily (HOURLY/MINUTELY) templates so frequent polls don't bloat the table.
+func PurgeOldSubDailyRolls(ctx context.Context, st *store.Store) {
+	cutoff := timeutil.ToDBUTC(timeutil.NowUTC().Add(-24 * time.Hour))
+	if _, err := st.DB.ExecContext(ctx, `
+		DELETE FROM templateemitroll
+		WHERE outcome = 'miss'
+		  AND period_key LIKE '%T%'
+		  AND created_at < ?`, cutoff); err != nil {
+		log.Printf("purge: sub-daily rolls: %v", err)
 	}
 }

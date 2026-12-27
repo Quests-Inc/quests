@@ -155,6 +155,7 @@ type Quest struct {
 	CompletedAt *time.Time
 	TemplateID  *int64
 	PeriodKey   *string
+	DedupeKey   *string
 	Source      *string // 'template:<id>' or the creating client; nil = unknown
 	Automated   bool
 	// FailureInbox: undismissed row in quest_failure_inbox (journal «Провалено»).
@@ -227,6 +228,7 @@ type QuestCreate struct {
 	PipelineRepoID     *int64       `json:"pipeline_repo_id"`
 	PipelineRef        string       `json:"pipeline_ref"`
 	PipelineTip        string       `json:"pipeline_tip"`
+	DedupeKey          *string      `json:"dedupe_key"`
 	Steps              []StepCreate `json:"steps"`
 	TagIDs             []int64      `json:"tag_ids"`
 }

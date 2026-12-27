@@ -89,6 +89,35 @@ func validateTemplateSchedule(body map[string]any) error {
 	}
 }
 
+// TemplateSlot returns the active period_key for local and whether the template
+// is due. Sub-daily RRULEs (HOURLY/MINUTELY) emit wall-clock slot keys
+// (YYYY-MM-DDTHH / YYYY-MM-DDTHH:MM) that never collide with YYYY-MM-DD.
+func TemplateSlot(t TemplateRow, local time.Time) (string, bool) {
+	if rec := strings.TrimSpace(t.Recurrence); rec != "" {
+		anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		startStr := strings.TrimSpace(t.RecurrenceStart)
+		if startStr == "" {
+			startStr = strings.TrimSpace(t.CycleStart)
+		}
+		if startStr != "" {
+			if parsed, err := recurrence.ParseDate(startStr); err == nil {
+				anchor = parsed
+			} else {
+				return "", false
+			}
+		}
+		rule, err := recurrence.Parse(rec, anchor)
+		if err != nil {
+			return "", false
+		}
+		if rule.IsSubDaily() {
+			return rule.SlotKey(local)
+		}
+		return local.Format("2006-01-02"), rule.Matches(local)
+	}
+	return local.Format("2006-01-02"), TemplateDueOn(t, local)
+}
+
 // TemplateDueOn matches a local calendar date. UTC civil midnights are used only
 // for counting dates, so DST's 23/25-hour days never move an anchored cycle.
 func TemplateDueOn(t TemplateRow, local time.Time) bool {

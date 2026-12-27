@@ -2,7 +2,6 @@ package schedule
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -72,10 +71,10 @@ func materializeDue(ctx context.Context, st *store.Store, hub *events.Hub, now t
 			}
 		}
 		localNow := now.In(loc)
-		if !automation.TemplateDueOn(tmpl, localNow) {
+		key, due := automation.TemplateSlot(tmpl, localNow)
+		if !due {
 			continue
 		}
-		key := localNow.Format("2006-01-02")
 
 		if _, exists, err := st.Journal.QuestIDForPeriod(ctx, tmpl.ID, key); err != nil {
 			return created, err
@@ -83,49 +82,25 @@ func materializeDue(ctx context.Context, st *store.Store, hub *events.Hub, now t
 			continue
 		}
 
-		emitMode := strings.ToLower(strings.TrimSpace(tmpl.EmitMode))
 		prevRoll, hadRoll, _ := st.Automation.EmitRollFor(ctx, tmpl.ID, key)
 		wasMiss := hadRoll && prevRoll.Outcome == "miss"
-		var surpriseRollID sql.NullInt64
-		var deadline *time.Time
-		var duration *int
-
-		if emitMode == "surprise" || emitMode == "random" || emitMode == "chance" {
-			rollID, outcome, scheduledAt, err := ensureSurpriseRoll(ctx, st, tmpl, key, localNow, rng)
-			if err != nil {
-				return created, err
-			}
-			if outcome == "miss" && !wasMiss {
-				publishTemplateEvent(ctx, hub, "template_period_skipped", tmpl, key, "не выпало", nil)
-			}
-			if outcome == "miss" || outcome == "materialized" {
-				continue
-			}
-			if outcome == "scheduled" && scheduledAt != nil && now.Before(*scheduledAt) {
-				continue
-			}
-			surpriseRollID = sql.NullInt64{Int64: rollID, Valid: true}
-			deadline, duration = surpriseDeadline(tmpl, now)
-		} else {
-			deadline, duration = fixedDeadline(tmpl, localNow, loc)
-		}
+		deadline, duration := fixedDeadline(tmpl, localNow, loc)
 
 		usePool := emitUsesPool(ctx, st, tmpl)
 
-		// A fixed-mode pool template with deadline_time set describes its own
-		// "check window": duration_seconds before deadline_time, defaulting to
-		// 0 (check right at deadline_time) when duration_seconds isn't set —
-		// NOT fixedDeadline's own fallback duration (deadline minus midnight),
-		// which is a placeholder for the resulting quest's own duration field,
-		// unrelated to when the check itself should run. Without this gate, a
-		// freshness-sensitive command (unread mail etc.) ran at the period's
-		// very first tick — right after local midnight — and its outcome (miss
-		// included; see resolveEmitPool) locked in for the rest of the day, so
-		// anything that showed up later had no chance to be seen until the next
-		// period. Only fixed mode needs this: surprise mode already has its own
-		// wait-for-scheduledAt gate above, and a template with no deadline_time
-		// at all has no window to speak of, so it keeps firing at first tick.
-		if usePool && emitMode != "surprise" && emitMode != "random" && emitMode != "chance" && deadline != nil {
+		// A pool template with deadline_time set describes its own "check window":
+		// duration_seconds before deadline_time, defaulting to 0 (check right at
+		// deadline_time) when duration_seconds isn't set — NOT fixedDeadline's own
+		// fallback duration (deadline minus midnight), which is a placeholder for
+		// the resulting quest's own duration field, unrelated to when the check
+		// itself should run. Without this gate, a freshness-sensitive command
+		// (unread mail etc.) ran at the period's very first tick — right after
+		// local midnight — and its outcome (miss included; see resolveEmitPool)
+		// locked in for the rest of the day, so anything that showed up later had
+		// no chance to be seen until the next period. A template with no
+		// deadline_time at all has no window to speak of, so it keeps firing at
+		// first tick.
+		if usePool && deadline != nil {
 			gateDuration := 0
 			if tmpl.DurationSeconds.Valid {
 				gateDuration = int(tmpl.DurationSeconds.Int64)
@@ -230,9 +205,6 @@ func materializeDue(ctx context.Context, st *store.Store, hub *events.Hub, now t
 		}
 		if err := attachTags(ctx, st, tmpl, createdQ.ID, spec); err != nil {
 			return created, err
-		}
-		if surpriseRollID.Valid {
-			st.Automation.MarkEmitRollMaterialized(ctx, surpriseRollID.Int64, now)
 		}
 		if usePool && poolRollID != 0 {
 			st.Automation.MarkEmitRollMaterialized(ctx, poolRollID, now)
@@ -446,15 +418,7 @@ func createQuestFromTemplate(ctx context.Context, st *store.Store, hub *events.H
 		}
 	}
 	localNow := now.In(loc)
-
-	emitMode := strings.ToLower(strings.TrimSpace(tmpl.EmitMode))
-	var deadline *time.Time
-	var duration *int
-	if emitMode == "surprise" || emitMode == "random" || emitMode == "chance" {
-		deadline, duration = surpriseDeadline(tmpl, now)
-	} else {
-		deadline, duration = fixedDeadline(tmpl, localNow, loc)
-	}
+	deadline, duration := fixedDeadline(tmpl, localNow, loc)
 
 	var steps []journal.Step
 	if spec != nil && len(spec.Steps) > 0 {

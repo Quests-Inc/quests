@@ -12,6 +12,7 @@ type ListFilter struct {
 	IDs          []int64
 	Pinned       *bool
 	QuestlineID  *int64
+	DedupeKey    *string
 	FailureInbox *bool
 	NewestFirst  bool
 }
@@ -50,6 +51,10 @@ func (f ListFilter) where() (string, []any) {
 	if f.QuestlineID != nil {
 		q += ` AND q.questline_id = ?`
 		args = append(args, *f.QuestlineID)
+	}
+	if f.DedupeKey != nil {
+		q += ` AND q.dedupe_key = ?`
+		args = append(args, *f.DedupeKey)
 	}
 	if f.FailureInbox != nil && *f.FailureInbox {
 		q += ` AND fi.quest_id IS NOT NULL AND fi.dismissed_at IS NULL`

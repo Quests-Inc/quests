@@ -25,7 +25,7 @@ type templateFields struct {
 	CycleStart       *string        `json:"cycle_start,omitempty" desc:"cycle: day 1 as YYYY-MM-DD in template timezone; no emission before it"`
 	CycleDays        *string        `json:"cycle_days,omitempty" desc:"cycle: comma list of emitting day numbers, 1..cycle_length; 2/2 uses length=4, days=1,2"`
 	Timezone         *string        `json:"timezone,omitempty"`
-	EmitMode         *string        `json:"emit_mode,omitempty" enum:"fixed,surprise"`
+	EmitMode         *string        `json:"emit_mode,omitempty" enum:"fixed"`
 	EmitChance       *float64       `json:"emit_chance,omitempty"`
 	EmitWindowStart  *string        `json:"emit_window_start,omitempty"`
 	EmitWindowEnd    *string        `json:"emit_window_end,omitempty"`

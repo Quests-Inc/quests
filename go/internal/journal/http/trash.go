@@ -61,6 +61,10 @@ func (h *Handler) restoreQuest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "Quest is not in the trash")
 		return
 	}
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

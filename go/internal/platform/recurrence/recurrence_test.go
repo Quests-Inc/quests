@@ -136,3 +136,32 @@ func TestInvalidRules(t *testing.T) {
 		}
 	}
 }
+
+func TestSubDailySlotKeys(t *testing.T) {
+	anchor := d(2026, time.January, 1)
+
+	minRule, err := Parse("FREQ=MINUTELY;INTERVAL=5;BYHOUR=9,10", anchor)
+	if err != nil {
+		t.Fatalf("parse minutely: %v", err)
+	}
+	if !minRule.IsSubDaily() {
+		t.Fatalf("expected IsSubDaily() for MINUTELY")
+	}
+	if key, due := minRule.SlotKey(time.Date(2026, 12, 27, 9, 23, 40, 0, time.UTC)); !due || key != "2026-12-27T09:20" {
+		t.Fatalf("09:23 -> (%q, %v), want (2026-12-27T09:20, true)", key, due)
+	}
+	if key, due := minRule.SlotKey(time.Date(2026, 12, 27, 11, 5, 0, 0, time.UTC)); due {
+		t.Fatalf("11:05 outside BYHOUR=9,10 should not be due, got (%q, %v)", key, due)
+	}
+
+	hrRule, err := Parse("FREQ=HOURLY;INTERVAL=2", anchor)
+	if err != nil {
+		t.Fatalf("parse hourly: %v", err)
+	}
+	if !hrRule.IsSubDaily() {
+		t.Fatalf("expected IsSubDaily() for HOURLY")
+	}
+	if key, due := hrRule.SlotKey(time.Date(2026, 12, 27, 15, 45, 0, 0, time.UTC)); !due || key != "2026-12-27T14" {
+		t.Fatalf("15:45 with INTERVAL=2h -> (%q, %v), want (2026-12-27T14, true)", key, due)
+	}
+}

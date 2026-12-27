@@ -126,7 +126,14 @@ func validEventTemplate(t *EventTemplate) error {
 	} else {
 		t.RecurrenceStart = anchor.Format("2006-01-02")
 	}
-	return recurrence.Validate(t.Recurrence, anchor)
+	rule, err := recurrence.Parse(t.Recurrence, anchor)
+	if err != nil {
+		return err
+	}
+	if rule.IsSubDaily() {
+		return errors.New("повторяющиеся события поддерживают только дневные и более редкие правила")
+	}
+	return nil
 }
 
 func parseHHMM(raw string) (int, int, error) {

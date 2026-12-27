@@ -52,7 +52,7 @@ func (s *Store) ListQuests(ctx context.Context, f ListFilter) ([]Quest, error) {
 	q := `
 		SELECT q.id, q.title, q.description, q.status, q.significance, q.pinned, q.sort_order,
 			q.deadline_at, q.duration_seconds, q.expire_on_deadline, q.deadline_action, q.category_id, q.questline_id,
-			q.created_at, q.updated_at, q.completed_at, q.template_id, q.period_key, q.automated, q.source,
+			q.created_at, q.updated_at, q.completed_at, q.template_id, q.period_key, q.dedupe_key, q.automated, q.source,
 			c.slug, c.label, c.color,
 			l.title, l.color, l.icon, l.custom_icon, l.updated_at,
 			(fi.quest_id IS NOT NULL AND fi.dismissed_at IS NULL),
@@ -102,7 +102,7 @@ func (s *Store) GetQuest(ctx context.Context, id int64) (Quest, error) {
 	row := s.DB.QueryRowContext(ctx, `
 		SELECT q.id, q.title, q.description, q.status, q.significance, q.pinned, q.sort_order,
 			q.deadline_at, q.duration_seconds, q.expire_on_deadline, q.deadline_action, q.category_id, q.questline_id,
-			q.created_at, q.updated_at, q.completed_at, q.template_id, q.period_key, q.automated, q.source,
+			q.created_at, q.updated_at, q.completed_at, q.template_id, q.period_key, q.dedupe_key, q.automated, q.source,
 			c.slug, c.label, c.color,
 			l.title, l.color, l.icon, l.custom_icon, l.updated_at,
 			(fi.quest_id IS NOT NULL AND fi.dismissed_at IS NULL),
@@ -136,7 +136,7 @@ func scanQuest(row rowScanner) (Quest, error) {
 	var q Quest
 	var deadline, completed, created, updated sql.NullString
 	var duration sql.NullInt64
-	var period, source sql.NullString
+	var period, dedupeKey, source sql.NullString
 	var catID, lineID, tmplID sql.NullInt64
 	var pinned, automated int
 	var failureInbox bool
@@ -150,7 +150,7 @@ func scanQuest(row rowScanner) (Quest, error) {
 	err := row.Scan(
 		&q.ID, &q.Title, &q.Description, &q.Status, &q.Significance, &pinned, &q.SortOrder,
 		&deadline, &duration, &expireOnDeadline, &q.DeadlineAction, &catID, &lineID,
-		&created, &updated, &completed, &tmplID, &period, &automated, &source,
+		&created, &updated, &completed, &tmplID, &period, &dedupeKey, &automated, &source,
 		&cSlug, &cLabel, &cColor,
 		&lTitle, &lColor, &lIcon, &lCustom, &lUpdated,
 		&failureInbox,
@@ -219,6 +219,10 @@ func scanQuest(row rowScanner) (Quest, error) {
 	if period.Valid {
 		s := period.String
 		q.PeriodKey = &s
+	}
+	if dedupeKey.Valid {
+		s := dedupeKey.String
+		q.DedupeKey = &s
 	}
 	if created.Valid {
 		t, err := timeutil.ParseFlexible(created.String)
@@ -307,13 +311,13 @@ func (s *Store) createQuest(ctx context.Context, q Quest, changeKind, changeDeta
 		INSERT INTO quest (
 			title, description, status, significance, pinned, sort_order,
 			deadline_at, duration_seconds, expire_on_deadline, deadline_action, category_id, questline_id,
-			created_at, updated_at, completed_at, template_id, period_key, automated, source,
+			created_at, updated_at, completed_at, template_id, period_key, dedupe_key, automated, source,
 			event_id, event_edge, event_dir, event_offset_seconds,
 			pipeline_repo_id, pipeline_ref, pipeline_tip
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		q.Title, q.Description, string(q.Status), string(q.Significance), PinState(q.Pinned, q.OverlayHidden), q.SortOrder,
 		nullTime(q.DeadlineAt), nullInt(q.DurationSeconds), boolInt(ExpiresOnDeadline(q)), QuestDeadlineAction(q), nullI64(q.CategoryID), nullI64(q.QuestlineID),
-		timeutil.ToDBUTC(q.CreatedAt), timeutil.ToDBUTC(q.UpdatedAt), nullTime(q.CompletedAt), nullI64(q.TemplateID), nullStr(q.PeriodKey), boolInt(q.Automated), nullStr(q.Source),
+		timeutil.ToDBUTC(q.CreatedAt), timeutil.ToDBUTC(q.UpdatedAt), nullTime(q.CompletedAt), nullI64(q.TemplateID), nullStr(q.PeriodKey), nullStr(q.DedupeKey), boolInt(q.Automated), nullStr(q.Source),
 		nullI64(q.EventID), nullStr(emptyStrPtr(q.EventEdge)), nullStr(emptyStrPtr(q.EventDir)), nullInt(q.EventOffset),
 		nullI64(q.PipelineRepoID), q.PipelineRef, q.PipelineTip,
 	)
@@ -398,6 +402,9 @@ func (s *Store) updateQuest(ctx context.Context, q Quest, changeKind, changeDeta
 		nullI64(q.EventID), nullStr(emptyStrPtr(q.EventEdge)), nullStr(emptyStrPtr(q.EventDir)), nullInt(q.EventOffset), q.ID,
 	)
 	if err != nil {
+		if isDedupeKeyConflict(err) {
+			return Quest{}, fmt.Errorf("%w: active quest with this dedupe_key already exists", ErrConflict)
+		}
 		return Quest{}, err
 	}
 	if changeKind != "" {

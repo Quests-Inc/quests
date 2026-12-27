@@ -71,6 +71,14 @@ export interface DeadlineDue {
 }
 
 //////////
+// source: dedupe.go
+
+/**
+ * MaxDedupeKeyLen is the maximum allowed length (in runes) of quest.dedupe_key.
+ */
+export const MaxDedupeKeyLen = 200;
+
+//////////
 // source: domain.go
 
 export type QuestStatus = string;
@@ -169,6 +177,7 @@ export interface Quest {
   CompletedAt?: string;
   TemplateID?: number /* int64 */;
   PeriodKey?: string;
+  DedupeKey?: string;
   Source?: string; // 'template:<id>' or the creating client; nil = unknown
   Automated: boolean;
   /**
@@ -242,6 +251,7 @@ export interface QuestCreate {
   pipeline_repo_id?: number /* int64 */;
   pipeline_ref: string;
   pipeline_tip: string;
+  dedupe_key?: string;
   steps: StepCreate[];
   tag_ids: number /* int64 */[];
 }
@@ -361,6 +371,7 @@ export interface ListFilter {
   IDs: number /* int64 */[];
   Pinned?: boolean;
   QuestlineID?: number /* int64 */;
+  DedupeKey?: string;
   FailureInbox?: boolean;
   NewestFirst: boolean;
 }
@@ -443,6 +454,7 @@ export interface QuestRead {
   completed_at?: string;
   template_id?: number /* int64 */;
   period_key?: string;
+  dedupe_key?: string;
   source?: string;
   automated: boolean;
   failure_inbox: boolean;

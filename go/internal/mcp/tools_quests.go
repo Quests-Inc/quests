@@ -209,6 +209,7 @@ func questTools(c *Client) []Tool {
 		Questline string    `json:"questline" desc:"REQUIRED: id or name of the project this quest belongs to (list_questlines), or \"none\" to deliberately leave it standalone"`
 		Steps     []*stepIn `json:"steps,omitempty"`
 		TagIDs    []int64   `json:"tag_ids,omitempty" desc:"pick from list_tags, max 5; a quest without tags is usually a miss"`
+		DedupeKey *string   `json:"dedupe_key,omitempty" desc:"optional idempotency key: at most one active/frozen quest per workspace; duplicate create returns the existing quest"`
 		Quiet     *bool     `json:"quiet,omitempty" desc:"default true: no overlay toast"`
 	}
 	create := Typed("create_quest", "Create a quest (optionally with steps). Returns {id, ok, workspace, status, progress_label}.",
@@ -267,6 +268,9 @@ func questTools(c *Client) []Tool {
 			}
 			if a.TagIDs != nil {
 				body["tag_ids"] = a.TagIDs
+			}
+			if a.DedupeKey != nil && strings.TrimSpace(*a.DedupeKey) != "" {
+				body["dedupe_key"] = strings.TrimSpace(*a.DedupeKey)
 			}
 			var q questMutation
 			if err := c.Do(ctx, http.MethodPost, "/api/quests", mutationQuery(a.Quiet), body, &q); err != nil {

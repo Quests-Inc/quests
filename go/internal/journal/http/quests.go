@@ -84,6 +84,9 @@ func (h *Handler) listQuests(w http.ResponseWriter, r *http.Request) {
 			f.QuestlineID = &n
 		}
 	}
+	if dk := strings.TrimSpace(qs.Get("dedupe_key")); dk != "" {
+		f.DedupeKey = &dk
+	}
 	if qs.Get("failure_inbox") == "1" || strings.EqualFold(qs.Get("failure_inbox"), "true") {
 		v := true
 		f.FailureInbox = &v
@@ -167,6 +170,11 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 	}
 	if !body.Significance.Valid() {
 		writeErr(w, http.StatusUnprocessableEntity, journal.InvalidSignificanceMsg(string(body.Significance)))
+		return
+	}
+	dedupeKey, err := journal.NormalizeDedupeKey(body.DedupeKey)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	now := timeutil.NowUTC()
@@ -271,6 +279,7 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 		PipelineRepoID:   body.PipelineRepoID,
 		PipelineRef:      strings.TrimSpace(body.PipelineRef),
 		PipelineTip:      strings.TrimSpace(body.PipelineTip),
+		DedupeKey:        dedupeKey,
 		Source:           httpx.RequestSource(r),
 	}
 	if len(body.Steps) == 0 {
@@ -311,9 +320,18 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 			q.Steps = append(q.Steps, st)
 		}
 	}
-	created, err := h.Store.CreateQuest(r.Context(), q)
+	created, isNew, err := h.Store.CreateOrGetQuest(r.Context(), q)
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !isNew {
+		w.Header().Set("X-Quest-Created", "false")
+		writeJSON(w, http.StatusOK, journal.ToQuestRead(created, timeutil.NowUTC()))
 		return
 	}
 	if body.TagIDs != nil {
@@ -453,6 +471,10 @@ func (h *Handler) patchQuest(w http.ResponseWriter, r *http.Request) {
 		update = h.Store.UpdateQuestManualStatus
 	}
 	updated, err := update(r.Context(), q, kind, detail)
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

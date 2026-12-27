@@ -41,6 +41,7 @@ type QuestRead struct {
 	CompletedAt        *string      `json:"completed_at"`
 	TemplateID         *int64       `json:"template_id"`
 	PeriodKey          *string      `json:"period_key"`
+	DedupeKey          *string      `json:"dedupe_key,omitempty"`
 	Source             *string      `json:"source"`
 	Automated          bool         `json:"automated"`
 	FailureInbox       bool         `json:"failure_inbox"`
@@ -131,6 +132,7 @@ func ToQuestRead(q Quest, now time.Time) QuestRead {
 		CompletedAt:        toISO(q.CompletedAt),
 		TemplateID:         q.TemplateID,
 		PeriodKey:          q.PeriodKey,
+		DedupeKey:          q.DedupeKey,
 		Source:             q.Source,
 		Automated:          q.Automated,
 		FailureInbox:       q.FailureInbox,

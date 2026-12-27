@@ -2,10 +2,7 @@
 
 export const TEMPLATE_FREQS = ['daily', 'weekly']
 
-export const TEMPLATE_EMIT_MODES = [
-  { id: 'fixed', label: 'Обычный' },
-  { id: 'surprise', label: 'Событие' },
-]
+export const TEMPLATE_EMIT_MODES = [{ id: 'fixed', label: 'Обычный' }]
 
 export const WEEKDAY_LABELS = [
   { id: 0, label: 'Пн' },

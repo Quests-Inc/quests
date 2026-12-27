@@ -20,7 +20,10 @@ type Rule struct {
 	Raw     string
 	DTStart time.Time
 
-	std *rrule.RRule
+	std      *rrule.RRule
+	subDaily bool
+	freq     string
+	interval int
 
 	isCycle    bool
 	cycleLen   int
@@ -69,6 +72,7 @@ func Parse(raw string, dtstart time.Time) (Rule, error) {
 	}
 	switch freq {
 	case "DAILY", "WEEKLY", "MONTHLY", "YEARLY":
+	case "HOURLY", "MINUTELY":
 	default:
 		return Rule{}, fmt.Errorf("unsupported recurrence FREQ=%s", freq)
 	}
@@ -88,10 +92,53 @@ func Parse(raw string, dtstart time.Time) (Rule, error) {
 		return Rule{}, fmt.Errorf("invalid RRULE %q: %w", norm, err)
 	}
 	return Rule{
-		Raw:     norm,
-		DTStart: anchor,
-		std:     r,
+		Raw:      norm,
+		DTStart:  anchor,
+		std:      r,
+		subDaily: freq == "HOURLY" || freq == "MINUTELY",
+		freq:     freq,
+		interval: opt.Interval,
 	}, nil
+}
+
+// IsSubDaily reports whether the rule fires multiple times per day (HOURLY or MINUTELY).
+func (r Rule) IsSubDaily() bool {
+	return r.subDaily
+}
+
+// SlotKey returns the active period key for local and whether the rule is due
+// right now. Calendar rules return YYYY-MM-DD; HOURLY/MINUTELY rules return
+// wall-clock slot keys (YYYY-MM-DDTHH or YYYY-MM-DDTHH:MM) that never collide
+// with daily keys.
+func (r Rule) SlotKey(local time.Time) (string, bool) {
+	if !r.subDaily {
+		return local.Format("2006-01-02"), r.Matches(local)
+	}
+	if r.std == nil {
+		return "", false
+	}
+	wall := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), 0, time.UTC)
+	hit := r.std.Before(wall, true)
+	if hit.IsZero() {
+		return "", false
+	}
+	interval := r.interval
+	if interval < 1 {
+		interval = 1
+	}
+	var slot time.Duration
+	var layout string
+	if r.freq == "HOURLY" {
+		slot = time.Duration(interval) * time.Hour
+		layout = "2006-01-02T15"
+	} else {
+		slot = time.Duration(interval) * time.Minute
+		layout = "2006-01-02T15:04"
+	}
+	if wall.Sub(hit) >= slot {
+		return "", false
+	}
+	return hit.Format(layout), true
 }
 
 // Validate parses raw with dtstart (or today if zero) and returns any error.

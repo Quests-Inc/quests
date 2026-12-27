@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"math/rand"
 	"strings"
 	"time"
 
@@ -12,79 +11,6 @@ import (
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 	"github.com/quests-inc/quests/go/internal/store"
 )
-
-func ensureSurpriseRoll(ctx context.Context, st *store.Store, tmpl templateRow, periodKey string, localNow time.Time, rng *rand.Rand) (int64, string, *time.Time, error) {
-	roll, found, err := st.Automation.EmitRollFor(ctx, tmpl.ID, periodKey)
-	if err != nil {
-		return 0, "", nil, err
-	}
-	if found {
-		var sched *time.Time
-		if roll.ScheduledAt.Valid {
-			if t, e := timeutil.ParseFlexible(roll.ScheduledAt.String); e == nil {
-				sched = &t
-			}
-		}
-		return roll.ID, roll.Outcome, sched, nil
-	}
-
-	chance := tmpl.EmitChance
-	if chance < 0 {
-		chance = 0
-	}
-	if chance > 1 {
-		chance = 1
-	}
-	now := timeutil.NowUTC()
-	if rng.Float64() >= chance {
-		id, err := st.Automation.InsertEmitRoll(ctx, tmpl.ID, periodKey, "miss", 0, nil, nil, "", now)
-		if err != nil {
-			return 0, "", nil, err
-		}
-		return id, "miss", nil, nil
-	}
-
-	startRaw, endRaw := "", ""
-	if tmpl.EmitWindowStart.Valid {
-		startRaw = tmpl.EmitWindowStart.String
-	}
-	if tmpl.EmitWindowEnd.Valid {
-		endRaw = tmpl.EmitWindowEnd.String
-	}
-	scheduledLocal := pickScheduledAt(localNow, startRaw, endRaw, rng)
-	schedUTC := scheduledLocal.UTC()
-	id, err := st.Automation.InsertEmitRoll(ctx, tmpl.ID, periodKey, "scheduled", 0, &schedUTC, nil, "", now)
-	if err != nil {
-		return 0, "", nil, err
-	}
-	return id, "scheduled", &schedUTC, nil
-}
-
-func pickScheduledAt(localDay time.Time, windowStart, windowEnd string, rng *rand.Rand) time.Time {
-	sh, sm, ss, okS := parseClock(windowStart)
-	eh, em, es, okE := parseClock(windowEnd)
-	if !okS {
-		sh, sm, ss = 0, 0, 0
-	}
-	if !okE {
-		eh, em, es = 23, 59, 0
-	}
-	loc := localDay.Location()
-	start := time.Date(localDay.Year(), localDay.Month(), localDay.Day(), sh, sm, ss, 0, loc)
-	end := time.Date(localDay.Year(), localDay.Month(), localDay.Day(), eh, em, es, 0, loc)
-	if end.Before(start) {
-		start, end = end, start
-	}
-	span := int(end.Sub(start).Seconds())
-	if span < 0 {
-		span = 0
-	}
-	offset := 0
-	if span > 0 {
-		offset = rng.Intn(span + 1)
-	}
-	return start.Add(time.Duration(offset) * time.Second)
-}
 
 // emitResult is what one tick learns about a template's emit command.
 // Spec is set when there is a quest to create now (the command printed one); nil means nothing this tick
@@ -210,7 +136,11 @@ func settleEmitAttempt(ctx context.Context, st *store.Store, tmpl templateRow, p
 		attempts++
 		newOutcome := "scheduled"
 		var nextRetry *time.Time
-		if attempts >= emitPoolMaxAttempts {
+		maxAttempts := emitPoolMaxAttempts
+		if strings.Contains(periodKey, "T") {
+			maxAttempts = 1
+		}
+		if attempts >= maxAttempts {
 			newOutcome = "error"
 			rec.Message = "giving up: attempts exhausted\n" + execErr.Error()
 		} else {

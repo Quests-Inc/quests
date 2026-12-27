@@ -1049,7 +1049,7 @@ func TestSlimListsAndCursors(t *testing.T) {
 		"GET /api/notes":       `{"items":[{"id":10,"title":"N","is_category":false,"is_private":false,"is_readme":false,"is_sample":false,"pinned":false,"outdated":true,"outdated_reason":"stale","has_check":false,"updated_at":"2026-12-24T10:00:00.555Z"}],"total":1,"truncated":false}`,
 		"GET /api/scripts":     `[{"id":1,"title":"S1","version":1,"subjects":[],"purpose":"","needs_runner":false,"template":null},{"id":2,"title":"S2","version":1,"subjects":[],"purpose":"hook","needs_runner":true,"template":null}]`,
 		"GET /api/hooks":       `[{"id":1,"name":"H1","signals":["a"],"signals_raw":["a"]},{"id":2,"name":"H2","signals":["b"],"signals_raw":["b"]}]`,
-		"GET /api/templates":   `[{"id":1,"title":"T1","freq":"daily","weekdays":"0,1,2","monthdays":"1","cycle_length":4,"cycle_start":"","cycle_days":"1,2","enabled":true,"emit_mode":"fixed","emit_pool_command":"","significance":"common"},{"id":2,"title":"T2","freq":"weekly","weekdays":"1,3","enabled":false,"emit_mode":"surprise","emit_pool_command":"echo hi","significance":"uncommon"}]`,
+		"GET /api/templates":   `[{"id":1,"title":"T1","freq":"daily","weekdays":"0,1,2","monthdays":"1","cycle_length":4,"cycle_start":"","cycle_days":"1,2","enabled":true,"emit_mode":"fixed","emit_pool_command":"","significance":"common"},{"id":2,"title":"T2","freq":"weekly","weekdays":"1,3","enabled":false,"emit_mode":"fixed","emit_pool_command":"echo hi","significance":"uncommon"}]`,
 		"GET /api/runner-jobs": `[{"id":100,"state":"success","timed_out":false},{"id":99,"state":"failed","timed_out":true}]`,
 	}}
 	s, _ := newTestServer(t, f)

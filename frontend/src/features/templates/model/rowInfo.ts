@@ -13,11 +13,9 @@ export function streakLabel(st: Streak | undefined): string {
 }
 
 export function rowMeta(t: TemplateRead, streak?: Streak): string {
-  const mode = t.emit_mode === 'surprise' ? 'случайно' : 'по расписанию'
   const days = scheduleLabel(t)
   return [
     days,
-    mode,
     t.script_id && 'скрипт',
     t.emit_pool_command && 'команда',
     t.questline_title,

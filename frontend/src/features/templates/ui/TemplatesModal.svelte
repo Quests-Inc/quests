@@ -87,12 +87,6 @@
   let questlineId = $state('')
   let categories: { id: number, slug: string, label: string, color?: string }[] = $state([])
   let questlines: { id: number, title: string, category_id?: number | null, color?: string }[] = $state([])
-  /** 0..100 for UI; sent as 0..1 */
-  let emitChancePct = $state(100)
-  let windowStartHour = $state('09')
-  let windowStartMinute = $state('00')
-  let windowEndHour = $state('18')
-  let windowEndMinute = $state('00')
   let weekdays: Set<number> = $state(new Set(WORKDAYS))
   let timezone = $state(LOCAL_TZ)
   let tzEditing = $state(false)
@@ -124,13 +118,8 @@
   let lineTouched = $state(false)
   let catTouched = $state(false)
   let suggestIndex = $derived(open && suggestOn ? buildSuggestIndex(quests) : null)
-  const MODE_OPTIONS = [
-    { id: 'fixed', label: 'по расписанию' },
-    { id: 'surprise', label: 'случайно' },
-  ]
   const SIG_OPTIONS = QUEST_SIGNIFICANCES.map((s) => ({ ...s, kind: ('sig' as const) }))
-  let isSurprise = $derived(emitMode === 'surprise')
-  let hasDeadline = $derived(!isSurprise && Boolean(deadlineHour))
+  let hasDeadline = $derived(Boolean(deadlineHour))
   let hasPool = $derived(Boolean(emitPoolCommand.trim()) || Boolean(emitScript))
   $effect(() => {
     if (hasPool) {
@@ -150,12 +139,7 @@
     const days = scheduleLabel({freq,weekdays:[...weekdays].join(','),monthdays:[...monthdays].join(','),cycle_length:cycleLength,cycle_start:cycleStart,cycle_days:[...cycleDays].join(',')})
     const dur = durationLabel(durationHours, durationMinutes)
     const parts = [days]
-    if (isSurprise) {
-      parts.push(
-        `${emitChancePct}% между ${windowStartHour}:${windowStartMinute}–${windowEndHour}:${windowEndMinute}`,
-      )
-      if (dur) parts.push(`длится ${dur}`)
-    } else if (hasDeadline) {
+    if (hasDeadline) {
       parts.push(`срок ${deadlineHour}:${deadlineMinute}`)
       if (dur) parts.push(`окно ${dur}`)
     } else {
@@ -204,22 +188,15 @@
     cycleLength = t?.cycle_length ?? 4
     cycleStart = t?.cycle_start || new Date().toLocaleDateString('sv-SE')
     cycleDays = parseSelectedDays(t?.cycle_days ?? '1,2',cycleLength)
-    emitMode = t?.emit_mode === 'surprise' ? 'surprise' : 'fixed'
+    emitMode = 'fixed'
     categoryId = t?.category_id != null ? String(t.category_id) : ''
     questlineId = t?.questline_id != null ? String(t.questline_id) : ''
     lineTouched = false
     catTouched = false
-    emitChancePct = t ? Math.round(Math.max(0, Math.min(1, Number(t.emit_chance) || 1)) * 100) : 100
     emitPoolCommand = t?.emit_pool_command ?? ''
     emitScript = emitScriptWas = t?.script_id != null ? String(t.script_id) : ''
     emitLimitsText = t?.emit_limits ? JSON.stringify(t.emit_limits) : ''
     emitRunOn = t?.emit_run_on ?? ''
-    const ws = parseClock(t?.emit_window_start, '09', '00')
-    const we = parseClock(t?.emit_window_end, '18', '00')
-    windowStartHour = ws.hour
-    windowStartMinute = ws.minute
-    windowEndHour = we.hour
-    windowEndMinute = we.minute
     weekdays = t ? parseWeekdays(t.weekdays) : new Set(WORKDAYS)
     timezone = t?.timezone || LOCAL_TZ
     tzEditing = false
@@ -344,25 +321,13 @@
       tag_ids: selectedTags.map((t) => t.id),
       steps: templateStepsPayload(steps),
     }
-    if (isSurprise) {
-      return {
-        ...common,
-        emit_mode: 'surprise',
-        emit_chance: Math.max(0, Math.min(100, Number(emitChancePct) || 0)) / 100,
-        emit_window_start: `${windowStartHour}:${windowStartMinute}`,
-        emit_window_end: `${windowEndHour}:${windowEndMinute}`,
-        deadline_time: null as string | null,
-        duration_seconds,
-        deadline_action: deadlineAction,
-      }
-    }
     const deadline_time = hasDeadline ? `${deadlineHour}:${deadlineMinute}` : null
     return {
       ...common,
       emit_mode: 'fixed',
       emit_chance: 1,
-      emit_window_start: null,
-      emit_window_end: null,
+      emit_window_start: null as string | null,
+      emit_window_end: null as string | null,
       deadline_time,
       duration_seconds: deadline_time ? (duration_seconds ?? 0) : null,
       deadline_action: deadlineAction,
@@ -607,36 +572,11 @@
       <FormSection title="Расписание" summary={scheduleSummary} bind:open={secSchedule}>
         <PeriodPicker bind:freq bind:weekdays bind:monthdays bind:cycleLength bind:cycleStart bind:cycleDays />
         <div class="inline-line">
-          <OptionPills options={MODE_OPTIONS} bind:value={emitMode} label="Как появляется" compact />
-          <HelpTip label="По расписанию или случайно">
-            <p><b>По расписанию</b> — квест появляется в начале каждого дня периода, срок — в указанное время.</p>
-            <p><b>Случайно</b> — одно событие в день: с заданным шансом квест появляется в случайный момент внутри окна и живёт указанное время.</p>
-          </HelpTip>
+          срок
+          <TimeSelect bind:hour={deadlineHour} bind:minute={deadlineMinute} allowNone label="Срок" />
         </div>
 
-        {#if isSurprise}
-          <div class="inline-line">
-            с шансом
-            <input type="number" min="0" max="100" step="1" bind:value={emitChancePct} aria-label="Шанс появления, %" />
-            % между
-            <TimeSelect bind:hour={windowStartHour} bind:minute={windowStartMinute} label="Начало окна появления" />
-            и
-            <TimeSelect bind:hour={windowEndHour} bind:minute={windowEndMinute} label="Конец окна появления" />
-          </div>
-          <div class="inline-line">
-            длится
-            <DurationInput bind:hours={durationHours} bind:minutes={durationMinutes} label="Сколько живёт после появления" />
-            <span class="hint">пусто — без срока</span>
-          </div>
-        {:else}
-          <div class="inline-line">
-            срок
-            <TimeSelect bind:hour={deadlineHour} bind:minute={deadlineMinute} allowNone label="Срок" />
-
-          </div>
-        {/if}
-
-        <DeadlineOptions showWindow={emitMode === 'fixed' && hasDeadline} bind:hours={durationHours} bind:minutes={durationMinutes} bind:action={deadlineAction} label="После срока" />
+        <DeadlineOptions showWindow={hasDeadline} bind:hours={durationHours} bind:minutes={durationMinutes} bind:action={deadlineAction} label="После срока" />
         <div class="inline-line tz-line">
           <span class="hint">часовой пояс</span>
           {#if tzEditing}

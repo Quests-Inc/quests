@@ -69,15 +69,3 @@ func fixedDeadline(tmpl templateRow, localNow time.Time, loc *time.Location) (*t
 func emitPoolOpenAt(deadline time.Time, durationSeconds int) time.Time {
 	return deadline.Add(-time.Duration(durationSeconds) * time.Second)
 }
-
-func surpriseDeadline(tmpl templateRow, nowUTC time.Time) (*time.Time, *int) {
-	if !tmpl.DurationSeconds.Valid {
-		return nil, nil
-	}
-	duration := int(tmpl.DurationSeconds.Int64)
-	if duration < 1 {
-		duration = 1
-	}
-	deadline := nowUTC.Add(time.Duration(duration) * time.Second)
-	return &deadline, &duration
-}

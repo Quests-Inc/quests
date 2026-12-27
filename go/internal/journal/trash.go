@@ -3,6 +3,7 @@ package journal
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/quests-inc/quests/go/internal/platform/db"
@@ -143,6 +144,9 @@ func (s *Store) RestoreQuest(ctx context.Context, id int64) (title string, err e
 		return "", err
 	}
 	if err := restore(false); err != nil {
+		if isDedupeKeyConflict(err) {
+			return "", fmt.Errorf("%w: active quest with this dedupe_key already exists", ErrConflict)
+		}
 		if !db.IsUniqueViolation(err) {
 			return "", err
 		}
