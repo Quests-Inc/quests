@@ -305,6 +305,8 @@
   .cover-lib__grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
     gap: 0.6rem;
     max-height: 55vh;
     overflow-y: auto;
@@ -336,6 +338,7 @@
   .cover-lib__thumb {
     position: relative;
     display: block;
+    flex-shrink: 0;
     width: 100%;
     aspect-ratio: 16 / 9;
     background: var(--color-bg-muted, #1c1c1c);
@@ -369,6 +372,7 @@
   .cover-lib__meta {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     gap: 0.1rem;
     padding: 0.35rem 0.45rem 0.4rem;
     min-width: 0;
