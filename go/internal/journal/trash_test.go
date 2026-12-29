@@ -90,6 +90,9 @@ func TestTrashPurgeErasesOnlyTrashed(t *testing.T) {
 	if left, _ := st.ListTrashedQuests(ctx); len(left) != 0 {
 		t.Fatalf("purged quest still listed: %+v", left)
 	}
+	if _, err := st.GetQuest(ctx, dead.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("purged quest must be gone, got err=%v", err)
+	}
 	if _, err := st.GetQuest(ctx, live.ID); err != nil {
 		t.Fatalf("the live quest must survive: %v", err)
 	}

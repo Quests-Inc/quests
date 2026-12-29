@@ -495,10 +495,32 @@ func TestSelfServiceTokens(t *testing.T) {
 	if w := withCookie("DELETE", "/api/tokens/"+strconv.FormatInt(list.Tokens[0].ID, 10), nil, cb); w.Code != http.StatusNotFound {
 		t.Fatalf("bob revoking alice's token: %d", w.Code)
 	}
+	// Mint a second token to prove revoking one does not affect sibling tokens (T01).
+	w2 := withCookie("POST", "/api/tokens", map[string]string{"name": "cli"}, ca)
+	if w2.Code != http.StatusCreated {
+		t.Fatalf("create sibling: %d %s", w2.Code, w2.Body.String())
+	}
+	var sibling struct{ Token string }
+	_ = json.Unmarshal(w2.Body.Bytes(), &sibling)
+
 	if w := withCookie("DELETE", "/api/tokens/"+strconv.FormatInt(list.Tokens[0].ID, 10), nil, ca); w.Code != http.StatusNoContent {
 		t.Fatalf("alice revoking her token: %d", w.Code)
 	}
-	// Revoked: the bearer stops working.
+	// Revoked: the bearer stops working (401), while the sibling token still authenticates (403 on /api/tokens, not 401).
+	revReq := httptest.NewRequest("GET", "/api/tokens", nil)
+	revReq.Header.Set("Authorization", "Bearer "+created.Token)
+	revRec := httptest.NewRecorder()
+	h.ServeHTTP(revRec, revReq)
+	if revRec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token must be rejected with 401, got %d", revRec.Code)
+	}
+	sibReq := httptest.NewRequest("GET", "/api/tokens", nil)
+	sibReq.Header.Set("Authorization", "Bearer "+sibling.Token)
+	sibRec := httptest.NewRecorder()
+	h.ServeHTTP(sibRec, sibReq)
+	if sibRec.Code != http.StatusForbidden {
+		t.Fatalf("sibling token must still authenticate (403 on token management), got %d", sibRec.Code)
+	}
 	_, _ = alice, bob
 	if w := withCookie("POST", "/api/tokens", map[string]string{"name": ""}, ca); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("empty name: %d", w.Code)

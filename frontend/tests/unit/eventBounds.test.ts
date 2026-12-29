@@ -15,10 +15,17 @@ describe('eventBounds', () => {
     expect(eventRangeError(false, '2026-12-24', '14', '00', '2026-12-24', '15', '00')).toBe('')
   })
 
-  test('eventBoundsIso produces non-empty UTC ISO bounds', () => {
+  test('eventBoundsIso produces exact UTC ISO bounds for all-day, multi-day and timed events', () => {
     const allDay = eventBoundsIso(true, '2026-12-21', '00', '00', '2026-12-21', '00', '00')
-    expect(allDay.start).toBeTruthy()
-    expect(allDay.end).toBeTruthy()
-    expect(new Date(allDay.end!).getTime() - new Date(allDay.start!).getTime()).toBe(86_400_000)
+    expect(allDay.start).toBe(new Date(2026, 11, 21, 0, 0, 0, 0).toISOString())
+    expect(allDay.end).toBe(new Date(2026, 11, 22, 0, 0, 0, 0).toISOString())
+
+    const multiDay = eventBoundsIso(true, '2026-03-01', '00', '00', '2026-03-03', '00', '00')
+    expect(multiDay.start).toBe(new Date(2026, 2, 1, 0, 0, 0, 0).toISOString())
+    expect(multiDay.end).toBe(new Date(2026, 2, 4, 0, 0, 0, 0).toISOString())
+
+    const timed = eventBoundsIso(false, '2026-08-10', '09', '30', '2026-08-10', '11', '45')
+    expect(timed.start).toBe(new Date(2026, 7, 10, 9, 30, 0, 0).toISOString())
+    expect(timed.end).toBe(new Date(2026, 7, 10, 11, 45, 0, 0).toISOString())
   })
 })

@@ -27,22 +27,36 @@ beforeEach(() => {
   templateFail = false
 })
 
-test('runnersList: берёт только неотозванные раннеры, не чаще раза в 20 с, force и параллельные вызовы', async () => {
-  runners = [
-    { label: 'home', online: true, registered: true },
-    { label: 'old', revoked: true },
-    { label: 'new', online: 0, registered: 0 },
-  ]
-  await Promise.all([loadRunners(), loadRunners()])
-  expect(runnerCalls).toBe(1)
-  expect(runnersList.items).toEqual([
-    { label: 'home', online: true, registered: true },
-    { label: 'new', online: false, registered: false },
-  ])
-  await loadRunners()
-  expect(runnerCalls).toBe(1)
-  await loadRunners(true)
-  expect(runnerCalls).toBe(2)
+test('runnersList: берёт только неотозванные раннеры, не чаще раза в 20 с, обновляет после истечения кэша, force и параллельные вызовы', async () => {
+  const realNow = Date.now
+  let now = 1_000_000
+  Date.now = () => now
+  try {
+    runners = [
+      { label: 'home', online: true, registered: true },
+      { label: 'old', revoked: true },
+      { label: 'new', online: 0, registered: 0 },
+    ]
+    await Promise.all([loadRunners(true), loadRunners()])
+    expect(runnerCalls).toBe(1)
+    expect(runnersList.items).toEqual([
+      { label: 'home', online: true, registered: true },
+      { label: 'new', online: false, registered: false },
+    ])
+    now += 19_000
+    await loadRunners()
+    expect(runnerCalls).toBe(1)
+    // После истечения 20 с кэш обновляется новым запросом (T09).
+    now += 2_000
+    runners = [{ label: 'home', online: false, registered: true }]
+    await loadRunners()
+    expect(runnerCalls).toBe(2)
+    expect(runnersList.items).toEqual([{ label: 'home', online: false, registered: true }])
+    await loadRunners(true)
+    expect(runnerCalls).toBe(3)
+  } finally {
+    Date.now = realNow
+  }
 })
 
 test('templateStore: загружает список, при ошибке оставляет прежний', async () => {

@@ -28,8 +28,10 @@ mock.module('@/shared/api/graph.ts', () => ({
   },
   deleteGraphDraftOp: async (id: number, dry = false) => {
     calls.push(`delete:${id}${dry ? ':dry' : ''}`)
-    if (dry) return { would_remove: id === 1 ? [1, 2] : [id] }
-    serverOps = serverOps.filter((o) => o.id !== id)
+    const ids = id === 1 ? [1, 2] : [id]
+    if (dry) return { would_remove: ids }
+    serverOps = serverOps.filter((o) => !ids.includes(o.id))
+    return { removed: ids }
   },
   putGraphDraftRoots: async (roots: unknown[]) => {
     calls.push(`roots:${roots.length}`)
@@ -108,16 +110,18 @@ test('save: отказ сервера — проблемы по операция
   expect(gd.reloadTick).toBe(1)
 })
 
-test('askDrop: с зависимыми — вопрос, без — сразу; discard сбрасывает позиции', async () => {
+test('askDrop: с зависимыми — вопрос и удаление всей цепочки, без — сразу; discard сбрасывает позиции', async () => {
   const { gd, state } = make()
   await gd.addOp('create_note', {})
   await gd.addOp('add_ref', {})
+  await gd.addOp('create_quest', {})
   await gd.askDrop({ id: 1 })
   expect(gd.dropAsk).toEqual({ id: 1, ids: [1, 2] })
   await gd.doDrop(1)
   expect(gd.dropAsk).toBeNull()
-  expect(gd.draft.ops.map((o: any) => o.id)).toEqual([2])
-  await gd.askDrop({ id: 2 })
+  // Зависимая операция 2 удалена вместе с 1, независимая 3 осталась (T04).
+  expect(gd.draft.ops.map((o: any) => o.id)).toEqual([3])
+  await gd.askDrop({ id: 3 })
   expect(gd.draft.ops).toEqual([])
   await gd.addOp('create_note', {})
   gd.cancelAsk = true

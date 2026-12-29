@@ -87,11 +87,17 @@ func TestPurgeAndEmptyTheTrash(t *testing.T) {
 	if code, _ := apiCall(t, h, http.MethodDelete, "/api/trash/quests/"+strconv.FormatInt(a, 10), nil); code != http.StatusNoContent {
 		t.Fatalf("purge one: %d", code)
 	}
+	if code, _ := apiCall(t, h, http.MethodGet, "/api/quests/"+strconv.FormatInt(a, 10), nil); code != http.StatusNotFound {
+		t.Fatalf("purged quest a must be 404, got %d", code)
+	}
 	if code, _ := apiCall(t, h, http.MethodDelete, "/api/trash/quests/"+strconv.FormatInt(a, 10), nil); code != http.StatusNotFound {
 		t.Fatalf("purging a quest that is gone: %d", code)
 	}
 	if code, _ := apiCall(t, h, http.MethodDelete, "/api/trash/quests", nil); code != http.StatusNoContent {
 		t.Fatalf("empty: %d", code)
+	}
+	if code, _ := apiCall(t, h, http.MethodGet, "/api/quests/"+strconv.FormatInt(b, 10), nil); code != http.StatusNotFound {
+		t.Fatalf("emptied quest b must be 404, got %d", code)
 	}
 	if _, trash := apiCall(t, h, http.MethodGet, "/api/trash/quests", nil); strings.TrimSpace(trash) != "[]" {
 		t.Fatalf("the trash must be empty: %s", trash)
@@ -134,6 +140,9 @@ func TestNoteTrashOverHTTP(t *testing.T) {
 	apiCall(t, h, http.MethodDelete, url, nil)
 	if code, _ := apiCall(t, h, http.MethodDelete, "/api/trash/notes/"+strconv.FormatInt(n.ID, 10), nil); code != http.StatusNoContent {
 		t.Fatalf("purge: %d", code)
+	}
+	if code, _ := apiCall(t, h, http.MethodGet, url, nil); code != http.StatusNotFound {
+		t.Fatalf("purged note must be 404, got %d", code)
 	}
 }
 
@@ -191,5 +200,11 @@ func TestPurgeExpiredTrashErasesOnlyWhatIsOldEnough(t *testing.T) {
 	notes, err := s.Store.Knowledge.ListTrashedNotes(ctx)
 	if err != nil || len(notes) != 1 || notes[0].ID != freshN.ID {
 		t.Fatalf("only the fresh note may be left: %+v %v", notes, err)
+	}
+	if _, err := s.Store.Journal.GetQuest(ctx, oldQ); err == nil {
+		t.Fatalf("expired purged quest must be gone, not restored")
+	}
+	if _, err := s.Store.Knowledge.GetNote(ctx, oldN.ID); err == nil {
+		t.Fatalf("expired purged note must be gone, not restored")
 	}
 }

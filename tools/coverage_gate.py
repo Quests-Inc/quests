@@ -33,6 +33,9 @@ for (path, _), (n, c) in blocks.items():
     stat[pkg][1] += n if c > 0 else 0
 
 pct = {k: round(100.0 * v[1] / v[0], 1) for k, v in stat.items() if v[0]}
+if not pct:
+    print("coverage: пустой или некорректный профиль покрытия", file=sys.stderr)
+    sys.exit(1)
 total = round(100.0 * sum(v[1] for v in stat.values()) / sum(v[0] for v in stat.values()), 1)
 
 if "--update" in sys.argv:
@@ -42,6 +45,9 @@ if "--update" in sys.argv:
 
 base = json.loads(baseline_path.read_text()) if baseline_path.exists() else {"total": 0, "packages": {}}
 problems = []
+for pkg in sorted(base["packages"]):
+    if pkg not in pct:
+        problems.append(f"{pkg}: пакет из baseline отсутствует в профиле покрытия")
 for pkg, p in sorted(pct.items()):
     old = base["packages"].get(pkg)
     size = stat[pkg][0]

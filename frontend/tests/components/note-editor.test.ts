@@ -21,6 +21,8 @@ const puts: any[] = []
 let failSave = false
 const pendingReads = new Map<number, { resolve: (row: unknown) => void; reject: (error: Error) => void }>()
 const delayReads = new Set<number>()
+const pendingSaves = new Map<number, { resolve: (row: unknown) => void; reject: (error: Error) => void }>()
+const delaySaves = new Set<number>()
 
 const real = await import('@/shared/api/client.ts')
 mock.module('@/shared/api/client.ts', () => ({
@@ -36,6 +38,9 @@ mock.module('@/shared/api/client.ts', () => ({
     for (const [k, v] of Object.entries(patch)) r[k] = v
     r.updated_at = '2026-01-02T00:00:00Z'
     server[id] = r
+    if (delaySaves.has(id)) {
+      return new Promise((resolve, reject) => pendingSaves.set(id, { resolve: () => resolve(structuredClone(r)), reject }))
+    }
     return structuredClone(r)
   },
 }))
@@ -78,6 +83,8 @@ beforeEach(() => {
   failSave = false
   pendingReads.clear()
   delayReads.clear()
+  pendingSaves.clear()
+  delaySaves.clear()
   for (const k of Object.keys(noteDrafts)) delete noteDrafts[k]
 })
 
@@ -218,5 +225,25 @@ test('a failed first load ends the loading state', async () => {
   expect(t.ed.loading).toBe(false)
   expect(t.ed.loadedId).not.toBe(84)
   expect(t.ed.error).toBe('offline')
+  t.stop()
+})
+
+test('late save response after switching notes does not overwrite the newly selected note (T14)', async () => {
+  delaySaves.add(1)
+  const t = make()
+  await t.open(1)
+  t.ed.title = 'Обновлённая первая'
+  t.ed.description = 'новый текст 1'
+  const savePromise = t.ed.save()
+  await t.open(2)
+  expect(t.ed.loadedId).toBe(2)
+  expect(t.ed.title).toBe('Вторая')
+  pendingSaves.get(1)!.resolve(server[1])
+  await savePromise
+  await settle()
+  expect(t.ed.loadedId).toBe(2)
+  expect(t.ed.title).toBe('Вторая')
+  expect(t.ed.description).toBe('текст')
+  expect(t.ed.dirty).toBe(false)
   t.stop()
 })

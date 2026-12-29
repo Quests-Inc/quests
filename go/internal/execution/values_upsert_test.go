@@ -2,6 +2,7 @@ package execution
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/quests-inc/quests/go/internal/platform/limits"
 	"path/filepath"
@@ -74,15 +75,21 @@ func TestTypedBulkConcurrentQuota(t *testing.T) {
 	}
 	wg.Wait()
 	close(results)
-	ok := 0
+	ok, quotaErrs := 0, 0
 	for err := range results {
 		if err == nil {
 			ok++
+			continue
 		}
+		var ve *ValueError
+		if !errors.As(err, &ve) {
+			t.Fatalf("expected quota ValueError on rejection, got %T: %v", err, err)
+		}
+		quotaErrs++
 	}
 	set, err := s.ResolveNamedValues(valueCtx(), o, false)
-	if err != nil || len(set.Own) != 32 || ok != 32 {
-		t.Fatalf("count=%d success=%d err=%v", len(set.Own), ok, err)
+	if err != nil || len(set.Own) != 32 || ok != 32 || quotaErrs != 8 {
+		t.Fatalf("count=%d success=%d quotaErrs=%d err=%v", len(set.Own), ok, quotaErrs, err)
 	}
 }
 

@@ -2,8 +2,10 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -228,3 +230,15 @@ func CurrentRevision(databaseURL string) (string, error) {
 
 // ExpectedRevision is the schema revision this binary expects (the head of the chain).
 func ExpectedRevision() string { return headRevision }
+
+// MigrationsFingerprint returns a short content hash of all embedded PostgreSQL
+// migrations so cached test templates invalidate when SQL changes without a new number (T06).
+func MigrationsFingerprint() string {
+	h := sha256.New()
+	for _, m := range pgMigrations {
+		_, _ = fmt.Fprintf(h, "%04d:%s:%s\n", m.Seq, m.Revision, m.Name)
+		_, _ = h.Write([]byte(m.SQL))
+		_, _ = h.Write([]byte("\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}

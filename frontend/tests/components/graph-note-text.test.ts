@@ -12,13 +12,15 @@ mock.module('@/shared/api/http.ts', () => ({
 }))
 
 let requests = 0
+let requestedIds: number[] = []
 let fail = false
-const ending = 'Конец полной заметки'
+const endingFor = (id: number) => `Конец полной заметки #${id}`
 mock.module('@/shared/api/notes.ts', () => ({
-  getNote: async () => {
+  getNote: async (id: number) => {
     requests++
+    requestedIds.push(id)
     if (fail) throw new Error('offline')
-    return { description: `${'Текст '.repeat(900)}\n\n${ending}` }
+    return { description: `${'Текст '.repeat(900)}\n\n${endingFor(id)}` }
   },
 }))
 const { default: Card } = await import('@/widgets/graph-canvas/ui/GraphCard.svelte')
@@ -66,9 +68,11 @@ async function show(extra: Record<string, unknown> = {}) {
 
 test('a readable note loads and displays text beyond the graph preview', async () => {
   requests = 0
+  requestedIds = []
   const view = await show()
   expect(requests).toBe(1)
-  expect(view.target.textContent).toContain(ending)
+  expect(requestedIds).toEqual([12])
+  expect(view.target.textContent).toContain(endingFor(12))
   await view.close()
 })
 
@@ -82,6 +86,7 @@ test('overview cards and draft edits do not load note bodies', async () => {
 })
 
 test('failed full text loading can be retried', async () => {
+  requestedIds = []
   fail = true
   const view = await show()
   fail = false
@@ -91,7 +96,8 @@ test('failed full text loading can be retried', async () => {
   flushSync()
   await new Promise((resolve) => setTimeout(resolve, 0))
   flushSync()
-  expect(view.target.textContent).toContain(ending)
+  expect(requestedIds).toEqual([12, 12])
+  expect(view.target.textContent).toContain(endingFor(12))
   await view.close()
 })
 
@@ -106,6 +112,7 @@ test('measuring deferred cards show placeholders without requesting bodies', asy
 
 test('a private note stays shut until Show, and does not draw a text silhouette', async () => {
   requests = 0
+  requestedIds = []
   const view = await show({
     n: {
       key: 'note:7',
@@ -136,13 +143,15 @@ test('a private note stays shut until Show, and does not draw a text silhouette'
   await new Promise((resolve) => setTimeout(resolve, 0))
   flushSync()
   expect(requests).toBe(1)
-  expect(view.target.textContent).toContain(ending)
+  expect(requestedIds).toEqual([7])
+  expect(view.target.textContent).toContain(endingFor(7))
   expect(view.target.textContent).not.toContain('Показать')
   await view.close()
 })
 
 test('visible deferred cards mount content after placeholders have painted', async () => {
   requests = 0
+  requestedIds = []
   const view = await show({ deferContent: true })
   for (let i = 0; i < 12; i++) {
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -150,6 +159,7 @@ test('visible deferred cards mount content after placeholders have painted', asy
     if (requests > 0) break
   }
   expect(requests).toBe(1)
-  expect(view.target.textContent).toContain(ending)
+  expect(requestedIds).toEqual([12])
+  expect(view.target.textContent).toContain(endingFor(12))
   await view.close()
 })

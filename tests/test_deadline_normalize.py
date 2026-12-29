@@ -32,25 +32,29 @@ def test_normalize_create_and_update_same_anchor() -> None:
         duration_explicit=False,
         now=now,
     )
+    later_deadline = now + timedelta(hours=5)
     d2, dur2 = normalize_quest_deadline(
-        deadline_at=deadline,
+        deadline_at=later_deadline,
         duration_seconds=None,
         duration_explicit=False,
         now=now,
     )
-    assert d1 == d2
-    assert dur1 == dur2 == DEFAULT_DURATION_SECONDS
+    assert d1 == deadline.replace(tzinfo=None)
+    assert dur1 == DEFAULT_DURATION_SECONDS
+    assert d2 == later_deadline.replace(tzinfo=None)
+    assert dur2 == 5 * 3600
 
 
 def test_normalize_explicit_duration() -> None:
     now = datetime(2026, 8, 10, 12, 0, tzinfo=UTC)
     deadline = now + timedelta(days=2)
-    _, dur = normalize_quest_deadline(
+    d, dur = normalize_quest_deadline(
         deadline_at=deadline,
         duration_seconds=90,
         duration_explicit=True,
         now=now,
     )
+    assert d == deadline.replace(tzinfo=None)
     assert dur == 90
 
 

@@ -63,7 +63,7 @@ func TestEnsureNamedTemplateBuildAndCache(t *testing.T) {
 	}
 	// Shared ensureTemplate path (exists=true once the suite template is present).
 	shared, err := ensureTemplate(ctx, admin, base)
-	if err != nil || shared != "qt_tpl_"+db.ExpectedRevision() {
+	if err != nil || shared != "qt_tpl_"+db.ExpectedRevision()+"_"+db.MigrationsFingerprint() {
 		t.Fatalf("shared: got=%q err=%v", shared, err)
 	}
 }

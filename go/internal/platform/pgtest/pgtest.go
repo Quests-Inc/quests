@@ -86,7 +86,7 @@ func NewWithURL(t testing.TB) (*sql.DB, string) {
 }
 
 func ensureTemplate(ctx context.Context, admin *sql.DB, base string) (string, error) {
-	return ensureNamedTemplate(ctx, admin, base, "qt_tpl_"+db.ExpectedRevision(), lockKey)
+	return ensureNamedTemplate(ctx, admin, base, "qt_tpl_"+db.ExpectedRevision()+"_"+db.MigrationsFingerprint(), lockKey)
 }
 
 func ensureNamedTemplate(ctx context.Context, admin *sql.DB, base, tpl string, key int64) (string, error) {
