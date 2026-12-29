@@ -67,4 +67,9 @@ func TestSaveRejectsANameThatIsNotInstalled(t *testing.T) {
 	if got := Load(data); got != (Selection{}) {
 		t.Fatalf("load %+v", got)
 	}
+	t.Setenv("QUESTS_MODEL_PUNCT", "env-punct")
+	t.Setenv("QUESTS_MODEL_LINES", "env-lines")
+	if got := Load(data); got.Punct != "env-punct" || got.Lines != "env-lines" || got.Emphasis != "" {
+		t.Fatalf("env override: %+v", got)
+	}
 }

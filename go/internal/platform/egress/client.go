@@ -137,7 +137,7 @@ func New(p Policy, log func(Entry)) *Client {
 		},
 	}
 	tr := &http.Transport{
-		Proxy:                 proxyFunc(p.Proxy), // the administrator's, or none: never the environment's
+		Proxy:                 proxyFunc(p), // the administrator's, or none: never the environment's
 		DialContext:           dialer.DialContext,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: p.Timeout,
@@ -317,11 +317,16 @@ func unwrapURLError(err error) error {
 	return err
 }
 
-func proxyFunc(u *url.URL) func(*http.Request) (*url.URL, error) {
-	if u == nil {
+func proxyFunc(p Policy) func(*http.Request) (*url.URL, error) {
+	if p.Proxy == nil {
 		return nil
 	}
-	return http.ProxyURL(u)
+	return func(req *http.Request) (*url.URL, error) {
+		if req != nil && req.URL != nil && p.ShouldBypassProxy(req.URL.Hostname()) {
+			return nil, nil
+		}
+		return p.Proxy, nil
+	}
 }
 
 // proxyAddresses are the addresses (ip:port) the connection to the administrator's proxy may use.

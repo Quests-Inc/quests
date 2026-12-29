@@ -136,4 +136,19 @@ func TestDoPinsTheCheckedAddress(t *testing.T) {
 	}
 }
 
+func TestLLMProxyBypass(t *testing.T) {
+	if !shouldBypassLLMProxy("ollama", "", true) || !shouldBypassLLMProxy("127.0.0.1", "", true) {
+		t.Fatalf("trusted server LLM must auto-bypass proxy for Docker/local hosts")
+	}
+	if shouldBypassLLMProxy("api.groq.com", "", true) {
+		t.Fatalf("external host must keep proxy")
+	}
+	if !shouldBypassLLMProxy("api.groq.com", "*.groq.com", false) {
+		t.Fatalf("explicit NO_PROXY must bypass proxy")
+	}
+	if !shouldBypassLLMProxy("8.8.4.4", "8.8.4.0/24", false) {
+		t.Fatalf("CIDR NO_PROXY must bypass proxy")
+	}
+}
+
 var errStopHere = errors.New("stop")

@@ -265,6 +265,54 @@ func TestProxyIsTheAdministratorsAndNeedsAnAllowlist(t *testing.T) {
 	}
 }
 
+func TestProxyBypassWithNoProxyAndAllowNets(t *testing.T) {
+	proxyHits := 0
+	proxy := listen(t, "127.0.0.1", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits++
+		_, _ = w.Write([]byte("via proxy"))
+	}))
+	direct := listen(t, "127.0.0.1", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("direct"))
+	}))
+	p, err := PolicyFromEnv(env(map[string]string{
+		"QUESTS_EGRESS_MODE":       "allowlist",
+		"QUESTS_EGRESS_ALLOW":      "api.example.org, 127.0.0.1, localhost",
+		"QUESTS_EGRESS_ALLOW_NETS": "127.0.0.1/32",
+		"QUESTS_EGRESS_PORTS":      "80,443," + portOf(direct),
+		"QUESTS_EGRESS_PROXY":      proxy.URL,
+		"QUESTS_EGRESS_NO_PROXY":   "localhost, .internal, 10.0.0.0/8",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.ShouldBypassProxy("localhost") || !p.ShouldBypassProxy("svc.internal") || !p.ShouldBypassProxy("10.1.2.3") || !p.ShouldBypassProxy("127.0.0.1") {
+		t.Fatalf("expected bypass for no_proxy and allow_nets entries")
+	}
+	if p.ShouldBypassProxy("api.example.org") {
+		t.Fatalf("external allowlisted host must still use proxy")
+	}
+	c := New(p, nil)
+	// Literal IP in AllowNets bypasses proxy and reaches the direct server.
+	res, err := c.Do(context.Background(), Request{Workspace: 1, URL: direct.URL})
+	if err != nil || string(res.Body) != "direct" || proxyHits != 0 {
+		t.Fatalf("direct IP: res=%+v err=%v proxyHits=%d", res, err, proxyHits)
+	}
+	// Hostname in QUESTS_EGRESS_NO_PROXY bypasses proxy too.
+	res, err = c.Do(context.Background(), Request{Workspace: 1, URL: "http://localhost:" + portOf(direct)})
+	if err != nil || string(res.Body) != "direct" || proxyHits != 0 {
+		t.Fatalf("no_proxy hostname: res=%+v err=%v proxyHits=%d", res, err, proxyHits)
+	}
+	// External host still goes through proxy.
+	res, err = c.Do(context.Background(), Request{Workspace: 1, URL: "http://api.example.org/x"})
+	if err != nil || string(res.Body) != "via proxy" || proxyHits != 1 {
+		t.Fatalf("external via proxy: res=%+v err=%v proxyHits=%d", res, err, proxyHits)
+	}
+	// Invalid NO_PROXY entry is refused.
+	if _, err := PolicyFromEnv(env(map[string]string{"QUESTS_EGRESS_NO_PROXY": "bad_host"})); err == nil {
+		t.Fatalf("bad QUESTS_EGRESS_NO_PROXY must fail")
+	}
+}
+
 func TestIndependentWorkspaceBudgets(t *testing.T) {
 	p, err := PolicyFromEnv(env(map[string]string{"QUESTS_EGRESS_RATE": "2", "QUESTS_EGRESS_REPOSITORY_RATE": "3"}))
 	if err != nil {

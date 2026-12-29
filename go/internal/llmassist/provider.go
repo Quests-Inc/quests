@@ -164,9 +164,13 @@ func do(s Settings, req *http.Request) (*http.Response, error) {
 	if s.Local {
 		return httpDo(localClient(s, req.URL.Hostname()), req)
 	}
+	origHost := req.URL.Hostname()
+	if s.Proxy != "" && shouldBypassLLMProxy(origHost, s.NoProxy, !s.Untrusted) {
+		s.Proxy = ""
+	}
 	c := clientFor(s)
 	if s.Untrusted {
-		host := req.URL.Hostname()
+		host := origHost
 		ip, err := publicIP(host)
 		if err != nil {
 			return nil, err
@@ -180,6 +184,65 @@ func do(s Settings, req *http.Request) (*http.Response, error) {
 		c.Transport.(*http.Transport).TLSClientConfig = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	}
 	return httpDo(c, req)
+}
+
+func shouldBypassLLMProxy(host, noProxy string, autoLocal bool) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return false
+	}
+	if autoLocal {
+		if a, err := netip.ParseAddr(host); err == nil {
+			if blockedIP(a) {
+				return true
+			}
+		} else if host == "localhost" || host == "host.docker.internal" ||
+			strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") ||
+			!strings.Contains(host, ".") {
+			return true
+		}
+	}
+	if noProxy == "" {
+		return false
+	}
+	ip, ipErr := netip.ParseAddr(host)
+	if ipErr == nil {
+		ip = ip.WithZone("").Unmap()
+	}
+	for _, item := range strings.FieldsFunc(noProxy, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		entry := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(item), "."))
+		if entry == "" {
+			continue
+		}
+		if entry == "*" {
+			return true
+		}
+		if !strings.Contains(entry, "/") {
+			if h, _, err := net.SplitHostPort(entry); err == nil && h != "" {
+				entry = h
+			}
+		}
+		if ipErr == nil {
+			if strings.Contains(entry, "/") {
+				if pre, err := netip.ParsePrefix(entry); err == nil && pre.Contains(ip) {
+					return true
+				}
+			} else if a, err := netip.ParseAddr(entry); err == nil && a.WithZone("").Unmap() == ip {
+				return true
+			}
+			continue
+		}
+		if entry == host {
+			return true
+		}
+		if suf, ok := strings.CutPrefix(entry, "*."); ok && (host == suf || strings.HasSuffix(host, "."+suf)) {
+			return true
+		}
+		if suf, ok := strings.CutPrefix(entry, "."); ok && (host == suf || strings.HasSuffix(host, "."+suf)) {
+			return true
+		}
+	}
+	return false
 }
 
 // httpDo is the single place a request leaves; tests replace it.

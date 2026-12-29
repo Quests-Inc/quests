@@ -50,6 +50,8 @@ const adminUsage = `quests-server admin commands (run on the host with access to
   quests-server egress enable <id>       let workspace <id> use the nodes that go out (it is off for everyone by default)
   quests-server egress disable <id>      take it back
   quests-server egress log [<id> [n]]    the last n outgoing requests (default 50), of one workspace or of all
+  quests-server stt status|set|clear     host-level speech-to-text configuration (QUESTS_STT_* overrides saved file)
+  quests-server models status|set|clear  host-level local markup model selection (QUESTS_MODEL_* overrides saved file)
   quests-server backup-now               run one backup tick now (dump + attachments/repositories/data-files archives)
   quests-server backups                  list the backups (newest first: file, size, where it went, sidecar archives, errors)
   quests-server limits list|set <key> <integer>|reset <key>  persistent operational limits (list includes units/ranges/sources)
@@ -69,7 +71,7 @@ func runAdmin(args []string) bool {
 	case "schema":
 		runSchema()
 		return true
-	case "useradd", "passwd", "users", "2fa-reset", "secrets-check", "secrets-rotate", "token", "runner", "egress", "backup-now", "backups", "workspace", "limits":
+	case "useradd", "passwd", "users", "2fa-reset", "secrets-check", "secrets-rotate", "token", "runner", "egress", "stt", "models", "backup-now", "backups", "workspace", "limits":
 	case "help", "-h", "--help":
 		fmt.Print(adminUsage)
 		return true
@@ -83,6 +85,14 @@ func runAdmin(args []string) bool {
 	if args[0] == "limits" {
 		limits.Configure(cfg.DataDir)
 		runLimits(args[1:])
+		return true
+	}
+	if args[0] == "stt" {
+		runSTTCmd(cfg.DataDir, args[1:])
+		return true
+	}
+	if args[0] == "models" {
+		runModelsCmd(cfg.DataDir, args[1:])
 		return true
 	}
 	// Admin commands run as the database owner: they are the ones allowed to change what the API role cannot.

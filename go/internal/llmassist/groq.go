@@ -21,6 +21,7 @@ type Settings struct {
 	Timeout     time.Duration
 	Temperature float64
 	Proxy       string
+	NoProxy     string
 	// Untrusted marks settings an account owner typed in: their endpoint is held to the
 	// public internet (see clientFor). The operator's own environment is trusted.
 	Untrusted bool
@@ -88,7 +89,18 @@ func LoadSettings() Settings {
 		Timeout:     time.Duration(envFloat("QUESTS_LLM_TIMEOUT", 180) * float64(time.Second)),
 		Temperature: envFloat("QUESTS_LLM_TEMPERATURE", 0.1),
 		Proxy:       firstNonEmpty(os.Getenv("QUESTS_LLM_PROXY"), os.Getenv("QUESTS_TG_PROXY")),
+		NoProxy:     joinNonEmpty(",", os.Getenv("QUESTS_LLM_NO_PROXY"), os.Getenv("NO_PROXY"), os.Getenv("no_proxy")),
 	}
+}
+
+func joinNonEmpty(sep string, vals ...string) string {
+	var out []string
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, sep)
 }
 
 // LocalAllowed reports whether this server accepts a model on this machine or its LAN.

@@ -40,6 +40,21 @@ type Selection struct {
 type Catalog struct {
 	Installed map[string][]string `json:"installed"`
 	Selected  Selection           `json:"selected"`
+	ManagedBy string              `json:"managed_by"`
+}
+
+// EnvName returns the environment variable overriding a shelf's selected model.
+func EnvName(kind string) string {
+	switch kind {
+	case Punct:
+		return "QUESTS_MODEL_PUNCT"
+	case Lines:
+		return "QUESTS_MODEL_LINES"
+	case Emphasis:
+		return "QUESTS_MODEL_EMPHASIS"
+	default:
+		return ""
+	}
 }
 
 func (s Selection) name(kind string) string {
@@ -167,15 +182,45 @@ func Dir(dataDir, kind string) (string, bool) {
 	return "", false
 }
 
-// Load reads the saved choice. A missing file is an empty choice.
-func Load(dataDir string) Selection {
+// LoadFile reads only the saved choice from local-models.json (without env overrides).
+func LoadFile(dataDir string) Selection {
 	var sel Selection
+	if dataDir == "" {
+		return sel
+	}
 	raw, err := os.ReadFile(filepath.Join(dataDir, choiceFn))
 	if err != nil {
 		return sel
 	}
 	_ = json.Unmarshal(raw, &sel)
 	return sel
+}
+
+// Load reads the effective choice with precedence: env (QUESTS_MODEL_*) > saved file.
+func Load(dataDir string) Selection {
+	sel := LoadFile(dataDir)
+	if v := strings.TrimSpace(os.Getenv("QUESTS_MODEL_PUNCT")); v != "" {
+		sel.Punct = v
+	}
+	if v := strings.TrimSpace(os.Getenv("QUESTS_MODEL_LINES")); v != "" {
+		sel.Lines = v
+	}
+	if v := strings.TrimSpace(os.Getenv("QUESTS_MODEL_EMPHASIS")); v != "" {
+		sel.Emphasis = v
+	}
+	return sel
+}
+
+// Clear removes the saved local-models.json file.
+func Clear(dataDir string) error {
+	if dataDir == "" {
+		return nil
+	}
+	err := os.Remove(filepath.Join(dataDir, choiceFn))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 // Save stores the choice. Each non-empty name must already Resolve.
@@ -213,7 +258,7 @@ func View(dataDir string) Catalog {
 		}
 		installed[kind] = names
 	}
-	return Catalog{Installed: installed, Selected: Load(dataDir)}
+	return Catalog{Installed: installed, Selected: Load(dataDir), ManagedBy: "host"}
 }
 
 func known(kind string) bool {

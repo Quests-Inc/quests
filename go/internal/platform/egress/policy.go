@@ -37,8 +37,13 @@ type Policy struct {
 	// Proxy is the one proxy every request goes through (a machine that reaches the outside only through one). It is the
 	// administrator's address and is allowed to be internal. The proxy resolves the names, where we cannot look, so a proxy needs
 	// ModeAllowlist: only hosts the administrator named.
-	Proxy                 *url.URL
-	Ports                 map[int]bool
+	Proxy *url.URL
+	// NoProxy lists hosts, *.domain/.domain suffixes, or IP/CIDR prefixes that connect directly even when Proxy is set
+	// (ADR-0007). Direct connections still pass Allow, Ports, and AllowNets checks.
+	NoProxy      []string
+	NoProxyHosts []string
+	NoProxyNets  []netip.Prefix
+	Ports        map[int]bool
 	MaxBody               int64
 	Timeout               time.Duration
 	RatePerHour           int
@@ -99,6 +104,22 @@ func PolicyFromEnv(get func(string) string) (Policy, error) {
 			return Policy{}, fmt.Errorf("QUESTS_EGRESS_PROXY: an http(s) address without a login (got %q)", raw)
 		}
 		p.Proxy = u
+	}
+	for _, item := range splitList(get("QUESTS_EGRESS_NO_PROXY")) {
+		norm := strings.ToLower(strings.TrimSuffix(item, "."))
+		if pre, perr := parsePrefix(norm); perr == nil {
+			p.NoProxyNets = append(p.NoProxyNets, pre)
+			p.NoProxy = append(p.NoProxy, norm)
+			continue
+		}
+		if strings.HasPrefix(norm, ".") {
+			norm = "*" + norm
+		}
+		if !validHostPattern(norm) {
+			return Policy{}, fmt.Errorf("QUESTS_EGRESS_NO_PROXY: bad entry %q", item)
+		}
+		p.NoProxyHosts = append(p.NoProxyHosts, norm)
+		p.NoProxy = append(p.NoProxy, norm)
 	}
 	if p.MaxBody, err = positive(get("QUESTS_EGRESS_MAX_BODY"), p.MaxBody, "QUESTS_EGRESS_MAX_BODY"); err != nil {
 		return Policy{}, err
@@ -178,6 +199,31 @@ func (p Policy) HostAllowed(host string) bool {
 		return matchHost(p.Allow, host)
 	}
 	return false
+}
+
+// ShouldBypassProxy reports whether a request to host should connect directly
+// instead of using Policy.Proxy (ADR-0007). Bypassing the proxy does not weaken
+// Allow, Ports, or AllowNets checks.
+func (p Policy) ShouldBypassProxy(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return false
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		a = a.WithZone("").Unmap()
+		for _, pre := range p.NoProxyNets {
+			if pre.Contains(a) {
+				return true
+			}
+		}
+		for _, pre := range p.AllowNets {
+			if pre.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	return matchHost(p.NoProxyHosts, host)
 }
 
 func matchHost(patterns []string, host string) bool {

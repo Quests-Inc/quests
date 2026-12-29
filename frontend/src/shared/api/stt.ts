@@ -1,13 +1,9 @@
 import { request } from './http.ts'
 
-export type SttConfig = { base_url: string; model: string; has_key: boolean; enabled: boolean; language: string }
+export type SttConfig = { enabled: boolean; model: string; has_key: boolean; language: string; managed_by?: string }
 
 export function getStt() {
   return request<SttConfig>('/api/stt')
-}
-
-export function saveStt(body: { base_url: string; model: string; language: string; api_key?: string }) {
-  return request<SttConfig>('/api/stt', { method: 'PUT', body: JSON.stringify(body) }, true)
 }
 
 /** The server pings the recognizer with the stored key: "Проверить" answers with facts. */

@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,16 +19,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/quests-inc/quests/go/internal/identity"
 	"github.com/quests-inc/quests/go/internal/knowledge"
 	knowledgehttp "github.com/quests-inc/quests/go/internal/knowledge/http"
-	"github.com/quests-inc/quests/go/internal/platform/egress"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
 
-// Speech recognition is configured once on this server and called from here.
-// The browser never talks to the recognizer: a page on another origin cannot
-// reach a LAN address, and the key stays on the host.
+// Speech recognition is a host-level integration (ADR-0007): configured strictly
+// by the host administrator via QUESTS_STT_* environment variables or the
+// `quests-server stt` CLI, never via HTTP write endpoints. Requests use a
+// dedicated client with a 3m default timeout and automatic direct connections
+// for loopback/LAN/Docker targets — never the untrusted workspace platform/egress.
+
+// DefaultSTTTimeout is the default transcription timeout when QUESTS_STT_TIMEOUT is unset.
+const DefaultSTTTimeout = 3 * time.Minute
 
 type sttFile struct {
 	BaseURL       string `json:"base_url"`
@@ -36,49 +41,130 @@ type sttFile struct {
 	Language      string `json:"language"`
 }
 
+// STTConfig is the effective host-level STT configuration.
+type STTConfig struct {
+	BaseURL  string
+	Model    string
+	APIKey   string
+	Language string
+	Proxy    string
+	NoProxy  string
+	Timeout  time.Duration
+}
+
+// STTFilePath returns the path to the host-owned stt.json file.
+func STTFilePath(dataDir string) string {
+	return filepath.Join(dataDir, "stt.json")
+}
+
 func (s *Server) sttPath() string {
-	return filepath.Join(s.DataDir, "stt.json")
+	return STTFilePath(s.DataDir)
 }
 
-func (s *Server) readSTT() sttFile {
-	cfg := sttFile{}
-	if raw, err := os.ReadFile(s.sttPath()); err == nil {
-		_ = json.Unmarshal(raw, &cfg)
+// ReadSTTFile loads only the persisted stt.json copy (without env overrides).
+func ReadSTTFile(dataDir string) (STTConfig, bool, error) {
+	if dataDir == "" {
+		return STTConfig{}, false, nil
 	}
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = strings.TrimSpace(os.Getenv("QUESTS_STT_BASE"))
+	raw, err := os.ReadFile(STTFilePath(dataDir))
+	if os.IsNotExist(err) {
+		return STTConfig{}, false, nil
 	}
-	if cfg.Model == "" {
-		if m := strings.TrimSpace(os.Getenv("QUESTS_STT_MODEL")); m != "" {
-			cfg.Model = m
-		} else {
-			cfg.Model = "whisper-1"
-		}
+	if err != nil {
+		return STTConfig{}, false, err
 	}
-	if cfg.APIKey == "" && !cfg.APIKeyCleared {
-		cfg.APIKey = strings.TrimSpace(os.Getenv("QUESTS_STT_KEY"))
+	var f sttFile
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return STTConfig{}, true, err
 	}
-	if cfg.Language == "" {
-		cfg.Language = strings.TrimSpace(os.Getenv("QUESTS_STT_LANG"))
-	}
-	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	return cfg
+	return STTConfig{
+		BaseURL:  strings.TrimRight(strings.TrimSpace(f.BaseURL), "/"),
+		Model:    strings.TrimSpace(f.Model),
+		APIKey:   strings.TrimSpace(f.APIKey),
+		Language: strings.TrimSpace(f.Language),
+	}, true, nil
 }
 
-func (s *Server) writeSTT(cfg sttFile) error {
-	raw, err := json.MarshalIndent(cfg, "", "  ")
+// WriteSTTFile persists host-level STT settings to data/stt.json (mode 0600).
+// Intended for the host admin CLI (`quests-server stt`).
+func WriteSTTFile(dataDir string, cfg STTConfig) error {
+	f := sttFile{
+		BaseURL:       strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"),
+		Model:         strings.TrimSpace(cfg.Model),
+		APIKey:        strings.TrimSpace(cfg.APIKey),
+		APIKeyCleared: strings.TrimSpace(cfg.APIKey) == "",
+		Language:      strings.TrimSpace(cfg.Language),
+	}
+	raw, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.DataDir, 0o755); err != nil {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(s.sttPath(), raw, 0o600)
+	return os.WriteFile(STTFilePath(dataDir), raw, 0o600)
 }
 
-// checkSTTURL accepts http and https, including a recognizer on the LAN.
-// The address is stored by the person who runs this server, then called only by it.
-func checkSTTURL(raw string) (string, error) {
+// ReadSTTConfig resolves the effective STT settings with precedence:
+// environment variable > saved data/stt.json > built-in default (ADR-0007).
+func ReadSTTConfig(dataDir string) STTConfig {
+	cfg, _, _ := ReadSTTFile(dataDir)
+	savedOrigin := sttOrigin(cfg.BaseURL)
+
+	if envBase := strings.TrimRight(strings.TrimSpace(os.Getenv("QUESTS_STT_BASE")), "/"); envBase != "" {
+		if savedOrigin != "" && sttOrigin(envBase) != savedOrigin {
+			// Never send a key saved for a different origin to the env-configured endpoint.
+			cfg.APIKey = ""
+		}
+		cfg.BaseURL = envBase
+	}
+	if envModel := strings.TrimSpace(os.Getenv("QUESTS_STT_MODEL")); envModel != "" {
+		cfg.Model = envModel
+	}
+	if cfg.Model == "" {
+		cfg.Model = "whisper-1"
+	}
+	if envKey := strings.TrimSpace(os.Getenv("QUESTS_STT_KEY")); envKey != "" {
+		cfg.APIKey = envKey
+	}
+	if envLang := strings.TrimSpace(os.Getenv("QUESTS_STT_LANG")); envLang != "" {
+		if strings.EqualFold(envLang, "auto") {
+			cfg.Language = ""
+		} else {
+			cfg.Language = envLang
+		}
+	}
+	cfg.Proxy = strings.TrimSpace(os.Getenv("QUESTS_STT_PROXY"))
+	cfg.NoProxy = joinCommaNonEmpty(
+		strings.TrimSpace(os.Getenv("QUESTS_STT_NO_PROXY")),
+		strings.TrimSpace(os.Getenv("NO_PROXY")),
+		strings.TrimSpace(os.Getenv("no_proxy")),
+	)
+	cfg.Timeout = DefaultSTTTimeout
+	if raw := strings.TrimSpace(os.Getenv("QUESTS_STT_TIMEOUT")); raw != "" {
+		if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			cfg.Timeout = time.Duration(secs) * time.Second
+		}
+	}
+	return cfg
+}
+
+func joinCommaNonEmpty(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func (s *Server) readSTT() STTConfig {
+	return ReadSTTConfig(s.DataDir)
+}
+
+// CheckSTTURL accepts http and https, including a recognizer on the LAN or Docker network.
+func CheckSTTURL(raw string) (string, error) {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
 	if raw == "" {
 		return "", nil
@@ -96,30 +182,130 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
+// getSTT reports whether host-level speech recognition is enabled without exposing
+// internal host/LAN URLs to workspace users (ADR-0007).
 func (s *Server) getSTT(w http.ResponseWriter, r *http.Request) {
 	cfg := s.readSTT()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"base_url": cfg.BaseURL,
-		"model":    cfg.Model,
-		"has_key":  cfg.APIKey != "",
-		"enabled":  cfg.BaseURL != "",
-		"language": cfg.Language,
+		"enabled":    cfg.BaseURL != "",
+		"model":      cfg.Model,
+		"language":   cfg.Language,
+		"has_key":    cfg.APIKey != "",
+		"managed_by": "host",
 	})
 }
 
 // sttOrigin returns the normalized scheme://host (including port) for an URL.
 func sttOrigin(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
+	if err != nil || u.Scheme == "" || u.Host == "" {
 		return ""
 	}
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
 }
 
-func (s *Server) sttHTTPClient() *http.Client {
+// shouldBypassSTTProxy reports whether host should connect directly without using
+// QUESTS_STT_PROXY: loopback, private/LAN/CGNAT/link-local IPs, single-label Docker
+// service names, localhost/host.docker.internal/*.local/*.internal, and explicit
+// NO_PROXY entries.
+func shouldBypassSTTProxy(host, noProxy string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return true
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		a = a.WithZone("").Unmap()
+		if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsUnspecified() {
+			return true
+		}
+		if netip.MustParsePrefix("100.64.0.0/10").Contains(a) {
+			return true
+		}
+	} else {
+		if host == "localhost" || host == "host.docker.internal" ||
+			strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") ||
+			!strings.Contains(host, ".") {
+			return true
+		}
+	}
+	return matchNoProxyList(host, noProxy)
+}
+
+func matchNoProxyList(host, raw string) bool {
+	if raw == "" {
+		return false
+	}
+	ip, ipErr := netip.ParseAddr(host)
+	if ipErr == nil {
+		ip = ip.WithZone("").Unmap()
+	}
+	for _, item := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		entry := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(item), "."))
+		if entry == "" {
+			continue
+		}
+		if entry == "*" {
+			return true
+		}
+		// Strip optional port from entry if it is not an IPv6 literal/CIDR.
+		if !strings.Contains(entry, "/") {
+			if h, _, err := net.SplitHostPort(entry); err == nil && h != "" {
+				entry = h
+			}
+		}
+		if ipErr == nil {
+			if strings.Contains(entry, "/") {
+				if pre, err := netip.ParsePrefix(entry); err == nil && pre.Contains(ip) {
+					return true
+				}
+			} else if a, err := netip.ParseAddr(entry); err == nil && a.WithZone("").Unmap() == ip {
+				return true
+			}
+			continue
+		}
+		if entry == host {
+			return true
+		}
+		if suf, ok := strings.CutPrefix(entry, "*."); ok && (host == suf || strings.HasSuffix(host, "."+suf)) {
+			return true
+		}
+		if suf, ok := strings.CutPrefix(entry, "."); ok && (host == suf || strings.HasSuffix(host, "."+suf)) {
+			return true
+		}
+	}
+	return false
+}
+
+func sttProxyFunc(proxyRaw, noProxy string) func(*http.Request) (*url.URL, error) {
+	if proxyRaw == "" {
+		return nil
+	}
+	pu, err := url.Parse(proxyRaw)
+	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
+		return nil
+	}
+	return func(req *http.Request) (*url.URL, error) {
+		if req != nil && req.URL != nil && shouldBypassSTTProxy(req.URL.Hostname(), noProxy) {
+			return nil, nil
+		}
+		return pu, nil
+	}
+}
+
+func (s *Server) sttHTTPClient(cfg STTConfig, timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = DefaultSTTTimeout
+	}
+	tr := &http.Transport{
+		Proxy:               sttProxyFunc(cfg.Proxy, cfg.NoProxy),
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
 	return &http.Client{
+		Transport: tr,
+		Timeout:   timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
+			if len(via) >= 3 {
 				return errors.New("too many redirects")
 			}
 			if len(via) > 0 && sttOrigin(req.URL.String()) != sttOrigin(via[0].URL.String()) {
@@ -135,69 +321,12 @@ func (s *Server) requireSTTOwner(w http.ResponseWriter, r *http.Request, what st
 		writeErr(w, http.StatusForbidden, "only an owner may "+what)
 		return false
 	}
-	if s.AuthRequired && wsctx.From(r.Context()) != identity.DefaultWorkspaceID {
-		writeErr(w, http.StatusForbidden, "server STT settings are managed by the host administrator")
-		return false
-	}
 	return s.identityHTTP().RequireOwner(w, r, what)
 }
 
-func (s *Server) putSTT(w http.ResponseWriter, r *http.Request) {
-	if !s.requireSTTOwner(w, r, "configure server STT") {
-		return
-	}
-	var in struct {
-		BaseURL  string  `json:"base_url"`
-		Model    string  `json:"model"`
-		APIKey   *string `json:"api_key"`
-		Language string  `json:"language"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid JSON")
-		return
-	}
-	base, err := checkSTTURL(in.BaseURL)
-	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	model := strings.TrimSpace(in.Model)
-	if model == "" {
-		model = "whisper-1"
-	}
-	if len(model) > 100 {
-		writeErr(w, http.StatusUnprocessableEntity, "модель: не длиннее 100 символов")
-		return
-	}
-	lang, err := checkSTTLanguage(in.Language)
-	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	cfg := s.readSTT()
-	oldOrigin := sttOrigin(cfg.BaseURL)
-	newOrigin := sttOrigin(base)
-	cfg.BaseURL = base
-	cfg.Model = model
-	cfg.Language = lang
-	if in.APIKey != nil {
-		cfg.APIKey = strings.TrimSpace(*in.APIKey)
-		cfg.APIKeyCleared = cfg.APIKey == ""
-	} else if oldOrigin != newOrigin {
-		// Never carry an existing API key (including env fallback) over to a different origin.
-		cfg.APIKey = ""
-		cfg.APIKeyCleared = true
-	}
-	if err := s.writeSTT(cfg); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.getSTT(w, r)
-}
-
-// checkSTTLanguage keeps an empty value ("auto-detect") or a short spoken-language
+// CheckSTTLanguage keeps an empty value ("auto-detect") or a short spoken-language
 // tag ("ru", "en"); anything else is a typo waiting to confuse the recognizer.
-func checkSTTLanguage(raw string) (string, error) {
+func CheckSTTLanguage(raw string) (string, error) {
 	raw = strings.ToLower(strings.TrimSpace(raw))
 	if raw == "" || raw == "auto" {
 		return "", nil
@@ -216,10 +345,9 @@ var errSTTLang = errString("язык: пусто (авто) или коротк�
 // recording problem, not a size the recognizer should chew on.
 const maxTranscribeBytes = 32 << 20
 
-// transcribeText forwards one audio file to the configured recognizer and
-// returns just its text. The key stays here: the browser never talks to the
-// recognizer, a page on another origin cannot reach a LAN address.
-func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, filename, lang string) (string, error) {
+// transcribeText forwards one audio file to the host-configured recognizer and
+// returns just its text.
+func (s *Server) transcribeText(ctx context.Context, cfg STTConfig, audio []byte, filename, lang string) (string, error) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	part, err := mw.CreateFormFile("file", filename)
@@ -235,36 +363,13 @@ func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, 
 	}
 	_ = mw.Close()
 
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = DefaultSTTTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	targetURL := cfg.BaseURL + "/v1/audio/transcriptions"
-	if s.Egress != nil {
-		headers := map[string]string{"Content-Type": mw.FormDataContentType()}
-		if cfg.APIKey != "" {
-			headers["Authorization"] = "Bearer " + cfg.APIKey
-		}
-		res, err := s.Egress.Do(ctx, egress.Request{
-			Workspace:    wsctx.From(ctx),
-			Method:       http.MethodPost,
-			URL:          targetURL,
-			Body:         body.Bytes(),
-			Header:       headers,
-			SameHostOnly: true,
-		})
-		if err != nil {
-			return "", fmt.Errorf("распознавание недоступно: %w", err)
-		}
-		if res.Status >= 300 {
-			return "", fmt.Errorf("распознаватель ответил %d: %s", res.Status, strings.TrimSpace(string(res.Body)))
-		}
-		var parsed struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(res.Body, &parsed); err != nil {
-			return "", fmt.Errorf("не понял ответ распознавателя: %w", err)
-		}
-		return strings.TrimSpace(parsed.Text), nil
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, &body)
 	if err != nil {
 		return "", err
@@ -273,7 +378,7 @@ func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, 
 	if cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	resp, err := s.sttHTTPClient().Do(req)
+	resp, err := s.sttHTTPClient(cfg, timeout).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("распознавание недоступно: %w", err)
 	}
@@ -370,8 +475,8 @@ func (s *Server) deleteAttachmentTranscript(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"attachment": knowledge.AttachmentToRead(saved)})
 }
 
-// postSTTCheck pings the recognizer the way a real call would (same base, same
-// key) so "Проверить" in settings answers "works" instead of guessing.
+// postSTTCheck pings the host-configured recognizer (GET /v1/models) so
+// "Проверить" in settings answers whether the service is reachable.
 func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
 	if !s.requireSTTOwner(w, r, "check server STT") {
 		return
@@ -384,29 +489,6 @@ func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	targetURL := cfg.BaseURL + "/v1/models"
-	if s.Egress != nil {
-		headers := map[string]string{}
-		if cfg.APIKey != "" {
-			headers["Authorization"] = "Bearer " + cfg.APIKey
-		}
-		res, err := s.Egress.Do(ctx, egress.Request{
-			Workspace:    wsctx.From(ctx),
-			Method:       http.MethodGet,
-			URL:          targetURL,
-			Header:       headers,
-			SameHostOnly: true,
-		})
-		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "распознавание недоступно: " + err.Error()})
-			return
-		}
-		if res.Status >= 300 {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("распознаватель ответил %d", res.Status)})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": "соединение есть, модель: " + cfg.Model})
-		return
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
@@ -415,7 +497,7 @@ func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
 	if cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	resp, err := s.sttHTTPClient().Do(req)
+	resp, err := s.sttHTTPClient(cfg, 10*time.Second).Do(req)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "распознавание недоступно: " + err.Error()})
 		return

@@ -98,26 +98,21 @@
   </ul>
 </SettingsBlock>
 
-<SettingsBlock title="Распознавание речи" hint="Адрес хранится на сервере Квестов. Правый клик по плееру в заметке — «Распознать», черновик ляжет под плеер. Сервер вызывает OpenAI-совместимый /v1/audio/transcriptions. Пустой адрес — распознать нельзя.">
-  <label class="stt">Адрес
-    <input class="stt__in" bind:value={sttSettings.baseUrl} placeholder="http://192.168.1.152:8000" autocomplete="off" onblur={() => sttSettings.commitAddress()} />
-  </label>
-  {#if sttSettings.saveError}<p class="stt__err">{sttSettings.saveError}</p>{/if}
-  <label class="stt">Модель
-    <input class="stt__in" bind:value={sttSettings.model} placeholder="whisper-1" autocomplete="off" />
-  </label>
-  <label class="stt">Язык
-    <select class="stt__in" bind:value={sttSettings.language}>
-      <option value="auto">определять по записи</option>
-      <option value="ru">русский</option>
-      <option value="en">english</option>
-      <option value="de">deutsch</option>
-      <option value="uk">українська</option>
-    </select>
-  </label>
-  <label class="stt">Ключ
-    <input class="stt__in" type="password" bind:value={sttSettings.apiKey} placeholder={sttSettings.hasKey ? 'сохранён на сервере' : 'может быть пустым'} autocomplete="off" />
-  </label>
+<SettingsBlock title="Распознавание речи" hint="Настраивается администратором сервера через переменные QUESTS_STT_* или CLI quests-server stt (ADR-0007). Правый клик по плееру в заметке — «Распознать», черновик ляжет под плеер.">
+  <ul class="svc-list">
+    <li class="svc" data-status={sttSettings.enabled ? 'ok' : 'unknown'}>
+      <span class="svc__dot" aria-hidden="true"></span>
+      <span class="svc__name">STT</span>
+      <span class="svc__status">{sttSettings.enabled ? 'настроен' : 'не настроен'}</span>
+      <span class="svc__meta">
+        {#if sttSettings.enabled}
+          модель: {sttSettings.model} · язык: {sttSettings.language === 'auto' ? 'авто' : sttSettings.language}{sttSettings.hasKey ? ' · с ключом' : ''}
+        {:else}
+          задайте QUESTS_STT_BASE или quests-server stt set --base …
+        {/if}
+      </span>
+    </li>
+  </ul>
   <div class="stt stt--row">
     <button type="button" class="btn btn--ghost" disabled={!sttSettings.enabled || checking} onclick={() => void check()}>
       {checking ? 'Проверяю…' : 'Проверить'}
@@ -126,31 +121,30 @@
   </div>
 </SettingsBlock>
 
-<SettingsBlock title="Местные модели" hint="Админ кладёт модель папкой с config.json в models/punct, models/lines или models/emphasis. Здесь выбирается только имя. Пока папка пустая, сервер держит прежний запасной вариант на этой машине.">
-  <label class="stt">Пунктуация
-    <select class="stt__in" bind:value={localModels.punct} onchange={() => void localModels.save()}>
-      <option value="">не выбрана</option>
-      {#each localModels.installed.punct as name (name)}
-        <option value={name}>{name}</option>
-      {/each}
-    </select>
-  </label>
-  <label class="stt">Разбивка по строкам
-    <select class="stt__in" bind:value={localModels.lines} onchange={() => void localModels.save()}>
-      <option value="">не выбрана</option>
-      {#each localModels.installed.lines as name (name)}
-        <option value={name}>{name}</option>
-      {/each}
-    </select>
-  </label>
-  <label class="stt">Выделение
-    <select class="stt__in" bind:value={localModels.emphasis} onchange={() => void localModels.save()}>
-      <option value="">не выбрана</option>
-      {#each localModels.installed.emphasis as name (name)}
-        <option value={name}>{name}</option>
-      {/each}
-    </select>
-  </label>
+<SettingsBlock title="Местные модели" hint="Выбираются администратором сервера через QUESTS_MODEL_* или quests-server models (ADR-0007). Если в папке одна модель, она используется автоматически.">
+  <ul class="svc-list">
+    {#each [
+      { name: 'Пунктуация', selected: localModels.punct, installed: localModels.installed.punct },
+      { name: 'Разбивка по строкам', selected: localModels.lines, installed: localModels.installed.lines },
+      { name: 'Выделение', selected: localModels.emphasis, installed: localModels.installed.emphasis },
+    ] as m (m.name)}
+      {@const active = m.selected || (m.installed.length === 1 ? m.installed[0] : '')}
+      <li class="svc" data-status={active ? 'ok' : 'unknown'}>
+        <span class="svc__dot" aria-hidden="true"></span>
+        <span class="svc__name">{m.name}</span>
+        <span class="svc__status">{active ? 'активна' : 'запасная'}</span>
+        <span class="svc__meta">
+          {#if active}
+            {active}{#if m.installed.length > 1} · доступно: {m.installed.join(', ')}{/if}
+          {:else if m.installed.length > 0}
+            доступно: {m.installed.join(', ')}
+          {:else}
+            в папке пусто — используется запасной вариант
+          {/if}
+        </span>
+      </li>
+    {/each}
+  </ul>
   {#if localModels.error}<p class="stt__err">{localModels.error}</p>{/if}
 </SettingsBlock>
 

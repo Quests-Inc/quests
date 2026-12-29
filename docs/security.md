@@ -91,15 +91,25 @@ python3 tools/security_probe.py --base http://127.0.0.1:8765 --owner <user>   # 
 
 Run it against a **scratch** instance: it creates a workspace, an attacker account and a few rows (it removes what it can).
 
-## Outgoing requests of scripts (ADR-0004)
+## Outgoing requests of scripts (ADR-0004, ADR-0007)
 
-The server runs no user code, but a node that fetches an address is our code with a user's address in it. Everything a script
-sends from the server goes through `platform/egress` under the **administrator's** policy (`QUESTS_EGRESS_*` in the
-environment of the server, `off` by default) and a per-workspace grant that only the admin CLI writes (`quests-server egress
-enable <id>`). The address is judged at the connection, after the name is resolved, so rebinding and redirects meet the same
-check; internal ranges are refused unless the administrator names them in `QUESTS_EGRESS_ALLOW_NETS`. Size, time, rate and
-concurrency are limited; every attempt is in `egress_log`. As a second line, run the `api` container without a route into
-the local network (`deploy/README.md`).
+Quests follows a **multi-tenant self-hosted** trust model (ADR-0007): workspace owners are never host administrators, and
+outbound traffic is separated into three classes:
+
+1. **Host integrations** (PostgreSQL, WebDAV, ClamAV, backups, **STT**) — configured strictly by the host administrator via
+   environment variables or `quests-server` CLI (no HTTP/MCP write endpoint). STT uses its own dedicated HTTP client (`3m`
+   default timeout, same-origin redirect guard, automatic direct connect for local/LAN/Docker addresses, optional
+   `QUESTS_STT_PROXY`), never `platform/egress`.
+2. **Account AI providers (LLM)** — per-account settings in `internal/llmassist` with `180s` timeout, connect-time IP pinning
+   for public endpoints, and `QUESTS_LLM_LOCAL=1` gating for direct local/LAN models.
+3. **Workspace automation & remote repositories** (`http.get`, `sink.http`, GitHub/GitLab API) — everything goes through
+   `platform/egress` under the **administrator's** policy (`QUESTS_EGRESS_*` in the environment of the server, `off` by default)
+   and a per-workspace grant that only the admin CLI writes (`quests-server egress enable <id>`). The address is judged at the
+   connection, after the name is resolved, so rebinding and redirects meet the same check; internal ranges are refused unless
+   the administrator names them in `QUESTS_EGRESS_ALLOW_NETS`. When `QUESTS_EGRESS_PROXY` is set, `QUESTS_EGRESS_NO_PROXY`
+   (and literal IPs in `QUESTS_EGRESS_ALLOW_NETS`) bypass the proxy while keeping all host/port/CIDR checks intact. Size, time,
+   rate and concurrency are limited; every attempt is in `egress_log`. As a second line, run the `api` container without a route
+   into the local network (`deploy/README.md`).
 
 ## Known gaps (accepted for now)
 

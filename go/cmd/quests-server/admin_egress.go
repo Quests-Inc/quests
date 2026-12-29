@@ -44,6 +44,9 @@ func runEgressCmd(st *store.Store, args []string) {
 		if p.Proxy != nil {
 			fmt.Printf("proxy: %s\n", p.Proxy.Redacted())
 		}
+		if len(p.NoProxy) > 0 {
+			fmt.Printf("no_proxy: %s\n", strings.Join(p.NoProxy, ", "))
+		}
 		fmt.Printf("limits: %d B per answer, %s, %d at once per budget\n", p.MaxBody, p.Timeout, p.Concurrency)
 		fmt.Printf("per hour per workspace: scripts=%d, repositories=%d\n", p.RatePerHour, p.RepositoryRatePerHour)
 		grants, err := st.Execution.EgressGrants(ctx)

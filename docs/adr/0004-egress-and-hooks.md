@@ -34,6 +34,7 @@ policy**: environment variables of the server (`QUESTS_EGRESS_*`), never the dat
 | `QUESTS_EGRESS_REPOSITORY_RATE` | repository requests per hour per workspace, independent budget | 500 |
 | `QUESTS_EGRESS_CONCURRENCY` | requests at once in each budget | 4 |
 | `QUESTS_EGRESS_PROXY` | the administrator's one proxy (a machine that reaches the outside only through one); needs `allowlist`, because a proxy resolves names where the server cannot look | none |
+| `QUESTS_EGRESS_NO_PROXY` | hosts, `*.domain`/`.domain` suffixes, or IP/CIDR prefixes that connect directly even when `QUESTS_EGRESS_PROXY` is set (still checked against `Allow`, `Ports`, and `AllowNets`; ADR-0007) | empty |
 
 On top of the mode, a workspace needs a **grant** (`egress_grant`, written only by the admin CLI as the database owner; the API
 role can read it and cannot write it). Without it a graph with a node that goes out cannot be saved there and does not run.

@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/quests-inc/quests/go/internal/platform/egress"
 )
 
 // newSTTServer wires the attachment harness with a data dir, so the STT config
@@ -19,16 +21,21 @@ func newSTTServer(t *testing.T, davURL string) (*Server, http.Handler) {
 	return s, s.Handler()
 }
 
-// fakeRecognizer answers like an OpenAI-compatible /v1/audio/transcriptions.
+// fakeRecognizer answers like an OpenAI-compatible /v1/audio/transcriptions and /v1/models.
 func fakeRecognizer(t *testing.T, wantKey, text string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/audio/transcriptions" {
-			http.Error(w, "unexpected path", http.StatusNotFound)
-			return
-		}
 		if wantKey != "" && r.Header.Get("Authorization") != "Bearer "+wantKey {
 			http.Error(w, "bad key", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		if r.URL.Path != "/v1/audio/transcriptions" {
+			http.Error(w, "unexpected path", http.StatusNotFound)
 			return
 		}
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -52,21 +59,14 @@ func langSuffix(lang string) string {
 	return " [" + lang + "]"
 }
 
-func putSTT(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	r := httptest.NewRequest(http.MethodPut, "/api/stt", strings.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	return w
-}
-
-func TestAttachmentTranscribeSavesDraft(t *testing.T) {
+func TestAttachmentTranscribeSavesDraftAndIgnoresWorkspaceEgress(t *testing.T) {
 	dav := newFakeDAV()
 	t.Cleanup(dav.Close)
 	rec := fakeRecognizer(t, "sec-rect", "расшифровано")
 	t.Cleanup(rec.Close)
 	s, h := newSTTServer(t, dav.URL)
+	// Even with workspace egress completely disabled (ModeOff), host-level STT must work.
+	s.Egress = egress.New(egress.Policy{Mode: egress.ModeOff}, nil)
 	qid := seedQuest(t, s)
 
 	audio := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x01"), bytes.Repeat([]byte{0}, 64)...)
@@ -80,8 +80,38 @@ func TestAttachmentTranscribeSavesDraft(t *testing.T) {
 	}
 	aid := int64(created["id"].(float64))
 
-	if cfg := putSTT(t, h, fmt.Sprintf(`{"base_url": %q, "api_key": "sec-rect", "language": "ru"}`, rec.URL)); cfg.Code != 200 {
-		t.Fatalf("put stt = %d %s", cfg.Code, cfg.Body.String())
+	if err := WriteSTTFile(s.DataDir, STTConfig{BaseURL: rec.URL, APIKey: "sec-rect", Language: "ru"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// GET /api/stt returns host-managed metadata without exposing internal base_url.
+	getRes := doJSON(t, h, http.MethodGet, "/api/stt", nil, nil)
+	if getRes.Code != http.StatusOK {
+		t.Fatalf("get stt = %d %s", getRes.Code, getRes.Body.String())
+	}
+	var sttView map[string]any
+	if err := json.Unmarshal(getRes.Body.Bytes(), &sttView); err != nil {
+		t.Fatal(err)
+	}
+	if _, leaked := sttView["base_url"]; leaked {
+		t.Fatalf("base_url must not be exposed by GET /api/stt: %v", sttView)
+	}
+	if sttView["enabled"] != true || sttView["managed_by"] != "host" {
+		t.Fatalf("unexpected GET /api/stt view: %v", sttView)
+	}
+
+	// PUT /api/stt is not allowed: STT is host-managed only (ADR-0007).
+	putReq := httptest.NewRequest(http.MethodPut, "/api/stt", strings.NewReader(`{"base_url":"http://evil"}`))
+	putRec := httptest.NewRecorder()
+	h.ServeHTTP(putRec, putReq)
+	if putRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("PUT /api/stt = %d, want 405", putRec.Code)
+	}
+
+	// POST /api/stt/check works independently of s.Egress.
+	chk := doJSON(t, h, http.MethodPost, "/api/stt/check", nil, nil)
+	if chk.Code != http.StatusOK || !strings.Contains(chk.Body.String(), `"ok":true`) {
+		t.Fatalf("check stt = %d %s", chk.Code, chk.Body.String())
 	}
 
 	tr := doJSON(t, h, http.MethodPost, fmt.Sprintf("/api/attachments/%d/transcribe", aid), nil, nil)
@@ -128,6 +158,41 @@ func TestAttachmentTranscribeSavesDraft(t *testing.T) {
 	}
 }
 
+func TestSTTProxyBypassForLocalAndDockerHosts(t *testing.T) {
+	for _, direct := range []string{
+		"127.0.0.1", "::1", "localhost", "host.docker.internal",
+		"quests-tinyasr", "whisper", "stt.local", "stt.internal",
+		"192.168.1.50", "10.0.0.5", "172.18.0.4", "100.64.1.2",
+	} {
+		if !shouldBypassSTTProxy(direct, "") {
+			t.Errorf("%q must bypass STT proxy automatically", direct)
+		}
+	}
+	if shouldBypassSTTProxy("stt.84-38-180-123.sslip.io", "") {
+		t.Errorf("public host must not bypass STT proxy by default")
+	}
+	if !shouldBypassSTTProxy("stt.84-38-180-123.sslip.io", "*.sslip.io") {
+		t.Errorf("NO_PROXY wildcard must bypass STT proxy")
+	}
+}
+
+func TestSTTConfigEnvPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteSTTFile(dir, STTConfig{BaseURL: "http://saved:8095", Model: "small", APIKey: "saved-key", Language: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QUESTS_STT_BASE", "https://env.example.org")
+	t.Setenv("QUESTS_STT_MODEL", "large-v3")
+	t.Setenv("QUESTS_STT_LANG", "ru")
+	cfg := ReadSTTConfig(dir)
+	if cfg.BaseURL != "https://env.example.org" || cfg.Model != "large-v3" || cfg.Language != "ru" {
+		t.Fatalf("env did not override saved file: %+v", cfg)
+	}
+	if cfg.APIKey != "" {
+		t.Fatalf("saved API key must not be sent to a different env origin: %q", cfg.APIKey)
+	}
+}
+
 func TestAttachmentTranscribeRejectsNonAudio(t *testing.T) {
 	dav := newFakeDAV()
 	t.Cleanup(dav.Close)
@@ -161,22 +226,14 @@ func TestAttachmentTranscribeNeedsConfig(t *testing.T) {
 }
 
 func TestSTTLanguageValidation(t *testing.T) {
-	dav := newFakeDAV()
-	t.Cleanup(dav.Close)
-	_, h := newSTTServer(t, dav.URL)
-	if bad := putSTT(t, h, `{"base_url": "http://x", "language": "не язык"}`); bad.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("bad language = %d %s", bad.Code, bad.Body.String())
+	if _, err := CheckSTTLanguage("не язык"); err == nil {
+		t.Fatalf("bad language must fail")
 	}
-	auto := putSTT(t, h, `{"base_url": "http://x", "language": "auto"}`)
-	if auto.Code != 200 {
-		t.Fatalf("auto = %d %s", auto.Code, auto.Body.String())
+	if got, err := CheckSTTLanguage("auto"); err != nil || got != "" {
+		t.Fatalf("auto = %q, %v; want empty", got, err)
 	}
-	var cfg map[string]any
-	if err := json.Unmarshal(auto.Body.Bytes(), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if lang, _ := cfg["language"].(string); lang != "" {
-		t.Fatalf("auto stored as %q, want empty", lang)
+	if got, err := CheckSTTLanguage("RU"); err != nil || got != "ru" {
+		t.Fatalf("RU = %q, %v; want ru", got, err)
 	}
 }
 
