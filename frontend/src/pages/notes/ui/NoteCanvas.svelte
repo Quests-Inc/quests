@@ -506,9 +506,7 @@
     </div>
     <div class="block notes__attach">
       <RepositoriesBlock owner={{kind:'note',id:selectedId}} />
-      {#key selectedId}
-        <AttachmentsBlock ownerType="note" ownerId={selectedId} onOpenOwner={onRef} />
-      {/key}
+      {#key selectedId}<AttachmentsBlock ownerType="note" ownerId={selectedId} onOpenOwner={onRef} />{/key}
     </div>
     <div class="block notes__attach">
       <EntityHistory entityType="note" entityId={selectedId} version={ed.detail?.updated_at} />
