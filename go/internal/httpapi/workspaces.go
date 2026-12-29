@@ -43,7 +43,7 @@ func (s *Server) withWorkspace(next http.Handler) http.Handler {
 
 		ws := int64(identity.DefaultWorkspaceID)
 		p, hasUser := identity.PrincipalFrom(r.Context())
-		if p.TokenName == "internal" && strings.TrimSpace(r.Header.Get(WorkspaceHeader)) == "" {
+		if p.Internal && strings.TrimSpace(r.Header.Get(WorkspaceHeader)) == "" {
 			// The loopback token is not a person: falling back to the default workspace would
 			// let whoever triggered the call act on someone else's data.
 			writeErr(w, http.StatusBadRequest, "internal calls must name a workspace ("+WorkspaceHeader+")")
@@ -100,7 +100,7 @@ func (s *Server) withWorkspace(next http.Handler) http.Handler {
 					writeErr(w, 403, "not a member of that workspace")
 					return
 				}
-			} else if p.TokenName == "internal" && ws != target {
+			} else if p.Internal && ws != target {
 				writeErr(w, 403, "internal workspace mismatch")
 				return
 			}
@@ -120,7 +120,7 @@ func (s *Server) withWorkspace(next http.Handler) http.Handler {
 		switch {
 		case hasUser:
 			ctx = wsctx.WithUser(ctx, p.User.ID)
-		case p.TokenName == "internal":
+		case p.Internal:
 			ctx = wsctx.WithUser(ctx, wsctx.ActorAutomation)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))

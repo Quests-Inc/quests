@@ -2,6 +2,7 @@ package identityhttp
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -96,29 +97,17 @@ func (h *Handler) createMyToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rotating := false
-	if deviceID != "" {
-		var err error
-		if rotating, err = h.Auth.HasActiveDeviceToken(uid, deviceID); err != nil {
-			httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	}
-	if !rotating {
-		if n, err := h.Auth.CountUserTokens(uid); err != nil {
-			httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
-			return
-		} else if n >= identity.MaxUserTokens {
-			httpx.WriteErr(w, http.StatusConflict, "слишком много токенов — отзовите ненужные")
-			return
-		}
-	}
 	secret, expiresAt, rotated, err := h.Auth.CreateOrRotateAPIToken(uid, name, ws, identity.TokenMeta{
 		Kind:        kind,
 		Description: desc,
 		DeviceID:    deviceID,
 		TTLDays:     ttl,
+		MaxTokens:   identity.MaxUserTokens,
 	})
+	if errors.Is(err, identity.ErrTokenLimit) {
+		httpx.WriteErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return

@@ -77,12 +77,42 @@ func (s *Store) GetGraphLayout(ctx context.Context, id int64) (GraphLayout, erro
 	return l, nil
 }
 
+// ErrLayoutLimit is returned when a user already has the maximum allowed layouts in the workspace.
+var ErrLayoutLimit = errors.New("раскладов уже 100: удалите ненужные")
+
 // CreateGraphLayout saves a new layout for the user.
 func (s *Store) CreateGraphLayout(ctx context.Context, title string, state json.RawMessage) (GraphLayout, error) {
+	return s.CreateGraphLayoutWithLimit(ctx, title, state, 0)
+}
+
+// CreateGraphLayoutWithLimit atomically checks the per-user layout quota before inserting.
+func (s *Store) CreateGraphLayoutWithLimit(ctx context.Context, title string, state json.RawMessage, limit int) (GraphLayout, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return GraphLayout{}, err
+	}
+	defer tx.Rollback()
+	owner := layoutOwner(ctx)
+	if limit > 0 {
+		lockKey := wsctx.From(ctx)*1_000_003 + wsctx.UserFrom(ctx)
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(75714, ?)`, lockKey); err != nil {
+			return GraphLayout{}, err
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM graph_layout WHERE `+layoutMine, owner).Scan(&n); err != nil {
+			return GraphLayout{}, err
+		}
+		if n >= limit {
+			return GraphLayout{}, ErrLayoutLimit
+		}
+	}
 	now := timeutil.ToDBUTC(timeutil.NowUTC())
 	var id int64
-	if err := s.DB.QueryRowContext(ctx, `INSERT INTO graph_layout (user_id, title, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-		layoutOwner(ctx), title, string(state), now, now).Scan(&id); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO graph_layout (user_id, title, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+		owner, title, string(state), now, now).Scan(&id); err != nil {
+		return GraphLayout{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return GraphLayout{}, err
 	}
 	return s.GetGraphLayout(ctx, id)

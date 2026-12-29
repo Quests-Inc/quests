@@ -243,6 +243,13 @@ func (s *Store) UpdateNote(ctx context.Context, id int64, patch map[string]any) 
 	if v, ok := patch["description"].(string); ok {
 		cur.Description = v
 	}
+	if fn, ok := patch["_description_transform"].(func(string) (string, error)); ok {
+		next, terr := fn(cur.Description)
+		if terr != nil {
+			return Note{}, terr
+		}
+		cur.Description = next
+	}
 	if v, ok := patch["pinned"].(bool); ok {
 		cur.Pinned = v
 	}

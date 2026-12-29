@@ -3,6 +3,7 @@ package graphdraft
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -158,7 +159,25 @@ func (h *Handler) getGraphDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, GraphDraftView{Ops: ops, Roots: roots})
 }
 
+func (h *Handler) lockDraftMutation(w http.ResponseWriter, r *http.Request) (func(), bool) {
+	unlock, err := h.Store.LockDraftCommit(r.Context())
+	if err != nil {
+		if errors.Is(err, store.ErrDraftCommitBusy) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return nil, false
+		}
+		writeErr(w, 500, err.Error())
+		return nil, false
+	}
+	return unlock, true
+}
+
 func (h *Handler) postGraphDraftOp(w http.ResponseWriter, r *http.Request) {
+	unlock, ok := h.lockDraftMutation(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
 	var in struct {
 		Kind    string          `json:"kind"`
 		Payload json.RawMessage `json:"payload"`
@@ -189,6 +208,13 @@ func (h *Handler) postGraphDraftOp(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteGraphDraftOp(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("dry") == "" {
+		unlock, ok := h.lockDraftMutation(w, r)
+		if !ok {
+			return
+		}
+		defer unlock()
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad id")
@@ -249,6 +275,11 @@ func (h *Handler) putGraphDraftRoots(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) cancelGraphDraft(w http.ResponseWriter, r *http.Request) {
+	unlock, ok := h.lockDraftMutation(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
 	ops, err := h.Store.ClearDraft(r.Context())
 	if err != nil {
 		writeErr(w, 500, err.Error())

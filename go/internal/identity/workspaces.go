@@ -131,14 +131,6 @@ var ErrWorkspaceLimit = errors.New("достигнут предел числа �
 // CreateWorkspace makes a new, empty workspace owned by userID. Seeding it with data (the category set,
 // say) belongs to the contexts that own that data; the caller composes the steps.
 func (s *Store) CreateWorkspace(ctx context.Context, userID int64, name string) (Workspace, error) {
-	var owned int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_member m JOIN workspace w ON w.id = m.workspace_id
-		 WHERE m.user_id = ? AND m.role = 'owner' AND w.deleted_at IS NULL`, userID).Scan(&owned); err != nil {
-		return Workspace{}, err
-	}
-	if owned >= MaxOwnedWorkspaces {
-		return Workspace{}, ErrWorkspaceLimit
-	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Workspace{}, ErrWorkspaceName
@@ -146,13 +138,33 @@ func (s *Store) CreateWorkspace(ctx context.Context, userID int64, name string) 
 	if len([]rune(name)) > 80 {
 		name = string([]rune(name)[:80])
 	}
-	now := timeutil.NowUTC()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO workspace (name, created_at) VALUES (?, ?)`, name, timeutil.ToDBUTC(now))
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Workspace{}, err
 	}
-	id, _ := res.LastInsertId()
-	if err := s.AddWorkspaceMember(ctx, id, userID, "owner"); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(75702, ?)`, userID); err != nil {
+		return Workspace{}, err
+	}
+	var owned int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_member m JOIN workspace w ON w.id = m.workspace_id
+		 WHERE m.user_id = ? AND m.role = 'owner' AND w.deleted_at IS NULL`, userID).Scan(&owned); err != nil {
+		return Workspace{}, err
+	}
+	if owned >= MaxOwnedWorkspaces {
+		return Workspace{}, ErrWorkspaceLimit
+	}
+	now := timeutil.NowUTC()
+	var id int64
+	if err := tx.QueryRowContext(ctx, `INSERT INTO workspace (name, created_at) VALUES (?, ?) RETURNING id`, name, timeutil.ToDBUTC(now)).Scan(&id); err != nil {
+		return Workspace{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO workspace_member (workspace_id, user_id, role) VALUES (?, ?, 'owner')
+		ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = excluded.role`, id, userID); err != nil {
+		return Workspace{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return Workspace{}, err
 	}
 	return Workspace{ID: id, Slug: "workspace-" + fmt.Sprint(id), Name: name, CreatedAt: now, Role: "owner", Color: "#9a9a9a", Icon: "layers"}, nil
@@ -315,14 +327,26 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id int64) (purgeAt time.Tim
 
 // RestoreWorkspace undoes a deletion that has not been purged yet (host CLI).
 func (s *Store) RestoreWorkspace(ctx context.Context, id int64) error {
-	res, err := s.DB.ExecContext(ctx, `UPDATE workspace SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL`, id)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var locked bool
+	if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(75703, ?)`, id).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return errors.New("workspace purge is already in progress")
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 type DeletedWorkspace struct {

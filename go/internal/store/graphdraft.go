@@ -117,17 +117,29 @@ func (s *Store) DraftRoots(ctx context.Context) (json.RawMessage, error) {
 }
 
 func (s *Store) SetDraftRoots(ctx context.Context, roots json.RawMessage) error {
-	// One row per workspace (row-level security scopes the UPDATE); insert on first use.
+	// One row per (workspace, layout_key); serialize first-use initialization across concurrent callers.
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("graphdraft-roots:" + itoa(wsctx.From(ctx)) + ":" + graphScope(ctx)))
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(?)`, int64(h.Sum64())); err != nil {
+		return err
+	}
 	now := timeutil.ToDBUTC(timeutil.NowUTC())
-	res, err := s.DB.ExecContext(ctx, `UPDATE graphdraft_state SET roots = ?, updated_at = ? WHERE layout_key = ?`, string(roots), now, graphScope(ctx))
+	res, err := tx.ExecContext(ctx, `UPDATE graphdraft_state SET roots = ?, updated_at = ? WHERE layout_key = ?`, string(roots), now, graphScope(ctx))
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
-		return nil
+		return tx.Commit()
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO graphdraft_state (roots, updated_at, layout_key) VALUES (?, ?, ?)`, string(roots), now, graphScope(ctx))
-	return err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO graphdraft_state (roots, updated_at, layout_key) VALUES (?, ?, ?)`, string(roots), now, graphScope(ctx)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // LockDraftCommit serializes commits for the current (workspace, layout_key)

@@ -86,8 +86,10 @@ func (s *Server) principal(r *http.Request) (identity.Principal, bool) {
 		// loopback. Never persisted, never handed out.
 		if s.InternalToken != "" && subtleEqual(secret, s.InternalToken) {
 			return identity.Principal{
-				User: identity.User{Username: "internal", IsActive: true},
-				Via:  "token", TokenName: "internal",
+				User:     identity.User{Username: "internal", IsActive: true},
+				Via:      "token",
+				TokenName: "internal",
+				Internal: true,
 			}, true
 		}
 		if u, name, err := s.Auth.LookupAPIToken(secret); err == nil {

@@ -292,6 +292,9 @@ func (s *Store) SetQuestTags(ctx context.Context, questID int64, tagIDs []int64)
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(75711, ?)`, questID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM quest_tag WHERE quest_id = ?`, questID); err != nil {
 		return err
 	}
@@ -326,6 +329,9 @@ func (s *Store) SetTemplateTags(ctx context.Context, templateID int64, tagIDs []
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(75712, ?)`, templateID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM template_tag WHERE template_id = ?`, templateID); err != nil {
 		return err
 	}

@@ -61,24 +61,35 @@ func (s *Store) WorkspaceMembers(ctx context.Context, workspaceID int64) ([]Memb
 // RemoveWorkspaceMember drops a member, refusing to remove the last owner.
 // Sessions and tokens pinned to the workspace fall back to the user's first membership.
 func (s *Store) RemoveWorkspaceMember(ctx context.Context, workspaceID, userID int64) error {
-	role, err := s.MemberRole(ctx, workspaceID, userID)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if role == "" {
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(75701, ?)`, workspaceID); err != nil {
+		return err
+	}
+	var role string
+	err = tx.QueryRowContext(ctx, `SELECT role FROM workspace_member WHERE workspace_id = ? AND user_id = ?`, workspaceID, userID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
+	}
+	if err != nil {
+		return err
 	}
 	if role == RoleOwner {
 		var owners int
-		if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_member WHERE workspace_id = ? AND role = 'owner'`, workspaceID).Scan(&owners); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_member WHERE workspace_id = ? AND role = 'owner'`, workspaceID).Scan(&owners); err != nil {
 			return err
 		}
 		if owners <= 1 {
 			return ErrLastOwner
 		}
 	}
-	_, err = s.DB.ExecContext(ctx, `DELETE FROM workspace_member WHERE workspace_id = ? AND user_id = ?`, workspaceID, userID)
-	return err
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_member WHERE workspace_id = ? AND user_id = ?`, workspaceID, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // CreateInvite mints a one-time invitation; the secret is returned once, only its hash is stored.
@@ -124,22 +135,33 @@ func (s *Store) InviteInfo(ctx context.Context, secret string) (name string, exp
 // ClaimInvite atomically spends an invitation and adds userID to its workspace
 // (an existing membership keeps its role). Returns the workspace id.
 func (s *Store) ClaimInvite(ctx context.Context, secret string, userID int64) (int64, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	var wsID int64
 	var role string
-	err := s.DB.QueryRowContext(ctx, `
+	now := timeutil.ToDBUTC(timeutil.NowUTC())
+	err = tx.QueryRowContext(ctx, `
 		UPDATE workspace_invite SET used_at = ?, used_by = ?
 		WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
 		  AND workspace_id IN (SELECT id FROM workspace WHERE deleted_at IS NULL)
 		RETURNING workspace_id, role`,
-		timeutil.ToDBUTC(timeutil.NowUTC()), userID, tokens.Hash(secret), timeutil.ToDBUTC(timeutil.NowUTC())).Scan(&wsID, &role)
+		now, userID, tokens.Hash(secret), now).Scan(&wsID, &role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrInviteInvalid
 	}
 	if err != nil {
 		return 0, err
 	}
-	_, err = s.DB.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO workspace_member (workspace_id, user_id, role) VALUES (?, ?, ?)
-		ON CONFLICT (workspace_id, user_id) DO NOTHING`, wsID, userID, role)
-	return wsID, err
+		ON CONFLICT (workspace_id, user_id) DO NOTHING`, wsID, userID, role); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return wsID, nil
 }

@@ -295,13 +295,15 @@ func (h *Handler) patchNote(w http.ResponseWriter, r *http.Request) {
 		if v, ok := noteJSONInt(op["at"]); ok {
 			at = &v
 		}
-		next, err := applyDescriptionInsert(cur.Description, text, after, before, at)
-		if err != nil {
+		// Validate inputs up front, and apply against the locked row inside Store.UpdateNote (R37).
+		if _, err := applyDescriptionInsert(cur.Description, text, after, before, at); err != nil {
 			writeErr(w, 422, err.Error())
 			return
 		}
 		delete(body, "description_insert")
-		body["description"] = next
+		body["_description_transform"] = func(current string) (string, error) {
+			return applyDescriptionInsert(current, text, after, before, at)
+		}
 	}
 	if hasReplace {
 		op, ok := body["description_replace"].(map[string]any)
@@ -312,13 +314,14 @@ func (h *Handler) patchNote(w http.ResponseWriter, r *http.Request) {
 		find, _ := op["find"].(string)
 		withText, _ := op["with"].(string)
 		all, _ := op["all"].(bool)
-		next, err := applyDescriptionReplace(cur.Description, find, withText, all)
-		if err != nil {
+		if _, err := applyDescriptionReplace(cur.Description, find, withText, all); err != nil {
 			writeErr(w, 422, err.Error())
 			return
 		}
 		delete(body, "description_replace")
-		body["description"] = next
+		body["_description_transform"] = func(current string) (string, error) {
+			return applyDescriptionReplace(current, find, withText, all)
+		}
 	}
 	if v, ok := body["title"].(string); ok {
 		v = strings.TrimSpace(v)

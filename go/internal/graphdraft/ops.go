@@ -211,6 +211,11 @@ func (h *Handler) copyEntity(ctx context.Context, mux http.Handler, op store.Dra
 // putGraphDraftOp replaces the payload of a "create" op, so a thing that only
 // exists in the draft can be edited in place.
 func (h *Handler) putGraphDraftOp(w http.ResponseWriter, r *http.Request) {
+	unlock, ok := h.lockDraftMutation(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad id")

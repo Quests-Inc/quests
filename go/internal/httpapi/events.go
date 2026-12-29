@@ -63,7 +63,7 @@ func (s *Server) wsEvents(w http.ResponseWriter, r *http.Request) {
 	var authorize func() bool
 	if s.AuthRequired && s.Auth != nil {
 		p, _ := identity.PrincipalFrom(r.Context())
-		if p.TokenName != "internal" {
+		if !p.Internal {
 			if tok := bearerToken(r); tok != "" {
 				authorize = func() bool { return s.Auth.APITokenValid(tok, ws) }
 			} else if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {

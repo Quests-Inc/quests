@@ -105,14 +105,11 @@ func (h *Handler) createLayout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "нужны название и расклад")
 		return
 	}
-	if n, err := h.Store.CountGraphLayouts(r.Context()); err != nil {
-		layoutErr(w, err)
-		return
-	} else if n >= MaxLayouts {
-		writeErr(w, 422, "раскладов уже 100: удалите ненужные")
+	l, err := h.Store.CreateGraphLayoutWithLimit(r.Context(), *in.Title, in.State, MaxLayouts)
+	if errors.Is(err, store.ErrLayoutLimit) {
+		writeErr(w, 422, err.Error())
 		return
 	}
-	l, err := h.Store.CreateGraphLayout(r.Context(), *in.Title, in.State)
 	if err != nil {
 		layoutErr(w, err)
 		return

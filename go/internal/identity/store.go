@@ -100,6 +100,9 @@ type Principal struct {
 	Via string
 	// TokenName is set when Via == "token".
 	TokenName string
+	// Internal is true ONLY for the server's own in-process loopback token,
+	// never for a user-created API token that happens to be named "internal".
+	Internal bool
 }
 
 func normUsername(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
@@ -258,12 +261,16 @@ type TokenInfo struct {
 // DefaultTokenTTLDays is the default lifetime for self-service API tokens.
 const DefaultTokenTTLDays = 90
 
+// ErrTokenLimit is returned when a user already has the maximum allowed active API tokens.
+var ErrTokenLimit = errors.New("слишком много токенов — отзовите ненужные")
+
 // TokenMeta holds optional lifecycle and bookkeeping fields for an API token.
 type TokenMeta struct {
 	Kind        string
 	Description string
 	DeviceID    string
 	TTLDays     int // 0 = no expiration
+	MaxTokens   int // >0 enforces an atomic per-user active token quota
 }
 
 // CreateAPIToken returns the secret exactly once; only its hash is persisted.
@@ -315,8 +322,19 @@ func (s *Store) CreateOrRotateAPIToken(userID int64, name string, workspaceID in
 		wsArg = workspaceID
 	}
 
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return "", nil, false, err
+	}
+	defer tx.Rollback()
+	if meta.MaxTokens > 0 || deviceID != "" {
+		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(75713, ?)`, userID); err != nil {
+			return "", nil, false, err
+		}
+	}
+
 	if deviceID != "" {
-		res, err := s.DB.Exec(
+		res, err := tx.Exec(
 			`UPDATE apitoken
 			    SET name = ?, token_hash = ?, created_at = ?, last_used_at = NULL,
 			        workspace_id = ?, kind = ?, description = ?, expires_at = ?
@@ -327,16 +345,32 @@ func (s *Store) CreateOrRotateAPIToken(userID int64, name string, workspaceID in
 			return "", nil, false, err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
+			if err := tx.Commit(); err != nil {
+				return "", nil, false, err
+			}
 			return secret, expiresAt, true, nil
 		}
 	}
 
-	_, err = s.DB.Exec(
+	if meta.MaxTokens > 0 {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM apitoken WHERE user_id = ? AND revoked_at IS NULL`, userID).Scan(&n); err != nil {
+			return "", nil, false, err
+		}
+		if n >= meta.MaxTokens {
+			return "", nil, false, ErrTokenLimit
+		}
+	}
+
+	_, err = tx.Exec(
 		`INSERT INTO apitoken (user_id, name, token_hash, created_at, workspace_id, device_id, kind, description, expires_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, name, hash, nowDB, wsArg, devArg, kind, desc, expArg,
 	)
 	if err != nil {
+		return "", nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
 		return "", nil, false, err
 	}
 	return secret, expiresAt, false, nil
