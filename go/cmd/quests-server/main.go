@@ -13,6 +13,7 @@ import (
 
 	"github.com/quests-inc/quests/go/internal/httpapi"
 	"github.com/quests-inc/quests/go/internal/identity"
+	"github.com/quests-inc/quests/go/internal/llmassist"
 	"github.com/quests-inc/quests/go/internal/platform/clamav"
 	"github.com/quests-inc/quests/go/internal/platform/config"
 	"github.com/quests-inc/quests/go/internal/platform/db"
@@ -108,6 +109,9 @@ func main() {
 		log.Fatalf("refusing to bind %s with authentication disabled.\n"+
 			"Create an account first:  quests-server useradd <username>\n"+
 			"(or set QUESTS_AUTH=off deliberately for a trusted private network)", cfg.Addr())
+	}
+	if authRequired && llmassist.LocalAllowed() {
+		log.Printf("WARNING security: QUESTS_LLM_LOCAL=1 allows every account to reach loopback/LAN/Tailscale LLM endpoints — keep it off on multi-tenant servers with untrusted users")
 	}
 
 	internalToken, _, err := tokens.New()

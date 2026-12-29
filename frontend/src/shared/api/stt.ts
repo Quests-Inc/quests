@@ -6,13 +6,6 @@ export function getStt() {
   return request<SttConfig>('/api/stt')
 }
 
-/** The server pings the recognizer with the stored key: "Проверить" answers with facts. */
-export async function checkStt() {
-  const data = await request<{ ok: boolean; detail: string }>('/api/stt/check', { method: 'POST' })
-  if (!data?.ok) throw new Error(data?.detail || 'не отвечает')
-  return data.detail
-}
-
 async function readJson(
   res: Response
 ): Promise<{ detail?: string; error?: { message?: string }; text?: string } | null> {

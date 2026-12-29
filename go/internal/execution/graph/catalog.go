@@ -112,9 +112,9 @@ func Builtin() Registry {
 	sink("sink.values", "Переменные: записать несколько", nil, req("ref", TRef), req("values", TDoc))
 	// Done: the run finished (a hook's Code node already did the work on the runner).
 	sink("sink.done", "Готово", nil, req("trigger", TAny))
-	// HTTP / Socket: delivery for event hooks (quest=438). Trusted server nodes; body is JSON or text.
+	// HTTP: delivery for event hooks (quest=438). Trusted server node; body is JSON or text.
+	// Local Unix sockets belong on user runners, never on the multi-tenant API host (quest=757).
 	add(NodeType{Name: "sink.http", Title: "HTTP: отправить", Kind: KindSink, Trusted: true, Card: httpSinkCard, Ports: httpSinkPorts})
-	add(NodeType{Name: "sink.socket", Title: "Сокет (unix)", Kind: KindSink, Trusted: true, Card: socketSinkCard, Ports: socketSinkPorts})
 	return r
 }
 
@@ -180,21 +180,6 @@ func valueSinkPorts(raw json.RawMessage) ([]Port, []Port, error) {
 		return nil, nil, fmt.Errorf("параметр %q: int, float, str или bool", "type")
 	}
 	return []Port{req("ref", TRef), req("value", p.Type)}, nil, nil
-}
-
-func socketSinkPorts(raw json.RawMessage) ([]Port, []Port, error) {
-	var p struct {
-		Path string `json:"path"`
-	}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, nil, fmt.Errorf("параметры: %w", err)
-		}
-	}
-	if strings.TrimSpace(p.Path) == "" {
-		return nil, nil, fmt.Errorf("параметр %q: нужен путь сокета", "path")
-	}
-	return []Port{req("body", TDoc), opt("trigger", TAny)}, nil, nil
 }
 
 // templateErrorPorts: kind is which attempt this is (error, timeout, bad JSON) or "closed" (the period ends and nothing

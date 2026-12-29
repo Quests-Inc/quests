@@ -21,7 +21,6 @@ import (
 
 	"github.com/quests-inc/quests/go/internal/knowledge"
 	knowledgehttp "github.com/quests-inc/quests/go/internal/knowledge/http"
-	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
 
 // Speech recognition is a host-level integration (ADR-0007): configured strictly
@@ -292,7 +291,7 @@ func sttProxyFunc(proxyRaw, noProxy string) func(*http.Request) (*url.URL, error
 	}
 }
 
-func (s *Server) sttHTTPClient(cfg STTConfig, timeout time.Duration) *http.Client {
+func newSTTHTTPClient(cfg STTConfig, timeout time.Duration) *http.Client {
 	if timeout <= 0 {
 		timeout = DefaultSTTTimeout
 	}
@@ -316,12 +315,8 @@ func (s *Server) sttHTTPClient(cfg STTConfig, timeout time.Duration) *http.Clien
 	}
 }
 
-func (s *Server) requireSTTOwner(w http.ResponseWriter, r *http.Request, what string) bool {
-	if wsctx.UserFrom(r.Context()) == wsctx.ActorAutomation {
-		writeErr(w, http.StatusForbidden, "only an owner may "+what)
-		return false
-	}
-	return s.identityHTTP().RequireOwner(w, r, what)
+func (s *Server) sttHTTPClient(cfg STTConfig, timeout time.Duration) *http.Client {
+	return newSTTHTTPClient(cfg, timeout)
 }
 
 // CheckSTTLanguage keeps an empty value ("auto-detect") or a short spoken-language
@@ -475,38 +470,29 @@ func (s *Server) deleteAttachmentTranscript(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"attachment": knowledge.AttachmentToRead(saved)})
 }
 
-// postSTTCheck pings the host-configured recognizer (GET /v1/models) so
-// "Проверить" in settings answers whether the service is reachable.
-func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
-	if !s.requireSTTOwner(w, r, "check server STT") {
-		return
-	}
-	cfg := s.readSTT()
+// CheckSTT pings the host-configured recognizer (GET /v1/models).
+// Used by the admin plane and host CLI (quest=757/758).
+func CheckSTT(ctx context.Context, cfg STTConfig) (bool, string) {
 	if cfg.BaseURL == "" {
-		writeErr(w, http.StatusConflict, "распознавание не настроено")
-		return
+		return false, "распознавание не настроено"
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	targetURL := cfg.BaseURL + "/v1/models"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.BaseURL+"/v1/models", nil)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
-		return
+		return false, err.Error()
 	}
 	if cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	resp, err := s.sttHTTPClient(cfg, 10*time.Second).Do(req)
+	resp, err := newSTTHTTPClient(cfg, 10*time.Second).Do(req)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "распознавание недоступно: " + err.Error()})
-		return
+		return false, "распознавание недоступно: " + err.Error()
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("распознаватель ответил %d", resp.StatusCode)})
-		return
+		return false, fmt.Sprintf("распознаватель ответил %d", resp.StatusCode)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": "соединение есть, модель: " + cfg.Model})
+	return true, "соединение есть, модель: " + cfg.Model
 }

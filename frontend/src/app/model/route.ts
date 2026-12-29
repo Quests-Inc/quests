@@ -129,34 +129,25 @@ export function dbStatus(status: string) {
 
 export interface Health {
   api: string
-  overlay: string
-  telegram: string
-  webdav: string
-  db?: string
-  detail?: unknown
+  uploads: string
+  status?: string
 }
 
-/** What the header chips show, from the server's /api/health answer. */
+/** What the header chips show, from the server's user-facing /api/health answer. */
 type ProbeStatus = { status?: string }
 export function healthFrom(
-  data: { api?: ProbeStatus; components?: Record<string, ProbeStatus | undefined> } | null | undefined
+  data: { api?: ProbeStatus; uploads?: string; status?: string } | null | undefined
 ): Health {
-  const comps = data?.components || {}
   return {
     api: data?.api?.status === 'ok' ? 'ok' : 'offline',
-    overlay: comps.overlay?.status === 'ok' ? 'ok' : 'offline',
-    telegram: comps.telegram?.status === 'ok' ? 'ok' : 'offline',
-    webdav: probeStatus(comps.webdav?.status),
-    db: dbStatus(comps.db?.status),
-    detail: data,
+    uploads: data?.uploads || 'unknown',
+    status: data?.status || 'unknown',
   }
 }
 
 /** The server does not answer: only the API chip is known. */
 export const healthOffline = (): Health => ({
   api: 'offline',
-  overlay: 'unknown',
-  telegram: 'unknown',
-  webdav: 'unknown',
-  db: 'unknown',
+  uploads: 'unknown',
+  status: 'offline',
 })

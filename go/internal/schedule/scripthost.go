@@ -158,7 +158,7 @@ func (h scriptHost) Sink(ctx context.Context, n graph.Node, in map[string]graph.
 	case "sink.http":
 		return h.r.sinkHTTP(ctx, n, in)
 	case "sink.socket":
-		return h.r.sinkSocket(ctx, n, in)
+		return fmt.Errorf("узел sink.socket отключён на сервере: для локальных сокетов используйте раннер")
 	}
 	return fmt.Errorf("приёмник %q ещё не подключён", n.Type)
 }

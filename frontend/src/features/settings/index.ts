@@ -6,7 +6,6 @@ export { default as AssistantSection } from './ui/sections/AssistantSection.svel
 export { default as ConnectionsSection } from './ui/sections/ConnectionsSection.svelte'
 export { default as HotkeysSection } from './ui/sections/HotkeysSection.svelte'
 export { default as MfaBlock } from './ui/sections/MfaBlock.svelte'
-export { default as ServicesSection } from './ui/sections/ServicesSection.svelte'
 export { default as SettingsBlock } from './ui/sections/SettingsBlock.svelte'
 export { default as WorkspaceSection } from './ui/sections/WorkspaceSection.svelte'
 export * from './model/workspaceState.svelte.ts'

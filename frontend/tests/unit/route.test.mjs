@@ -81,22 +81,16 @@ test('initialRoute: центр карты берётся из gt и gid толь
 
 test('healthFrom и healthOffline: чипы шапки', () => {
   const h = healthFrom({
+    status: 'degraded',
     api: { status: 'ok' },
-    components: {
-      overlay: { status: 'ok' },
-      telegram: { status: 'offline' },
-      webdav: { status: 'weird' },
-      db: { status: 'warn' },
-    },
+    uploads: 'degraded',
   })
-  expect(h).toMatchObject({ api: 'ok', overlay: 'ok', telegram: 'offline', webdav: 'unknown', db: 'warn' })
-  expect(healthFrom(null)).toMatchObject({ api: 'offline', overlay: 'offline', webdav: 'unknown', db: 'unknown' })
+  expect(h).toEqual({ api: 'ok', uploads: 'degraded', status: 'degraded' })
+  expect(healthFrom(null)).toEqual({ api: 'offline', uploads: 'unknown', status: 'unknown' })
   expect(healthOffline()).toEqual({
     api: 'offline',
-    overlay: 'unknown',
-    telegram: 'unknown',
-    webdav: 'unknown',
-    db: 'unknown',
+    uploads: 'unknown',
+    status: 'offline',
   })
 })
 

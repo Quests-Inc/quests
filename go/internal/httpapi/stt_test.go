@@ -108,10 +108,13 @@ func TestAttachmentTranscribeSavesDraftAndIgnoresWorkspaceEgress(t *testing.T) {
 		t.Fatalf("PUT /api/stt = %d, want 405", putRec.Code)
 	}
 
-	// POST /api/stt/check works independently of s.Egress.
+	// POST /api/stt/check is no longer on the public user API (moved to admin plane, quest=757/758).
 	chk := doJSON(t, h, http.MethodPost, "/api/stt/check", nil, nil)
-	if chk.Code != http.StatusOK || !strings.Contains(chk.Body.String(), `"ok":true`) {
-		t.Fatalf("check stt = %d %s", chk.Code, chk.Body.String())
+	if chk.Code != http.StatusNotFound && chk.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /api/stt/check = %d, want 404/405", chk.Code)
+	}
+	if ok, detail := CheckSTT(t.Context(), ReadSTTConfig(s.DataDir)); !ok {
+		t.Fatalf("CheckSTT failed: %s", detail)
 	}
 
 	tr := doJSON(t, h, http.MethodPost, fmt.Sprintf("/api/attachments/%d/transcribe", aid), nil, nil)

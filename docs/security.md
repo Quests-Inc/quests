@@ -13,7 +13,7 @@ Who can do what, what is enforced where, and how to re-check it.
 
 **The server executes no user shell.** Check, emit and hook Code nodes run on runners (`quests-runner` on any device, the
 server's own host included): a runner sits where its owner put it, with the rights of the user it runs as. Trusted
-`sink.http` / `sink.socket` may dial from the API process after host checks. There is no "trusted workspace" and no
+`sink.http` may dial from the API process after host checks (local Unix sockets run only on user runners, never from the API process). There is no "trusted workspace" and no
 operator role in the web interface. The full rule set is in [`automation.md`](automation.md).
 
 ## Where each rule lives
@@ -75,9 +75,10 @@ and changed only from a browser session (not with an API token).
   through a proxy; redirects are not followed, and the provider's reply
   body is not echoed back. Otherwise the field would be a server-side request forgery.
 - A local model is a separate provider. It accepts `http` or `https` on `127.0.0.1`, `localhost`,
-  `host.docker.internal`, or a private LAN address written as an IP (RFC1918 and IPv6 unique local), and only when the
-  host set `QUESTS_LLM_LOCAL=1`. It may have no key. Other names stay refused, as do link-local (cloud metadata) and
-  CGNAT/Tailscale. The public-endpoint field still refuses every private address.
+  `host.docker.internal`, or a private LAN/Tailscale address written as an IP, and only when the
+  host set `QUESTS_LLM_LOCAL=1`. It may have no key. **Warning:** on a multi-tenant server with untrusted accounts,
+  leave `QUESTS_LLM_LOCAL=0`, because enabling it opens loopback/LAN/Tailscale targets to every account on the instance.
+  Other names stay refused, as do link-local (cloud metadata). The public-endpoint field still refuses every private address.
 - The commands role, when it has no agent, gets the server's key (`QUESTS_GROQ_API_KEY`) only if the host set `QUESTS_LLM_SHARED=1`.
   The text role does not. It serves summarisation, fact lists and phrase continuation (`POST /api/llm/text/summarize`,
   `/facts`, `/continue`) and never falls back to the commands agent. A loopback server with sign-in off (`QUESTS_AUTH=off`) has no account on the request, so its

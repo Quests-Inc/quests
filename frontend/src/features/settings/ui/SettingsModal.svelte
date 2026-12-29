@@ -2,7 +2,6 @@
   import ModalShell from '@/shared/ui/ModalShell.svelte'
   import ModalHead from '@/shared/ui/ModalHead.svelte'
   import StarterBlock from './sections/StarterBlock.svelte'
-  import ServicesSection from './sections/ServicesSection.svelte'
   import AppearanceSection from './sections/AppearanceSection.svelte'
   import UICustomizationSection from './sections/UICustomizationSection.svelte'
   import HotkeysSection from './sections/HotkeysSection.svelte'
@@ -17,16 +16,15 @@
   let {
     open = false,
     onClose,
-    health = { api: 'unknown', overlay: 'unknown', telegram: 'unknown', webdav: 'unknown' },
-    liveStatus = 'off',
+    health: _health = { api: 'unknown', uploads: 'unknown' },
+    liveStatus: _liveStatus = 'off',
     username = '',
     onLogout = null,
     section = null,
-  }: { open?: boolean, onClose: () => void, health?: { api: string, overlay: string, telegram: string, webdav?: string, detail?: any }, liveStatus?: string, username?: string, onLogout?: (() => void) | null, section?: string | null } = $props()
+  }: { open?: boolean, onClose: () => void, health?: { api: string, uploads: string, status?: string }, liveStatus?: string, username?: string, onLogout?: (() => void) | null, section?: string | null } = $props()
 
   // Sections are shown only when they apply: workspaces and the account need a signed-in account.
   const sections = $derived([
-    { id: 'services', label: 'Сервисы' },
     { id: 'appearance', label: 'Внешний вид' },
     { id: 'ui', label: 'Кастомизация UI' },
     { id: 'hotkeys', label: 'Клавиши' },
@@ -37,13 +35,13 @@
     ...(onLogout ? [{ id: 'connections', label: 'Подключения' }, { id: 'account', label: 'Аккаунт' }] : []),
   ])
 
-  let active = $state('services')
+  let active = $state('appearance')
   /** Phone: the section list is a screen of its own; picking one opens it. */
   let pane = $state(('nav' as 'nav' | 'content'))
 
   $effect(() => {
     if (!open) return
-    active = section && ['services', 'appearance', 'ui', 'hotkeys', 'trash', 'examples', 'workspace'].includes(section) ? section : 'services'
+    active = section && ['appearance', 'ui', 'hotkeys', 'trash', 'examples', 'workspace', 'assistant', 'connections', 'account'].includes(section) ? section : 'appearance'
     pane = section ? 'content' : 'nav'
     if (onLogout || section === 'workspace') void loadWorkspaceState(!!onLogout)
   })
@@ -78,9 +76,7 @@
       <button type="button" class="btn btn--ghost set__back" onclick={() => (pane = 'nav')}>‹ Разделы</button>
       <h3 class="set__title">{activeLabel}</h3>
       <div class="set__content">
-        {#if active === 'services'}
-          <ServicesSection {health} {liveStatus} />
-        {:else if active === 'appearance'}
+        {#if active === 'appearance'}
           <AppearanceSection />
         {:else if active === 'ui'}
           <UICustomizationSection />

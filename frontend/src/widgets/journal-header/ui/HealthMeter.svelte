@@ -1,5 +1,5 @@
 <script lang="ts">
-  type Health = { api: string, overlay: string, telegram: string, webdav?: string, db?: string, detail?: Record<string, any> }
+  type Health = { api: string, uploads: string, status?: string }
 
   let { health, liveStatus }: { health: Health, liveStatus: string } = $props()
 
@@ -7,33 +7,25 @@
   type Row = { key: string, label: string, level: Level, text: string }
 
   const level = (s: string | undefined): Level => (s === 'ok' || s === 'warn' || s === 'offline' ? s : 'unknown')
-  const STATE_TEXT: Record<Level, string> = { ok: 'в порядке', warn: 'предупреждение', offline: 'недоступно', unknown: 'не настроено или неизвестно' }
+  const STATE_TEXT: Record<Level, string> = { ok: 'в порядке', warn: 'предупреждение', offline: 'недоступно', unknown: 'неизвестно' }
 
   let rows = $derived.by((): Row[] => {
     const live = String(liveStatus || 'off')
     const liveLevel: Level = live === 'live' ? 'ok' : live === 'connecting' || live === 'reconnect' ? 'warn' : 'offline'
-    const dbDetail = health?.detail?.components?.db?.detail
-    const davLevel = level(health?.webdav)
-    const storageComp = health?.detail?.components?.storage
-    const storageLevel = level(storageComp?.status)
-    const storageDetail = storageComp?.detail || ''
-    const effectiveDavLevel: Level = davLevel === 'ok' && storageLevel === 'warn' ? 'warn' : davLevel
-    const effectiveDavDetail =
-      davLevel === 'ok' && storageDetail ? storageDetail : health?.detail?.components?.webdav?.detail || undefined
+    const apiLevel = level(health?.api)
     const mk = (key: string, label: string, lv: Level, detail?: string): Row => ({ key, label, level: lv, text: detail || STATE_TEXT[lv] })
-    return [
-      mk('live', 'Live', liveLevel, liveLevel === 'ok' ? 'WebSocket: live' : `WebSocket: ${live}`),
-      mk('api', 'API', level(health?.api)),
-      mk('db', 'DB', level(health?.db), level(health?.db) === 'unknown' ? 'статус неизвестен' : dbDetail),
-      mk('hud', 'HUD', level(health?.overlay)),
-      mk('bot', 'Bot', level(health?.telegram)),
-      mk('dav', 'DAV', effectiveDavLevel, effectiveDavDetail),
+    const out: Row[] = [
+      mk('live', 'Live', liveLevel, liveLevel === 'ok' ? 'WebSocket: подключён' : `WebSocket: ${live}`),
+      mk('api', 'API', apiLevel, apiLevel === 'ok' ? 'связь с сервером в порядке' : 'нет связи с сервером'),
     ]
+    if (health?.uploads === 'degraded') {
+      out.push(mk('uploads', 'Файлы', 'warn', 'вложения временно недоступны'))
+    }
+    return out
   })
 
-  /** Not-configured services stay grey: they are not a fault. */
   let bad = $derived(rows.filter((r) => r.level === 'warn' || r.level === 'offline'))
-  let summary = $derived(bad.length ? `Сервисы: проблемы — ${bad.map((r) => r.label).join(', ')}` : 'Сервисы: всё в порядке')
+  let summary = $derived(bad.length ? `Связь: ${bad.map((r) => r.text).join(', ')}` : 'Связь с сервером в порядке')
 
   let open = $state(false)
   let root = $state<HTMLElement | null>(null)

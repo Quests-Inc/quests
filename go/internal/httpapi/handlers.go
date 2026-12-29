@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/quests-inc/quests/go/internal/platform/limits"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -171,6 +172,9 @@ func (s *Server) routes() *http.ServeMux {
 		}
 		out := map[string]int64{}
 		for k := range rows {
+			if strings.HasPrefix(k, "egress_") {
+				continue
+			}
 			out[k] = limits.Applied(k)
 		}
 		writeJSON(w, 200, map[string]any{"limits": out})
@@ -203,7 +207,6 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("PUT /api/me/llm/roles", func(w http.ResponseWriter, r *http.Request) { s.assistantHandler().PutRole(w, r) })
 	mux.HandleFunc("GET /api/models", s.getLocalModels)
 	mux.HandleFunc("GET /api/stt", s.getSTT)
-	mux.HandleFunc("POST /api/stt/check", s.postSTTCheck)
 	mux.HandleFunc("POST /api/attachments/{aid}/transcribe", s.postAttachmentTranscribe)
 	mux.HandleFunc("DELETE /api/attachments/{aid}/transcript", s.deleteAttachmentTranscript)
 	s.graphdraftHandler().Register(mux)
@@ -244,33 +247,34 @@ func writeErr(w http.ResponseWriter, status int, detail string) {
 
 func (s *Server) getHealth(w http.ResponseWriter, r *http.Request) {
 	comps := s.Health.Snapshot()
-	// The web shows status chips to everyone; the detail text (versions, errors, file names) stays
-	// on the host: the admin CLI (`quests-server backup-now`, logs) has it. A warn is different —
-	// its detail is the admin-facing explanation of what to turn (e.g. which limit clashes with
-	// clamd's StreamMaxLength), so it survives.
-	for name, c := range comps {
-		if m, ok := c.(map[string]any); ok {
-			if st, _ := m["status"].(string); st != "warn" {
-				m["detail"] = ""
-			}
-			comps[name] = m
+	statusOf := func(name string) string {
+		if m, ok := comps[name].(map[string]any); ok {
+			st, _ := m["status"].(string)
+			return st
 		}
+		return "unknown"
+	}
+	// User-facing health only exposes API liveness and an aggregated upload readiness
+	// indicator; internal component statuses, versions, and host diagnostics live on
+	// the admin plane (QUESTS_ADMIN_ADDR, quest=757/758).
+	dav, clam := statusOf("webdav"), statusOf("clamav")
+	uploads := "unknown"
+	switch {
+	case dav == "offline" || dav == "warn" || clam == "offline" || clam == "warn":
+		uploads = "degraded"
+	case dav == "disabled" || clam == "disabled":
+		uploads = "disabled"
+	case dav == "ok" && (clam == "ok" || clam == "unknown"):
+		uploads = "ok"
 	}
 	overall := "ok"
-	for _, c := range comps {
-		m, _ := c.(map[string]any)
-		st, _ := m["status"].(string)
-		// warn (e.g. DB schema ahead of binary) still counts as degraded so the UI notices.
-		if st != "ok" && st != "disabled" {
-			overall = "degraded"
-			break
-		}
+	if uploads == "degraded" || statusOf("db") == "offline" || statusOf("db") == "warn" {
+		overall = "degraded"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":              overall,
-		"api":                 map[string]string{"status": "ok", "version": s.Version},
-		"components":          comps,
-		"stale_after_seconds": health.StaleAfter,
+		"status":  overall,
+		"api":     map[string]string{"status": "ok", "version": s.Version},
+		"uploads": uploads,
 	})
 }
 
@@ -283,10 +287,29 @@ func (s *Server) postHeartbeat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if body.Component != "overlay" && body.Component != "telegram" {
+	switch body.Component {
+	case "telegram":
+		// Only the host-local Telegram bot (loopback) may report host bot liveness.
+		if !isLoopbackRemote(r.RemoteAddr) {
+			writeErr(w, http.StatusForbidden, "host component heartbeats are restricted to loopback")
+			return
+		}
+		s.Health.Record("telegram", body.Detail)
+	case "overlay":
+		// Accepted as a no-op so existing HUD clients stay compatible without
+		// mutating shared server-wide health state across tenants.
+	default:
 		writeErr(w, http.StatusBadRequest, "component must be overlay or telegram")
 		return
 	}
-	s.Health.Record(body.Component, body.Detail)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "component": body.Component})
+}
+
+func isLoopbackRemote(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }

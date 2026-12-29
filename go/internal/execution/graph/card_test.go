@@ -66,7 +66,6 @@ func TestCardRowsOfBuiltinNodes(t *testing.T) {
 	wantRows(t, "sink.template_error", `{"kind":"bad_json"}`, row("вид", "битый JSON"))
 	wantRows(t, "sink.http", `{"url":"https://hooks.example.org/x"}`, row("адрес", "POST https://hooks.example.org/x"))
 	wantRows(t, "sink.http", `{"url":"/x","method":"delete"}`, row("адрес", "DELETE /x"))
-	wantRows(t, "sink.socket", `{"path":"/tmp/notify.sock"}`, row("путь", "/tmp/notify.sock"))
 	wantRows(t, "source.step", `{"id":12}`, row("номер", "12"))
 
 	// Nodes that have nothing to say: no rows and no Card at all.

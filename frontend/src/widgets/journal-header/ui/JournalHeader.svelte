@@ -23,7 +23,7 @@
     view: View,
     canManageWorkspaces?: boolean,
     liveStatus: string,
-    health: { api: string, overlay: string, telegram: string, webdav?: string, db?: string, detail?: Record<string, any> },
+    health: { api: string, uploads: string, status?: string },
     onViewChange: (v: View) => void,
     onOpenSettings: (opts?: { section?: string }) => void,
     onOpenTemplates: () => void,

@@ -35,7 +35,7 @@ func TestProbeWebDAVOffline(t *testing.T) {
 	}
 }
 
-func TestGetHealthIncludesProbes(t *testing.T) {
+func TestGetHealthExposesOnlyUserSummary(t *testing.T) {
 	s := newAttachmentServer(t, "", "", 0)
 	s.Health = health.New()
 	s.probeOnce(t.Context())
@@ -47,9 +47,23 @@ func TestGetHealthIncludesProbes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	comps, _ := body["components"].(map[string]any)
-	dav, _ := comps["webdav"].(map[string]any)
-	if dav["status"] != "disabled" {
-		t.Fatalf("health webdav = %v", dav)
+	if _, leaked := body["components"]; leaked {
+		t.Fatalf("public /api/health must not expose internal components: %v", body)
+	}
+	if body["uploads"] != "disabled" {
+		t.Fatalf("health uploads = %v, want disabled", body["uploads"])
+	}
+	caps := doJSON(t, s.Handler(), "GET", "/api/capabilities", nil, nil)
+	if caps.Code != 200 {
+		t.Fatalf("capabilities = %d %s", caps.Code, caps.Body.String())
+	}
+	var capBody struct {
+		Limits map[string]int64 `json:"limits"`
+	}
+	if err := json.Unmarshal(caps.Body.Bytes(), &capBody); err != nil {
+		t.Fatal(err)
+	}
+	if _, leaked := capBody.Limits["egress_rate"]; leaked {
+		t.Fatalf("egress_* limits must not be exposed on /api/capabilities: %v", capBody.Limits)
 	}
 }

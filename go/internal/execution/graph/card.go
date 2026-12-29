@@ -372,16 +372,6 @@ func httpSinkCard(raw json.RawMessage) []CardRow {
 	return []CardRow{{Label: "адрес", Value: cardCut(m + " " + p.URL), Key: "url", Widget: "text", Raw: p.URL}}
 }
 
-func socketSinkCard(raw json.RawMessage) []CardRow {
-	var p struct {
-		Path string `json:"path"`
-	}
-	if strictParams(raw, &p) != nil {
-		return nil
-	}
-	return []CardRow{{Label: "путь", Value: cardCut(p.Path), Key: "path", Widget: "text", Raw: p.Path}}
-}
-
 // sourceCard: the entity's number, when the source is pinned to one (an unbound source reads the run's own entity).
 func sourceCard(raw json.RawMessage) []CardRow {
 	var p SourceParams

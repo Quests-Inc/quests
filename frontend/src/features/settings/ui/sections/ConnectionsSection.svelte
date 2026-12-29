@@ -37,7 +37,6 @@
     { kind: 'android', label: 'Android' },
     { kind: 'git', label: 'Git' },
     { kind: 'cli', label: 'CLI' },
-    { kind: 'bot', label: 'Бот' },
   ] as const
 
   const TTL_OPTIONS = [

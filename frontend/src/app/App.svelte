@@ -76,12 +76,10 @@
   let loading = $state(true)
   let error = $state('')
   let liveStatus = $state('off')
-  let health: { api: string, overlay: string, telegram: string, webdav: string, db?: string, detail?: Record<string, any> } = $state({
+  let health: { api: string, uploads: string, status?: string } = $state({
     api: 'unknown',
-    overlay: 'unknown',
-    telegram: 'unknown',
-    webdav: 'unknown',
-    db: 'unknown',
+    uploads: 'unknown',
+    status: 'unknown',
   })
   const nav = createNavigation({
     quests: () => quests,
@@ -263,7 +261,7 @@
   async function refreshHealth() {
     try {
       const next = healthFrom(await fetchHealth())
-      if (health.webdav !== 'unknown' && health.webdav !== next.webdav) invalidateAttachmentLiveFlags()
+      if (health.uploads !== 'unknown' && health.uploads !== next.uploads) invalidateAttachmentLiveFlags()
       health = next
     } catch {
       health = healthOffline()
