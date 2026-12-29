@@ -88,9 +88,7 @@ test('обрыв после полной отправки: не плодит д�
     if (url.includes('/api/quests/1/attachments')) {
       listCalls++
       const body =
-        listCalls === 1
-          ? []
-          : [{ id: 12, filename: 'a.txt', size_bytes: 5, uploaded_at: new Date().toISOString() }]
+        listCalls === 1 ? [] : [{ id: 12, filename: 'a.txt', size_bytes: 5, uploaded_at: new Date().toISOString() }]
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     posts++

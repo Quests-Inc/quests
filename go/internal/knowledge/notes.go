@@ -3,7 +3,6 @@ package knowledge
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
-	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
 
 type Note struct {
@@ -207,14 +205,6 @@ func (s *Store) CreateNote(ctx context.Context, n Note) (Note, error) {
 	return s.GetNote(ctx, id)
 }
 
-// lockNoteTreeTx serializes note hierarchy mutations within the current workspace
-// so concurrent moves or restores cannot introduce parent cycles.
-func lockNoteTreeTx(ctx context.Context, tx *sql.Tx) error {
-	lockKey := int64(0x4e4f5445) ^ wsctx.From(ctx)
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(?)`, lockKey)
-	return err
-}
-
 func (s *Store) UpdateNote(ctx context.Context, id int64, patch map[string]any) (Note, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -332,34 +322,6 @@ func (s *Store) UpdateNote(ctx context.Context, id int64, patch map[string]any) 
 		return Note{}, err
 	}
 	return s.GetNote(ctx, id)
-}
-
-var ErrNoteCycle = errors.New("parent would create a cycle")
-
-type parentQuerier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-func noteWouldCycleQ(ctx context.Context, q parentQuerier, noteID, parentID int64) (bool, error) {
-	cur := parentID
-	for i := 0; i < 64; i++ {
-		if cur == noteID {
-			return true, nil
-		}
-		var pid sql.NullInt64
-		err := q.QueryRowContext(ctx, `SELECT parent_id FROM note WHERE id = ?`, cur).Scan(&pid)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if !pid.Valid {
-			return false, nil
-		}
-		cur = pid.Int64
-	}
-	return true, nil
 }
 
 func (s *Store) SetNoteIcon(ctx context.Context, id int64, filename string) (Note, error) {
