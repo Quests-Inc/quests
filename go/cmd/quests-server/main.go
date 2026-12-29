@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/quests-inc/quests/go/internal/adminapi"
 	"github.com/quests-inc/quests/go/internal/httpapi"
 	"github.com/quests-inc/quests/go/internal/identity"
 	"github.com/quests-inc/quests/go/internal/llmassist"
@@ -210,6 +211,48 @@ func main() {
 		Source: "system",
 		Sound:  strPtr(""),
 	})
+
+	if cfg.AdminAddr != "" {
+		if cfg.AdminToken == "" && !config.IsLoopbackAddr(cfg.AdminAddr) {
+			log.Fatalf("refusing to bind QUESTS_ADMIN_ADDR=%s without QUESTS_ADMIN_TOKEN (set a strong token or bind to 127.0.0.1)", cfg.AdminAddr)
+		}
+		adminDB, _, aerr := db.OpenPostgresOpts(dbURL, db.PGOptions{Owner: true})
+		if aerr != nil {
+			log.Fatalf("admin db: %v", aerr)
+		}
+		defer adminDB.Close()
+		adminStore := store.New(adminDB, cfg.DatabaseURL, secrets)
+		adminAuth := &identity.Store{DB: adminDB, Box: secrets}
+		adminSrv := &adminapi.Server{
+			Version:       version,
+			DataDir:       cfg.DataDir,
+			Token:         cfg.AdminToken,
+			SecureCookies: cfg.SecureCookies,
+			StartedAt:     time.Now(),
+			Health:        reg,
+			Egress:        eg,
+			DB:            adminDB,
+			Store:         adminStore,
+			Auth:          adminAuth,
+		}
+		adminHTTP := &http.Server{
+			Addr:              cfg.AdminAddr,
+			Handler:           adminSrv.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+			MaxHeaderBytes:    64 << 10,
+		}
+		go func() {
+			<-ctx.Done()
+			_ = adminHTTP.Shutdown(context.Background())
+		}()
+		go func() {
+			log.Printf("quests-admin listening on http://%s (token=%v)", cfg.AdminAddr, cfg.AdminToken != "")
+			if err := adminHTTP.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("quests-admin stopped: %v", err)
+			}
+		}()
+	}
 
 	addr := cfg.Addr()
 	httpSrv := &http.Server{

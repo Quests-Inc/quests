@@ -19,7 +19,11 @@ type Config struct {
 	DatabaseURL string
 	// MetricsToken (QUESTS_METRICS_TOKEN) is the bearer token for GET /metrics; empty disables the endpoint.
 	MetricsToken string
-	Host         string
+	// AdminAddr (QUESTS_ADMIN_ADDR, e.g. "127.0.0.1:8766") enables the separate host administrator web plane (ADR-0008).
+	// Empty disables it. Non-loopback binds require AdminToken (QUESTS_ADMIN_TOKEN).
+	AdminAddr  string
+	AdminToken string
+	Host       string
 	Port         int
 	CORS         []string
 	// AuthMode is "auto" (enforce as soon as an account exists), "on" or "off".
@@ -139,6 +143,8 @@ func Load() Config {
 		DataDir:             data,
 		DatabaseURL:         databaseURLFromEnv(),
 		MetricsToken:        strings.TrimSpace(os.Getenv("QUESTS_METRICS_TOKEN")),
+		AdminAddr:           strings.TrimSpace(os.Getenv("QUESTS_ADMIN_ADDR")),
+		AdminToken:          strings.TrimSpace(os.Getenv("QUESTS_ADMIN_TOKEN")),
 		Host:                host,
 		Port:                port,
 		CORS:                cors,
@@ -186,9 +192,27 @@ func (c Config) Addr() string {
 // IsLoopbackBind reports whether the server only accepts local connections.
 // A non-loopback bind with no accounts is refused at startup.
 func (c Config) IsLoopbackBind() bool {
-	switch c.Host {
+	return IsLoopbackHost(c.Host)
+}
+
+// IsLoopbackAddr reports whether a host:port listen address targets loopback only.
+func IsLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		return false
+	}
+	return IsLoopbackHost(host)
+}
+
+// IsLoopbackHost reports whether a bare hostname or IP is loopback.
+func IsLoopbackHost(host string) bool {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	switch strings.ToLower(host) {
 	case "127.0.0.1", "::1", "localhost":
 		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
 	}
 	return false
 }

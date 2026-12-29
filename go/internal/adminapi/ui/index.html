@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quests Admin</title>
+  <style>
+    :root {
+      --bg: #111315;
+      --panel: #191c20;
+      --border: #2a2f36;
+      --fg: #e7eaee;
+      --muted: #939ca8;
+      --accent: #c9a227;
+      --ok: #58a55c;
+      --warn: #d48a28;
+      --err: #d1534a;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--fg); line-height: 1.45; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.8rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--panel); }
+    header h1 { margin: 0; font-size: 1rem; font-weight: 600; display: flex; align-items: center; gap: 0.6rem; }
+    .tag { font-family: var(--mono); font-size: 0.72rem; padding: 0.15rem 0.45rem; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); }
+    nav { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid var(--border); }
+    nav button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 0.4rem 0.8rem; border-radius: 8px; cursor: pointer; font: inherit; font-size: 0.88rem; }
+    nav button.active { color: var(--accent); border-color: var(--accent); background: rgba(201,162,39,0.1); }
+    main { max-width: 1080px; margin: 0 auto; padding: 1.25rem; display: grid; gap: 1rem; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.15rem; display: grid; gap: 0.75rem; }
+    .card h2 { margin: 0; font-size: 0.98rem; font-weight: 600; }
+    .hint { margin: 0; font-size: 0.82rem; color: var(--muted); }
+    .grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+    .chip { border: 1px solid var(--border); border-radius: 10px; padding: 0.65rem 0.8rem; display: grid; gap: 0.2rem; }
+    .chip .head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 0.88rem; }
+    .st { font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; }
+    .st.ok { color: var(--ok); } .st.warn { color: var(--warn); } .st.offline, .st.degraded { color: var(--err); } .st.disabled, .st.unknown { color: var(--muted); }
+    .meta { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    label { display: grid; gap: 0.25rem; font-size: 0.82rem; color: var(--muted); }
+    input, select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.65rem; font: inherit; font-size: 0.88rem; }
+    button.btn { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.85rem; cursor: pointer; font: inherit; font-size: 0.85rem; }
+    button.btn.primary { border-color: var(--accent); color: var(--accent); }
+    button.btn.danger { border-color: var(--err); color: var(--err); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    th, td { text-align: left; padding: 0.45rem 0.55rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 500; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    .mono { font-family: var(--mono); font-size: 0.8rem; }
+    .msg { font-size: 0.83rem; } .msg.ok { color: var(--ok); } .msg.err { color: var(--err); }
+    .login { max-width: 380px; margin: 12vh auto; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Quests Admin <span class="tag" id="ver">…</span></h1>
+    <div class="row">
+      <button class="btn" id="refreshBtn">Обновить</button>
+      <button class="btn hidden" id="logoutBtn">Выйти</button>
+    </div>
+  </header>
+
+  <div id="loginBox" class="card login hidden">
+    <h2>Вход администратора</h2>
+    <p class="hint">Введите токен <code>QUESTS_ADMIN_TOKEN</code>. Сессия хранится в HttpOnly-cookie.</p>
+    <input id="tokenIn" type="password" placeholder="QUESTS_ADMIN_TOKEN" autocomplete="current-password" />
+    <div class="row">
+      <button class="btn primary" id="loginBtn">Войти</button>
+      <span id="loginErr" class="msg err"></span>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <nav id="tabs">
+      <button data-tab="health" class="active">Здоровье</button>
+      <button data-tab="ai">STT и модели</button>
+      <button data-tab="egress">Egress</button>
+      <button data-tab="limits">Лимиты</button>
+      <button data-tab="accounts">Аккаунты и бэкапы</button>
+    </nav>
+    <main id="view"></main>
+  </div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let tab = 'health';
+let authRequired = false;
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.method && opts.method !== 'GET') headers['X-Quests-Admin'] = '1';
+  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, { credentials: 'same-origin', ...opts, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+async function boot() {
+  const a = await api('/admin/api/auth');
+  authRequired = !!a.auth_required;
+  $('#ver').textContent = a.version || 'dev';
+  $('#logoutBtn').classList.toggle('hidden', !authRequired || !a.authenticated);
+  if (authRequired && !a.authenticated) {
+    $('#loginBox').classList.remove('hidden');
+    $('#app').classList.add('hidden');
+    return;
+  }
+  $('#loginBox').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  await render();
+}
+
+async function render() {
+  const el = $('#view');
+  el.innerHTML = '<div class="card"><span class="hint">Загрузка…</span></div>';
+  try {
+    if (tab === 'health') await renderHealth(el);
+    else if (tab === 'ai') await renderAI(el);
+    else if (tab === 'egress') await renderEgress(el);
+    else if (tab === 'limits') await renderLimits(el);
+    else if (tab === 'accounts') await renderAccounts(el);
+  } catch (e) {
+    el.innerHTML = `<div class="card"><span class="msg err">${esc(e.message)}</span></div>`;
+  }
+}
+
+async function renderHealth(el) {
+  const h = await api('/admin/api/health');
+  const comps = Object.entries(h.components || {}).sort(([a], [b]) => a.localeCompare(b));
+  const cards = comps.map(([name, c]) => `
+    <div class="chip">
+      <div class="head"><span>${esc(name)}</span><span class="st ${esc(c.status)}">${esc(c.status)}</span></div>
+      <div class="meta">${esc(c.detail || (c.age_seconds != null ? `${c.age_seconds}s ago` : '—'))}</div>
+    </div>`).join('');
+  el.innerHTML = `
+    <div class="card">
+      <h2>Состояние хоста <span class="st ${esc(h.status)}">${esc(h.status)}</span></h2>
+      <p class="hint">Аптайм: ${Math.floor((h.uptime_seconds || 0) / 60)} мин · версия: ${esc(h.version)}</p>
+      <div class="grid">${cards || '<span class="hint">Нет данных проб</span>'}</div>
+    </div>`;
+}
+
+async function renderAI(el) {
+  const [stt, models] = await Promise.all([api('/admin/api/stt'), api('/admin/api/models')]);
+  const shelfRows = ['punct', 'lines', 'emphasis'].map((k) => {
+    const opts = ['<option value="">(по умолчанию / авто)</option>']
+      .concat((models.installed?.[k] || []).map((n) => `<option value="${esc(n)}" ${models.selected?.[k] === n ? 'selected' : ''}>${esc(n)}</option>`)).join('');
+    return `<label>${esc(k)} <span class="tag">${esc(models.sources?.[k] || 'default')}</span><select data-model="${esc(k)}">${opts}</select></label>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="card">
+      <h2>Распознавание речи (STT)</h2>
+      <p class="hint">Приоритет: переменные окружения <code>QUESTS_STT_*</code> &gt; сохранённый <code>data/stt.json</code>. Прокси: ${esc(stt.proxy || 'напрямую')}, таймаут: ${esc(stt.timeout_seconds)}s.</p>
+      <div class="grid">
+        <label>Base URL <span class="tag">${esc(stt.sources?.base_url)}</span><input id="sttBase" value="${esc(stt.base_url)}" placeholder="http://quests-tinyasr:8095" /></label>
+        <label>Модель <span class="tag">${esc(stt.sources?.model)}</span><input id="sttModel" value="${esc(stt.model)}" placeholder="whisper-1" /></label>
+        <label>Язык <span class="tag">${esc(stt.sources?.language)}</span><input id="sttLang" value="${esc(stt.language)}" placeholder="ru / auto" /></label>
+        <label>API-ключ <span class="tag">${esc(stt.sources?.api_key)}</span><input id="sttKey" type="password" placeholder="${stt.has_key ? 'сохранён (оставьте пустым)' : 'не задан'}" /></label>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="sttSave">Сохранить stt.json</button>
+        <button class="btn" id="sttCheck">Проверить соединение</button>
+        <button class="btn danger" id="sttClear">Сбросить файл</button>
+        <span id="sttMsg" class="msg"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Местные модели разметки</h2>
+      <p class="hint">Приоритет: <code>QUESTS_MODEL_*</code> &gt; <code>data/local-models.json</code> &gt; автовыбор (если 1 модель).</p>
+      <div class="grid">${shelfRows}</div>
+      <div class="row">
+        <button class="btn primary" id="modelsSave">Сохранить выбор</button>
+        <button class="btn danger" id="modelsClear">Сбросить файл</button>
+        <span id="modelsMsg" class="msg"></span>
+      </div>
+    </div>`;
+  $('#sttSave').onclick = async () => {
+    const body = { base_url: $('#sttBase').value, model: $('#sttModel').value, language: $('#sttLang').value };
+    if ($('#sttKey').value) body.api_key = $('#sttKey').value;
+    try { await api('/admin/api/stt', { method: 'PUT', body: JSON.stringify(body) }); $('#sttMsg').className = 'msg ok'; $('#sttMsg').textContent = 'Сохранено'; }
+    catch (e) { $('#sttMsg').className = 'msg err'; $('#sttMsg').textContent = e.message; }
+  };
+  $('#sttCheck').onclick = async () => {
+    $('#sttMsg').className = 'msg'; $('#sttMsg').textContent = 'Проверяю…';
+    try {
+      const r = await api('/admin/api/stt/check', { method: 'POST' });
+      $('#sttMsg').className = r.ok ? 'msg ok' : 'msg err';
+      $('#sttMsg').textContent = r.detail;
+    } catch (e) { $('#sttMsg').className = 'msg err'; $('#sttMsg').textContent = e.message; }
+  };
+  $('#sttClear').onclick = async () => { await api('/admin/api/stt', { method: 'DELETE' }); await render(); };
+  $('#modelsSave').onclick = async () => {
+    const body = {};
+    el.querySelectorAll('select[data-model]').forEach((s) => (body[s.dataset.model] = s.value));
+    try { await api('/admin/api/models', { method: 'PUT', body: JSON.stringify(body) }); $('#modelsMsg').className = 'msg ok'; $('#modelsMsg').textContent = 'Сохранено'; }
+    catch (e) { $('#modelsMsg').className = 'msg err'; $('#modelsMsg').textContent = e.message; }
+  };
+  $('#modelsClear').onclick = async () => { await api('/admin/api/models', { method: 'DELETE' }); await render(); };
+}
+
+async function renderEgress(el) {
+  const [eg, ws, log] = await Promise.all([api('/admin/api/egress'), api('/admin/api/workspaces'), api('/admin/api/egress/log?limit=40')]);
+  const p = eg.policy || {};
+  const wsRows = (ws.workspaces || []).map((w) => `
+    <tr>
+      <td class="mono">${w.id}</td>
+      <td>${esc(w.name)}</td>
+      <td>${w.members}</td>
+      <td><span class="st ${w.egress_enabled ? 'ok' : 'disabled'}">${w.egress_enabled ? 'ON' : 'OFF'}</span></td>
+      <td><button class="btn" data-eg-ws="${w.id}" data-eg-next="${!w.egress_enabled}">${w.egress_enabled ? 'Выключить' : 'Включить'}</button></td>
+    </tr>`).join('');
+  const logRows = (log.items || []).map((l) => `
+    <tr>
+      <td class="mono">${esc(String(l.at || '').slice(0, 19).replace('T', ' '))}</td>
+      <td class="mono">${l.workspace_id}</td>
+      <td class="mono">${esc(l.method)} ${esc(l.host)}</td>
+      <td class="mono">${l.status || '—'}</td>
+      <td class="mono">${l.millis}ms / ${l.bytes}B</td>
+      <td class="mono">${esc(l.result)}</td>
+    </tr>`).join('');
+  el.innerHTML = `
+    <div class="card">
+      <h2>Политика Egress (env)</h2>
+      <div class="meta mono">
+        mode=${esc(p.mode)} · proxy=${esc(p.proxy || 'none')} · no_proxy=${esc((p.no_proxy || []).join(', ') || 'none')}<br/>
+        allow=${esc((p.allow || []).join(', ') || '—')}<br/>
+        allow_nets=${esc((p.allow_nets || []).join(', ') || '—')} · ports=${esc((p.ports || []).join(', '))}<br/>
+        timeout=${esc(p.timeout_seconds)}s · max_body=${esc(p.max_body)}B · rate=${esc(p.rate_per_hour)}/h (repos ${esc(p.repository_rate_hour)}/h) · conc=${esc(p.concurrency)}
+      </div>
+    </div>
+    <div class="card">
+      <h2>Разрешения по пространствам (egress_grant)</h2>
+      <table><thead><tr><th>ID</th><th>Пространство</th><th>Участники</th><th>Egress</th><th></th></tr></thead><tbody>${wsRows}</tbody></table>
+    </div>
+    <div class="card">
+      <h2>Последние запросы (egress_log)</h2>
+      <table><thead><tr><th>Время</th><th>WS</th><th>Запрос</th><th>Код</th><th>Размер</th><th>Итог</th></tr></thead><tbody>${logRows || '<tr><td colspan="6" class="hint">Пусто</td></tr>'}</tbody></table>
+    </div>`;
+  el.querySelectorAll('button[data-eg-ws]').forEach((btn) => {
+    btn.onclick = async () => {
+      await api(`/admin/api/egress/grants/${btn.dataset.egWs}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: btn.dataset.egNext === 'true' }),
+      });
+      await render();
+    };
+  });
+}
+
+async function renderLimits(el) {
+  const data = await api('/admin/api/limits');
+  const rows = Object.entries(data.limits || {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, r]) => `
+    <tr>
+      <td class="mono">${esc(k)}${r.restart_required ? ' <span class="tag">restart</span>' : ''}</td>
+      <td><input class="mono" style="width:9rem" data-lim="${esc(k)}" value="${esc(r.value)}" /> <span class="meta">${esc(r.unit)}</span></td>
+      <td><span class="tag">${esc(r.source)}</span></td>
+      <td class="meta">${esc(r.min)}..${esc(r.max)} (def ${esc(r.default)})${r.warn ? `<br/><span class="msg err">${esc(r.warn)}</span>` : ''}</td>
+      <td class="row">
+        <button class="btn primary" data-lim-save="${esc(k)}">Сохранить</button>
+        <button class="btn" data-lim-reset="${esc(k)}">Сброс</button>
+      </td>
+    </tr>`).join('');
+  el.innerHTML = `
+    <div class="card">
+      <h2>Операционные лимиты (server-limits.json)</h2>
+      <p class="hint">Переменные окружения имеют приоритет над файлом. Лимиты <code>egress_*</code> применяются после рестарта.</p>
+      <table><thead><tr><th>Ключ</th><th>Значение</th><th>Источник</th><th>Диапазон</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    </div>`;
+  el.querySelectorAll('button[data-lim-save]').forEach((btn) => {
+    btn.onclick = async () => {
+      const k = btn.dataset.limSave;
+      const val = Number(el.querySelector(`input[data-lim="${k}"]`).value);
+      try { await api(`/admin/api/limits/${encodeURIComponent(k)}`, { method: 'PUT', body: JSON.stringify({ value: val }) }); await render(); }
+      catch (e) { alert(e.message); }
+    };
+  });
+  el.querySelectorAll('button[data-lim-reset]').forEach((btn) => {
+    btn.onclick = async () => {
+      await api(`/admin/api/limits/${encodeURIComponent(btn.dataset.limReset)}`, { method: 'DELETE' });
+      await render();
+    };
+  });
+}
+
+async function renderAccounts(el) {
+  const [u, b] = await Promise.all([api('/admin/api/users'), api('/admin/api/backups')]);
+  const uRows = (u.users || []).map((x) => `
+    <tr>
+      <td class="mono">${x.id}</td>
+      <td>${esc(x.username)}</td>
+      <td>${x.active ? 'активен' : 'отключён'}</td>
+      <td>${x.totp_enabled ? '2FA' : '—'}</td>
+      <td class="mono">${esc(x.last_login_at || '—')}</td>
+    </tr>`).join('');
+  const bRows = (b.backups || []).slice(0, 20).map((x) => `
+    <tr>
+      <td class="mono">${esc(x.created_at)}</td>
+      <td class="mono">${esc(x.filename)}</td>
+      <td class="mono">${esc(x.size_bytes)} B</td>
+      <td class="mono">${x.webdav_uploaded ? 'webdav ' : ''}${x.remote_uploaded ? 'remote' : ''}</td>
+      <td class="${x.error ? 'msg err' : 'msg ok'}">${esc(x.error || 'ok')}</td>
+    </tr>`).join('');
+  el.innerHTML = `
+    <div class="card">
+      <h2>Аккаунты</h2>
+      <table><thead><tr><th>ID</th><th>Логин</th><th>Статус</th><th>2FA</th><th>Последний вход</th></tr></thead><tbody>${uRows || '<tr><td colspan="5" class="hint">Нет аккаунтов</td></tr>'}</tbody></table>
+    </div>
+    <div class="card">
+      <h2>Последние бэкапы</h2>
+      <table><thead><tr><th>Время</th><th>Файл</th><th>Размер</th><th>Копии</th><th>Итог</th></tr></thead><tbody>${bRows || '<tr><td colspan="5" class="hint">Бэкапов пока нет</td></tr>'}</tbody></table>
+    </div>`;
+}
+
+$('#tabs').onclick = (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  $('#tabs').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+  render();
+};
+$('#refreshBtn').onclick = () => render();
+$('#loginBtn').onclick = async () => {
+  $('#loginErr').textContent = '';
+  try {
+    await api('/admin/api/login', { method: 'POST', body: JSON.stringify({ token: $('#tokenIn').value }) });
+    $('#tokenIn').value = '';
+    await boot();
+  } catch (e) { $('#loginErr').textContent = e.message; }
+};
+$('#logoutBtn').onclick = async () => { await api('/admin/api/logout', { method: 'POST' }); await boot(); };
+boot();
+</script>
+</body>
+</html>
