@@ -69,6 +69,58 @@ func (s *Store) DeleteSession(secret string) error {
 	return err
 }
 
+// SessionValid reports whether a session secret is still present, unexpired,
+// and belongs to an active user without mutating last_seen_at.
+func (s *Store) SessionValid(secret string, workspaceID int64) bool {
+	if secret == "" {
+		return false
+	}
+	var (
+		userID    int64
+		isActive  bool
+		expiresAt string
+	)
+	err := s.DB.QueryRow(
+		`SELECT u.id, u.is_active, s.expires_at
+		   FROM usersession s JOIN appuser u ON u.id = s.user_id
+		  WHERE s.token_hash = ?`,
+		tokens.Hash(secret),
+	).Scan(&userID, &isActive, &expiresAt)
+	if err != nil || !isActive {
+		return false
+	}
+	exp, err := timeutil.ParseFlexible(expiresAt)
+	if err != nil || (!exp.IsZero() && timeutil.NowUTC().After(exp)) {
+		return false
+	}
+	if workspaceID > 0 {
+		ok, err := s.IsMember(userID, workspaceID)
+		if err != nil || !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// APITokenValid reports whether an API token secret is still present, unexpired,
+// and belongs to an active user with access to workspaceID.
+func (s *Store) APITokenValid(secret string, workspaceID int64) bool {
+	if secret == "" {
+		return false
+	}
+	u, _, err := s.LookupAPIToken(secret)
+	if err != nil || !u.IsActive {
+		return false
+	}
+	if workspaceID > 0 {
+		ok, err := s.IsMember(u.ID, workspaceID)
+		if err != nil || !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // PurgeExpiredSessions drops rows past expiry; called opportunistically.
 func (s *Store) PurgeExpiredSessions() error {
 	_, err := s.DB.Exec(`DELETE FROM usersession WHERE expires_at < ?`, timeutil.ToDBUTC(timeutil.NowUTC()))
@@ -150,6 +202,13 @@ func (s *Store) ChangePassword(userID int64, currentPassword, newPassword string
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(`UPDATE appuser SET password_hash = ? WHERE id = ?`, nextHash, userID)
-	return err
+	var changed bool
+	err = s.DB.QueryRow(`SELECT change_user_password(?, ?, ?)`, userID, hash, nextHash).Scan(&changed)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return ErrBadPassword
+	}
+	return nil
 }

@@ -59,3 +59,7 @@ type rowScanner = dbx.Scanner
 func (s *Store) guardCommand(ctx context.Context, command, old, runOn *string) error {
 	return kernel.Commands{Roles: s.Identity}.Check(ctx, command, old, runOn)
 }
+
+func (s *Store) guardCommandUpdate(ctx context.Context, command, old, runOn, oldRunOn *string) error {
+	return kernel.Commands{Roles: s.Identity}.CheckUpdate(ctx, command, old, runOn, oldRunOn)
+}

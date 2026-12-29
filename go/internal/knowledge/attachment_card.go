@@ -29,6 +29,27 @@ func (s *Store) SetAttachmentTranscript(ctx context.Context, id int64, text stri
 	return s.GetAttachment(ctx, id)
 }
 
+// SetAttachmentTranscriptForRevision stores the transcript only if the
+// attachment is still at expectedRevision. Returns updated=false when the
+// attachment moved to another revision while transcription was in flight.
+func (s *Store) SetAttachmentTranscriptForRevision(ctx context.Context, id int64, expectedRevision int, text string) (Attachment, bool, error) {
+	if _, err := s.GetAttachment(ctx, id); err != nil {
+		return Attachment{}, false, err
+	}
+	res, err := s.DB.ExecContext(ctx,
+		`UPDATE attachment SET transcript = NULLIF(?, '') WHERE id = ? AND current_revision = ?`,
+		text, id, expectedRevision)
+	if err != nil {
+		return Attachment{}, false, err
+	}
+	n, _ := res.RowsAffected()
+	a, err := s.GetAttachment(ctx, id)
+	if err != nil {
+		return Attachment{}, false, err
+	}
+	return a, n > 0, nil
+}
+
 func (s *Store) SetAttachmentComment(ctx context.Context, id int64, comment string) (Attachment, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -60,18 +81,35 @@ func (s *Store) SetAttachmentComment(ctx context.Context, id int64, comment stri
 
 // DeleteAttachmentRevision removes one non-current revision. Returns its WebDAV path.
 func (s *Store) DeleteAttachmentRevision(ctx context.Context, attachmentID int64, revision int) (string, error) {
-	a, err := s.GetAttachment(ctx, attachmentID)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
-	if revision == a.CurrentRevision {
+	defer func() { _ = tx.Rollback() }()
+
+	// Lock the card row so deletion serializes against concurrent revision switches.
+	var curRev int
+	err = tx.QueryRowContext(ctx, `SELECT current_revision FROM attachment WHERE id = ? FOR UPDATE`, attachmentID).Scan(&curRev)
+	if err == sql.ErrNoRows {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if revision == curRev {
 		return "", ErrConflict
 	}
-	rev, err := s.GetAttachmentRevision(ctx, attachmentID, revision)
+	var webdavPath string
+	err = tx.QueryRowContext(ctx,
+		`SELECT webdav_path FROM attachment_revision WHERE attachment_id = ? AND revision = ?`,
+		attachmentID, revision).Scan(&webdavPath)
+	if err == sql.ErrNoRows {
+		return "", ErrNotFound
+	}
 	if err != nil {
 		return "", err
 	}
-	res, err := s.DB.ExecContext(ctx,
+	res, err := tx.ExecContext(ctx,
 		`DELETE FROM attachment_revision WHERE attachment_id = ? AND revision = ?`,
 		attachmentID, revision)
 	if err != nil {
@@ -80,7 +118,10 @@ func (s *Store) DeleteAttachmentRevision(ctx context.Context, attachmentID int64
 	if n, _ := res.RowsAffected(); n == 0 {
 		return "", ErrNotFound
 	}
-	return rev.WebDAVPath, nil
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return webdavPath, nil
 }
 
 // PruneOldAttachmentRevisions removes every non-current revision for attachmentID
@@ -93,7 +134,7 @@ func (s *Store) PruneOldAttachmentRevisions(ctx context.Context, attachmentID in
 	defer func() { _ = tx.Rollback() }()
 
 	var curRev int
-	err = tx.QueryRowContext(ctx, `SELECT current_revision FROM attachment WHERE id = ?`, attachmentID).Scan(&curRev)
+	err = tx.QueryRowContext(ctx, `SELECT current_revision FROM attachment WHERE id = ? FOR UPDATE`, attachmentID).Scan(&curRev)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}

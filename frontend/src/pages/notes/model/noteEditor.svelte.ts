@@ -228,6 +228,8 @@ export function createNoteEditor(deps: {
     })
   })
 
+  let saveSeq = 0
+
   async function save() {
     const id = deps.selectedId()
     if (id == null || loadedId !== id || saving) return
@@ -237,30 +239,55 @@ export function createNoteEditor(deps: {
       toast(error, { kind: 'error' })
       return
     }
+    const seq = ++saveSeq
+    const sent: NoteForm = {
+      title: t,
+      description,
+      pinned,
+      isReadme,
+      isPrivate,
+      isCategory,
+      parentId,
+    }
     saving = true
     error = ''
     try {
       const row = await updateNote(id, {
-        title: t,
-        description,
-        pinned,
-        is_readme: isReadme,
-        is_private: isPrivate,
-        is_category: isCategory,
-        parent_id: parentId === '' ? null : Number(parentId),
+        title: sent.title,
+        description: sent.description,
+        pinned: sent.pinned,
+        is_readme: sent.isReadme,
+        is_private: sent.isPrivate,
+        is_category: sent.isCategory,
+        parent_id: sent.parentId === '' ? null : Number(sent.parentId),
       })
-      detail = row
-      saved = noteFormFromRow(row)
-      apply(saved)
-      clearNoteDraft(id)
-      external = null
+      cachePut(row)
+      const nextSaved = noteFormFromRow(row)
+      const draft = getNoteDraft(id)
+      if (!draft || noteFormsEqual({ ...sent, ...draft }, sent)) clearNoteDraft(id)
       deps.onChanged()
+      if (deps.selectedId() !== id || loadedId !== id) {
+        return
+      }
+      detail = row
+      saved = nextSaved
+      if (title.trim() === sent.title) title = nextSaved.title
+      if (description === sent.description) description = nextSaved.description
+      if (pinned === sent.pinned) pinned = nextSaved.pinned
+      if (isReadme === sent.isReadme) isReadme = nextSaved.isReadme
+      if (isPrivate === sent.isPrivate) isPrivate = nextSaved.isPrivate
+      if (isCategory === sent.isCategory) isCategory = nextSaved.isCategory
+      if (parentId === sent.parentId) parentId = nextSaved.parentId
+      if (noteFormsEqual(formDraft(), saved)) clearNoteDraft(id)
+      external = null
       toast('Сохранено', { kind: 'success', ttl: 1400 })
     } catch (e) {
-      error = messageOf(e)
-      toast(error, { kind: 'error' })
+      if (deps.selectedId() === id && loadedId === id) {
+        error = messageOf(e)
+        toast(error, { kind: 'error' })
+      }
     } finally {
-      saving = false
+      if (saveSeq === seq) saving = false
     }
   }
 
@@ -274,13 +301,20 @@ export function createNoteEditor(deps: {
       return
     }
     try {
-      detail = await updateNote(id, { title: t })
-      saved = { ...saved, title: t }
-      title = t
+      const row = await updateNote(id, { title: t })
+      cachePut(row)
       deps.onChanged()
+      if (deps.selectedId() !== id || loadedId !== id) {
+        return
+      }
+      detail = row
+      saved = { ...saved, title: t }
+      if (title.trim() === t) title = t
     } catch (e) {
-      error = messageOf(e)
-      toast(error, { kind: 'error' })
+      if (deps.selectedId() === id && loadedId === id) {
+        error = messageOf(e)
+        toast(error, { kind: 'error' })
+      }
     }
   }
 

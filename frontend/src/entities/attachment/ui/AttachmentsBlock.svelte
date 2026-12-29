@@ -36,7 +36,7 @@
   let deleteBusy = $state(false)
   let uploading = $state(false)
   let uploadPct: number | null = $state(null)
-  let failedUpload: { files: File[]; versionFor: number | null } | null = $state(null)
+  let failedUpload: { files: File[]; versionFor: number | null; ownerType: string; ownerId: number } | null = $state(null)
   let error = $state('')
   let dragOver = $state(false)
   let fileInput = $state((null as HTMLInputElement | null))
@@ -281,29 +281,34 @@
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   }
 
-  async function sendFiles(files: any) {
+  async function sendFiles(files: any, target?: { ownerType: string; ownerId: number }) {
     const list: File[] = [...files].filter(Boolean)
     if (!list.length || uploading) return
+    const targetType = target?.ownerType ?? ownerType
+    const targetId = target?.ownerId ?? ownerId
+    const isCurrent = () => ownerType === targetType && ownerId === targetId
     uploading = true
     error = ''
     failedUpload = null
     let index = 0
     try {
       for (; index < list.length; index++) {
-        uploadPct = 0
-        await uploadAttachment(ownerType, ownerId, list[index], '', {
+        if (isCurrent()) uploadPct = 0
+        await uploadAttachment(targetType, targetId, list[index], '', {
           onProgress: (pct) => {
-            uploadPct = pct
+            if (isCurrent()) uploadPct = pct
           },
         })
       }
-      applyRows(ownerType, ownerId, (await listAttachments(ownerType, ownerId)) || [], {
+      applyRows(targetType, targetId, (await listAttachments(targetType, targetId)) || [], {
         probed: true,
       })
-      open = true
+      if (isCurrent()) open = true
     } catch (e) {
-      error = e?.message || String(e)
-      failedUpload = { files: list.slice(index), versionFor: null }
+      if (isCurrent()) {
+        error = e?.message || String(e)
+        failedUpload = { files: list.slice(index), versionFor: null, ownerType: targetType, ownerId: targetId }
+      }
     } finally {
       uploading = false
       uploadPct = null
@@ -311,28 +316,33 @@
     }
   }
 
-  async function uploadVersion(file: File, aid: number) {
+  async function uploadVersion(file: File, aid: number, target?: { ownerType: string; ownerId: number }) {
+    const targetType = target?.ownerType ?? ownerType
+    const targetId = target?.ownerId ?? ownerId
+    const isCurrent = () => ownerType === targetType && ownerId === targetId
     uploading = true
     error = ''
     failedUpload = null
     uploadPct = 0
     try {
-      await uploadAttachmentRevision(ownerType, ownerId, aid, file, '', {
+      await uploadAttachmentRevision(targetType, targetId, aid, file, '', {
         onProgress: (pct) => {
-          uploadPct = pct
+          if (isCurrent()) uploadPct = pct
         },
       })
-      applyRows(ownerType, ownerId, (await listAttachments(ownerType, ownerId)) || [], {
+      applyRows(targetType, targetId, (await listAttachments(targetType, targetId)) || [], {
         probed: true,
       })
-      if (historyOpenId === aid) {
-        const data = await listAttachmentRevisions(ownerType, ownerId, aid)
-        historyById = { ...historyById, [aid]: data?.revisions || [] }
+      if (isCurrent() && historyOpenId === aid) {
+        const data = await listAttachmentRevisions(targetType, targetId, aid)
+        if (isCurrent()) historyById = { ...historyById, [aid]: data?.revisions || [] }
       }
       toast('Новая версия загружена', { kind: 'success', ttl: 1600 })
     } catch (e) {
-      error = e?.message || String(e)
-      failedUpload = { files: [file], versionFor: aid }
+      if (isCurrent()) {
+        error = e?.message || String(e)
+        failedUpload = { files: [file], versionFor: aid, ownerType: targetType, ownerId: targetId }
+      }
     } finally {
       uploading = false
       uploadPct = null
@@ -609,8 +619,10 @@
         title={failedUpload.files.map((f) => f.name).join(', ')}
         onclick={() => {
           const failed = failedUpload
-          if (failed?.versionFor != null) void uploadVersion(failed.files[0], failed.versionFor)
-          else if (failed) void sendFiles(failed.files)
+          if (!failed) return
+          const target = { ownerType: failed.ownerType, ownerId: failed.ownerId }
+          if (failed.versionFor != null) void uploadVersion(failed.files[0], failed.versionFor, target)
+          else void sendFiles(failed.files, target)
         }}
       >
         Повторить

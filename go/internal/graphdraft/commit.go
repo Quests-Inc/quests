@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/quests-inc/quests/go/internal/knowledge"
 	"github.com/quests-inc/quests/go/internal/refs"
 	"github.com/quests-inc/quests/go/internal/store"
 )
@@ -24,6 +25,16 @@ type draftProblem struct {
 
 func (h *Handler) commitGraphDraft(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	unlock, err := h.Store.LockDraftCommit(ctx)
+	if err != nil {
+		if errors.Is(err, store.ErrDraftCommitBusy) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer unlock()
 	ops, err := h.Store.ListDraftOps(ctx)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -141,7 +152,7 @@ func (h *Handler) commitGraphDraft(w http.ResponseWriter, r *http.Request) {
 				if ctype == "" {
 					ctype = fp.Mime
 				}
-				id, uerr := postAttachment(ctx, mux, collection[otype], oid, fp.Filename, ctype, "", data)
+				id, uerr := postAttachment(knowledge.WithStagedOpID(ctx, op.ID), mux, collection[otype], oid, fp.Filename, ctype, "", data)
 				if uerr != nil {
 					fail(op, uerr)
 					return

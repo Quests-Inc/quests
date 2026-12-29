@@ -151,9 +151,11 @@ func (h *Handler) postAttachmentRevision(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	if !h.CheckQuota(w, r.Context(), uf.size) {
+	releaseQuota, ok := h.ReserveQuota(w, r.Context(), uf.size)
+	if !ok {
 		return
 	}
+	defer releaseQuota()
 
 	declared := strings.TrimSpace(uf.hdr.Header.Get("Content-Type"))
 	detected := uf.detected
@@ -193,6 +195,8 @@ func (h *Handler) postAttachmentRevision(w http.ResponseWriter, r *http.Request,
 	putErr := h.WebDAV.Put(r.Context(), webdavPath, ctype, putFile, uf.size)
 	_ = putFile.Close()
 	if putErr != nil {
+		// Compensate in case WebDAV stored the object before the reply was lost.
+		_ = h.WebDAV.Delete(context.WithoutCancel(r.Context()), webdavPath)
 		writeErr(w, 502, "upload to file server failed: "+putErr.Error())
 		return
 	}

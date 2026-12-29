@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -233,7 +234,7 @@ def build_router(
         if not allowed(uid):
             log.info("ignored message from user_id=%s", uid)
             return None
-        if uid is not None and event.chat:
+        if uid is not None and event.chat and getattr(event.chat, "type", None) == ChatType.PRIVATE:
             chats.remember(int(uid), int(event.chat.id))
         return await handler(event, data)
 
@@ -243,7 +244,12 @@ def build_router(
         if not allowed(uid):
             await event.answer("нет доступа", show_alert=True)
             return None
-        if uid is not None and event.message and event.message.chat:
+        if (
+            uid is not None
+            and event.message
+            and event.message.chat
+            and getattr(event.message.chat, "type", None) == ChatType.PRIVATE
+        ):
             chats.remember(int(uid), int(event.message.chat.id))
         return await handler(event, data)
 

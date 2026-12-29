@@ -66,7 +66,8 @@ async function postForm(
       return readUpload(res!)
     }
     // All bytes already left the browser: check whether the server stored the file before the proxy dropped.
-    if (sentAll && opts.alreadySaved) {
+    // Skip on explicit 503 (e.g. virus scanner unavailable before anything was stored).
+    if (sentAll && opts.alreadySaved && (netErr != null || (res != null && res.status !== 503))) {
       const saved = await opts.alreadySaved().catch((): null => null)
       if (saved) {
         opts.onProgress?.(100)
@@ -125,12 +126,20 @@ async function readUpload(res: Response) {
   return data
 }
 
-function recentlySaved(rows: AttachmentView[], file: File | Blob): AttachmentView | null {
+function recentlySaved(
+  rows: AttachmentView[],
+  file: File | Blob,
+  excludeIds: ReadonlySet<number>
+): AttachmentView | null {
   const name = (file as File).name
   const cutoff = Date.now() - 2 * 60 * 1000
   return (
     rows.find(
-      (a) => (!name || a.filename === name) && a.size_bytes === file.size && Date.parse(a.uploaded_at) >= cutoff
+      (a) =>
+        !excludeIds.has(a.id) &&
+        (!name || a.filename === name) &&
+        a.size_bytes === file.size &&
+        Date.parse(a.uploaded_at) >= cutoff
     ) ?? null
   )
 }
@@ -186,9 +195,21 @@ export async function uploadAttachment(
   body.append('file', file)
   if (comment) body.append('comment', comment)
   const path = ownerAttachmentsPath(ownerType, ownerId)
+  // Snapshot existing attachment IDs before uploading so a failed retry can
+  // never falsely match an older file with the same name and size (R15).
+  let beforeIds: Set<number> | null = null
+  try {
+    const existing = await listAttachments(ownerType, ownerId, { stat: false })
+    beforeIds = new Set((existing || []).map((a) => a.id))
+  } catch {
+    beforeIds = null
+  }
   return postForm(`${BASE}${path}`, body, {
     ...opts,
-    alreadySaved: async () => recentlySaved(await listAttachments(ownerType, ownerId), file),
+    alreadySaved: async () => {
+      if (!beforeIds) return null
+      return recentlySaved(await listAttachments(ownerType, ownerId), file, beforeIds)
+    },
   })
 }
 

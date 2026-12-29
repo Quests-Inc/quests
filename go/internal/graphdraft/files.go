@@ -75,7 +75,13 @@ func (h *Handler) postGraphDraftFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 413, fmt.Sprintf("file exceeds %d MB", maxBytes>>20))
 		return
 	}
-	if !h.CheckQuota(w, r.Context(), int64(len(raw))) {
+	if h.ReserveQuota != nil {
+		releaseQuota, ok := h.ReserveQuota(w, r.Context(), int64(len(raw)))
+		if !ok {
+			return
+		}
+		defer releaseQuota()
+	} else if !h.CheckQuota(w, r.Context(), int64(len(raw))) {
 		return
 	}
 	declared := strings.TrimSpace(hdr.Header.Get("Content-Type"))
@@ -96,6 +102,8 @@ func (h *Handler) postGraphDraftFile(w http.ResponseWriter, r *http.Request) {
 		ctype = detected
 	}
 	if err := h.WebDAV.Put(r.Context(), path, ctype, bytes.NewReader(raw), int64(len(raw))); err != nil {
+		// Compensate in case WebDAV stored the object before the reply was lost.
+		_ = h.WebDAV.Delete(context.WithoutCancel(r.Context()), path)
 		writeErr(w, 502, "file storage unavailable: "+err.Error())
 		return
 	}

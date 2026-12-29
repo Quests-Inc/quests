@@ -3,11 +3,19 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"hash/fnv"
 	"strings"
 	"time"
 
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
+	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
+
+// ErrDraftCommitBusy is returned when another commit is already running for the
+// same (workspace, layout_key) scope. Returning immediately avoids holding shared
+// DB pool connections blocked on advisory locks.
+var ErrDraftCommitBusy = errors.New("черновик уже сохраняется, повторите попытку")
 
 // DraftOp is one pending edit made on the relations map. Nothing it describes
 // exists in the real tables until the draft is committed.
@@ -120,6 +128,34 @@ func (s *Store) SetDraftRoots(ctx context.Context, roots json.RawMessage) error 
 	}
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO graphdraft_state (roots, updated_at, layout_key) VALUES (?, ?, ?)`, string(roots), now, graphScope(ctx))
 	return err
+}
+
+// LockDraftCommit serializes commits for the current (workspace, layout_key)
+// scope across processes using a non-blocking PostgreSQL session advisory lock
+// on a dedicated connection. If the lock is already held it returns
+// ErrDraftCommitBusy immediately so blocked waiters never exhaust the DB pool.
+func (s *Store) LockDraftCommit(ctx context.Context) (func(), error) {
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("graphdraft:" + itoa(wsctx.From(ctx)) + ":" + graphScope(ctx)))
+	key := int64(h.Sum64())
+	var locked bool
+	if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(?)`, key).Scan(&locked); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if !locked {
+		_ = conn.Close()
+		return nil, ErrDraftCommitBusy
+	}
+	return func() {
+		uctx := context.WithoutCancel(ctx)
+		_, _ = conn.ExecContext(uctx, `SELECT pg_advisory_unlock(?)`, key)
+		_ = conn.Close()
+	}, nil
 }
 
 // ClearDraft drops every pending op (the map's roots are view state and stay);

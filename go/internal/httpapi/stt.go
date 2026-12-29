@@ -17,8 +17,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quests-inc/quests/go/internal/identity"
 	"github.com/quests-inc/quests/go/internal/knowledge"
 	knowledgehttp "github.com/quests-inc/quests/go/internal/knowledge/http"
+	"github.com/quests-inc/quests/go/internal/platform/egress"
+	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
 
 // Speech recognition is configured once on this server and called from here.
@@ -26,10 +29,11 @@ import (
 // reach a LAN address, and the key stays on the host.
 
 type sttFile struct {
-	BaseURL  string `json:"base_url"`
-	Model    string `json:"model"`
-	APIKey   string `json:"api_key"`
-	Language string `json:"language"`
+	BaseURL       string `json:"base_url"`
+	Model         string `json:"model"`
+	APIKey        string `json:"api_key"`
+	APIKeyCleared bool   `json:"api_key_cleared,omitempty"`
+	Language      string `json:"language"`
 }
 
 func (s *Server) sttPath() string {
@@ -51,7 +55,7 @@ func (s *Server) readSTT() sttFile {
 			cfg.Model = "whisper-1"
 		}
 	}
-	if cfg.APIKey == "" {
+	if cfg.APIKey == "" && !cfg.APIKeyCleared {
 		cfg.APIKey = strings.TrimSpace(os.Getenv("QUESTS_STT_KEY"))
 	}
 	if cfg.Language == "" {
@@ -103,7 +107,45 @@ func (s *Server) getSTT(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// sttOrigin returns the normalized scheme://host (including port) for an URL.
+func sttOrigin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}
+
+func (s *Server) sttHTTPClient() *http.Client {
+	return &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if len(via) > 0 && sttOrigin(req.URL.String()) != sttOrigin(via[0].URL.String()) {
+				return errors.New("redirect to another origin refused")
+			}
+			return nil
+		},
+	}
+}
+
+func (s *Server) requireSTTOwner(w http.ResponseWriter, r *http.Request, what string) bool {
+	if wsctx.UserFrom(r.Context()) == wsctx.ActorAutomation {
+		writeErr(w, http.StatusForbidden, "only an owner may "+what)
+		return false
+	}
+	if s.AuthRequired && wsctx.From(r.Context()) != identity.DefaultWorkspaceID {
+		writeErr(w, http.StatusForbidden, "server STT settings are managed by the host administrator")
+		return false
+	}
+	return s.identityHTTP().RequireOwner(w, r, what)
+}
+
 func (s *Server) putSTT(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSTTOwner(w, r, "configure server STT") {
+		return
+	}
 	var in struct {
 		BaseURL  string  `json:"base_url"`
 		Model    string  `json:"model"`
@@ -133,11 +175,18 @@ func (s *Server) putSTT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.readSTT()
+	oldOrigin := sttOrigin(cfg.BaseURL)
+	newOrigin := sttOrigin(base)
 	cfg.BaseURL = base
 	cfg.Model = model
 	cfg.Language = lang
 	if in.APIKey != nil {
 		cfg.APIKey = strings.TrimSpace(*in.APIKey)
+		cfg.APIKeyCleared = cfg.APIKey == ""
+	} else if oldOrigin != newOrigin {
+		// Never carry an existing API key (including env fallback) over to a different origin.
+		cfg.APIKey = ""
+		cfg.APIKeyCleared = true
 	}
 	if err := s.writeSTT(cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -188,7 +237,35 @@ func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, 
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/v1/audio/transcriptions", &body)
+	targetURL := cfg.BaseURL + "/v1/audio/transcriptions"
+	if s.Egress != nil {
+		headers := map[string]string{"Content-Type": mw.FormDataContentType()}
+		if cfg.APIKey != "" {
+			headers["Authorization"] = "Bearer " + cfg.APIKey
+		}
+		res, err := s.Egress.Do(ctx, egress.Request{
+			Workspace:    wsctx.From(ctx),
+			Method:       http.MethodPost,
+			URL:          targetURL,
+			Body:         body.Bytes(),
+			Header:       headers,
+			SameHostOnly: true,
+		})
+		if err != nil {
+			return "", fmt.Errorf("распознавание недоступно: %w", err)
+		}
+		if res.Status >= 300 {
+			return "", fmt.Errorf("распознаватель ответил %d: %s", res.Status, strings.TrimSpace(string(res.Body)))
+		}
+		var parsed struct {
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(res.Body, &parsed); err != nil {
+			return "", fmt.Errorf("не понял ответ распознавателя: %w", err)
+		}
+		return strings.TrimSpace(parsed.Text), nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, &body)
 	if err != nil {
 		return "", err
 	}
@@ -196,7 +273,7 @@ func (s *Server) transcribeText(ctx context.Context, cfg sttFile, audio []byte, 
 	if cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.sttHTTPClient().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("распознавание недоступно: %w", err)
 	}
@@ -262,9 +339,13 @@ func (s *Server) postAttachmentTranscribe(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusUnprocessableEntity, "пустая расшифровка")
 		return
 	}
-	saved, err := store.SetAttachmentTranscript(r.Context(), aid, text)
+	saved, updated, err := store.SetAttachmentTranscriptForRevision(r.Context(), aid, a.CurrentRevision, text)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !updated {
+		writeErr(w, http.StatusConflict, "ревизия файла изменилась во время распознавания")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -292,6 +373,9 @@ func (s *Server) deleteAttachmentTranscript(w http.ResponseWriter, r *http.Reque
 // postSTTCheck pings the recognizer the way a real call would (same base, same
 // key) so "Проверить" in settings answers "works" instead of guessing.
 func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSTTOwner(w, r, "check server STT") {
+		return
+	}
 	cfg := s.readSTT()
 	if cfg.BaseURL == "" {
 		writeErr(w, http.StatusConflict, "распознавание не настроено")
@@ -299,7 +383,31 @@ func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.BaseURL+"/v1/models", nil)
+	targetURL := cfg.BaseURL + "/v1/models"
+	if s.Egress != nil {
+		headers := map[string]string{}
+		if cfg.APIKey != "" {
+			headers["Authorization"] = "Bearer " + cfg.APIKey
+		}
+		res, err := s.Egress.Do(ctx, egress.Request{
+			Workspace:    wsctx.From(ctx),
+			Method:       http.MethodGet,
+			URL:          targetURL,
+			Header:       headers,
+			SameHostOnly: true,
+		})
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "распознавание недоступно: " + err.Error()})
+			return
+		}
+		if res.Status >= 300 {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("распознаватель ответил %d", res.Status)})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": "соединение есть, модель: " + cfg.Model})
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -307,7 +415,7 @@ func (s *Server) postSTTCheck(w http.ResponseWriter, r *http.Request) {
 	if cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.sttHTTPClient().Do(req)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": "распознавание недоступно: " + err.Error()})
 		return

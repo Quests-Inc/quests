@@ -73,6 +73,12 @@ func (s *Server) withWorkspace(next http.Handler) http.Handler {
 			// No user (auth off, or the in-process token) = trusted, any workspace.
 			ws = id
 		}
+		if strings.HasPrefix(path, "/api/repositories/") && strings.Contains(path, "/git/") {
+			if hasUser && p.Via == "token" && p.User.WorkspaceID != ws {
+				writeErr(w, http.StatusForbidden, "token belongs to another workspace")
+				return
+			}
+		}
 		if strings.HasPrefix(path, "/git/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/git/"), "/")
 			if len(parts) < 3 {

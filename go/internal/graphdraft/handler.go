@@ -29,10 +29,11 @@ type Handler struct {
 	MaxUploadBytes int64
 	// API is the whole HTTP API: a commit applies every pending op by calling it, so the usual rules and change log apply.
 	API func() http.Handler
-	// WebDAVOK, ClamAVOK and CheckQuota are the attachment upload gates of the knowledge context.
-	WebDAVOK   func() bool
-	ClamAVOK   func() bool
-	CheckQuota func(w http.ResponseWriter, ctx context.Context, incoming int64) bool
+	// WebDAVOK, ClamAVOK, CheckQuota and ReserveQuota are the attachment upload gates of the knowledge context.
+	WebDAVOK     func() bool
+	ClamAVOK     func() bool
+	CheckQuota   func(w http.ResponseWriter, ctx context.Context, incoming int64) bool
+	ReserveQuota func(w http.ResponseWriter, ctx context.Context, incoming int64) (func(), bool)
 }
 
 var writeJSON = httpx.WriteJSON

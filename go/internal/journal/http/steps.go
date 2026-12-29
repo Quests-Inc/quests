@@ -41,6 +41,10 @@ func (h *Handler) getStep(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "Step not found")
 		return
 	}
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, "Cannot delete the last step")
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -48,6 +52,10 @@ func (h *Handler) getStep(w http.ResponseWriter, r *http.Request) {
 	q, err := h.Store.GetQuest(r.Context(), qid)
 	if errors.Is(err, journal.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "Step not found")
+		return
+	}
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, "Cannot delete the last step")
 		return
 	}
 	if err != nil {
@@ -297,6 +305,10 @@ func (h *Handler) deleteStep(w http.ResponseWriter, r *http.Request) {
 	updated, err := h.Store.DeleteStep(r.Context(), qid, sid, q)
 	if errors.Is(err, journal.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "Step not found")
+		return
+	}
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, "Cannot delete the last step")
 		return
 	}
 	if err != nil {

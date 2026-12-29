@@ -278,7 +278,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, body map[string]an
 	if !ValidRunOn(emitRunOn) {
 		return TemplateRead{}, errBad("emit_run_on: " + ErrBadRunOn.Error())
 	}
-	if err := s.guardCommand(ctx, asStringPtr(merged["emit_pool_command"]), cur.EmitPoolCmd, emitRunOn); err != nil {
+	if err := s.guardCommandUpdate(ctx, asStringPtr(merged["emit_pool_command"]), cur.EmitPoolCmd, emitRunOn, cur.EmitRunOn); err != nil {
 		return TemplateRead{}, err
 	}
 	fallbackAction := cur.DeadlineAction
@@ -402,21 +402,30 @@ func (s *Store) applyTemplateTagIDs(ctx context.Context, templateID int64, body 
 }
 
 // guardTemplateSteps checks the commands of a template's incoming steps; tid is the
-// template being edited (0 = new): commands it already has stay allowed for anyone.
+// template being edited (0 = new): commands it already has (on the same runner) stay allowed for anyone.
 func (s *Store) guardTemplateSteps(ctx context.Context, tid int64, steps []any) error {
-	existing := map[string]bool{}
+	type cmdRun struct {
+		cmd   string
+		runOn string
+	}
+	existing := map[cmdRun]bool{}
 	scripts := map[int64]bool{}
 	if tid > 0 {
-		rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(check_command, ''), script_id FROM questtemplatestep WHERE template_id = ?`, tid)
+		rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(check_command, ''), COALESCE(run_on, ''), script_id FROM questtemplatestep WHERE template_id = ?`, tid)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var c string
+			var c, r string
 			var sid sql.NullInt64
-			if err := rows.Scan(&c, &sid); err == nil {
+			if err := rows.Scan(&c, &r, &sid); err == nil {
 				if strings.TrimSpace(c) != "" {
-					existing[strings.TrimSpace(c)] = true
+					nr := NormalizeRunOn(&r)
+					rs := ""
+					if nr != nil {
+						rs = *nr
+					}
+					existing[cmdRun{cmd: strings.TrimSpace(c), runOn: rs}] = true
 				}
 				if sid.Valid {
 					scripts[sid.Int64] = true
@@ -432,11 +441,17 @@ func (s *Store) guardTemplateSteps(ctx context.Context, tid int64, steps []any) 
 			_ = json.Unmarshal(b, &m)
 		}
 		cmd := asStringPtr(m["check_command"])
-		var old *string
-		if cmd != nil && existing[strings.TrimSpace(*cmd)] {
-			old = cmd
+		runOn := NormalizeRunOn(asStringPtr(m["run_on"]))
+		rs := ""
+		if runOn != nil {
+			rs = *runOn
 		}
-		if err := s.guardCommand(ctx, cmd, old, NormalizeRunOn(asStringPtr(m["run_on"]))); err != nil {
+		var old, oldRunOn *string
+		if cmd != nil && existing[cmdRun{cmd: strings.TrimSpace(*cmd), runOn: rs}] {
+			old = cmd
+			oldRunOn = runOn
+		}
+		if err := s.guardCommandUpdate(ctx, cmd, old, runOn, oldRunOn); err != nil {
 			return err
 		}
 		// A script is chosen by an owner like a command; one the template already had stays allowed for anyone.

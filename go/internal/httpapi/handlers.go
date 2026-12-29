@@ -113,7 +113,29 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
 	"img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; " +
 	"frame-ancestors 'none'; form-action 'self'"
 
-// secure sets browser hardening headers on every response and bounds JSON bodies.
+// isStreamingUploadPath reports routes that enforce their own body size limits
+// (multipart uploads, attachment revisions, draft files, git smart HTTP).
+func isStreamingUploadPath(r *http.Request) bool {
+	p := r.URL.Path
+	if isGitTransport(p) {
+		return true
+	}
+	if strings.HasPrefix(p, "/api/workspaces/import") {
+		return true
+	}
+	if r.Method == http.MethodPost {
+		if strings.HasSuffix(p, "/attachments") || strings.HasSuffix(p, "/revisions") || p == "/api/graph-draft/files" {
+			return true
+		}
+	}
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "multipart/form-data") && (strings.Contains(p, "/icon") || strings.Contains(p, "/cover") || strings.Contains(p, "/background") || strings.Contains(p, "/images")) {
+		return true
+	}
+	return false
+}
+
+// secure sets browser hardening headers on every response and bounds JSON/API bodies.
 func (s *Server) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -122,9 +144,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		// Invitation links carry their secret in the URL: never hand it to another site.
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
-		if r.Body != nil && r.Body != http.NoBody &&
-			strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
-			r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+		if r.Body != nil && r.Body != http.NoBody && !isStreamingUploadPath(r) {
+			ct := strings.ToLower(r.Header.Get("Content-Type"))
+			if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(ct, "application/json") || strings.Contains(ct, "+json") {
+				r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -98,32 +98,73 @@ func (s *Store) ListTrashedNotes(ctx context.Context) ([]TrashedNote, error) {
 }
 
 // RestoreNote takes a note out of the trash, back under its parent (or at the root if the parent is gone or trashed),
-// and gives it its children back (those still at the root).
+// and gives it its children back (those still at the root and whose re-attachment will not create a cycle).
 func (s *Store) RestoreNote(ctx context.Context, id int64) (title string, err error) {
 	tx, err := s.trashTx(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := tx.QueryRowContext(ctx, `SELECT title FROM note WHERE id = ? AND deleted_at IS NOT NULL`, id).Scan(&title); err != nil {
+	if err := lockNoteTreeTx(ctx, tx); err != nil {
+		return "", err
+	}
+	var savedParent sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT title, parent_id FROM note WHERE id = ? AND deleted_at IS NOT NULL`, id).Scan(&title, &savedParent); err != nil {
 		if err == sql.ErrNoRows {
 			return "", ErrNotFound
 		}
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE note SET
-		  parent_id = CASE WHEN parent_id IS NOT NULL
-		      AND NOT EXISTS (SELECT 1 FROM note p WHERE p.id = note.parent_id AND p.deleted_at IS NULL) THEN NULL ELSE parent_id END,
-		  deleted_at = NULL, deleted_by = NULL, updated_at = ?
-		WHERE id = ?`, timeutil.ToDBUTC(timeutil.NowUTC()), id); err != nil {
-		return "", err
+	var parentID *int64
+	if savedParent.Valid {
+		var alive int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM note WHERE id = ? AND deleted_at IS NULL`, savedParent.Int64).Scan(&alive); err == nil {
+			if cycle, cerr := noteWouldCycleQ(ctx, tx, id, savedParent.Int64); cerr != nil {
+				return "", cerr
+			} else if !cycle {
+				p := savedParent.Int64
+				parentID = &p
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE note SET parent_id = ?
-		WHERE parent_id IS NULL AND deleted_at IS NULL AND id <> ?
-		  AND id = ANY (SELECT unnest(deleted_children) FROM note WHERE id = ?)`, id, id, id); err != nil {
+		UPDATE note SET parent_id = ?, deleted_at = NULL, deleted_by = NULL, updated_at = ?
+		WHERE id = ?`, parentID, timeutil.ToDBUTC(timeutil.NowUTC()), id); err != nil {
 		return "", err
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM note
+		WHERE parent_id IS NULL AND deleted_at IS NULL AND id <> ?
+		  AND id = ANY (SELECT unnest(deleted_children) FROM note WHERE id = ?)
+		ORDER BY id`, id, id)
+	if err != nil {
+		return "", err
+	}
+	var children []int64
+	for rows.Next() {
+		var cid int64
+		if err := rows.Scan(&cid); err != nil {
+			rows.Close()
+			return "", err
+		}
+		children = append(children, cid)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return "", err
+	}
+	rows.Close()
+	for _, cid := range children {
+		cycle, cerr := noteWouldCycleQ(ctx, tx, cid, id)
+		if cerr != nil {
+			return "", cerr
+		}
+		if cycle {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE note SET parent_id = ? WHERE id = ? AND parent_id IS NULL AND deleted_at IS NULL`, id, cid); err != nil {
+			return "", err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE note SET deleted_children = NULL WHERE id = ?`, id); err != nil {
 		return "", err

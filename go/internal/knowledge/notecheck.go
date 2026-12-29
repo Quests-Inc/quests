@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quests-inc/quests/go/internal/identity"
+	"github.com/quests-inc/quests/go/internal/kernel"
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 )
 
@@ -121,6 +123,18 @@ func (s *Store) SetNoteCheck(ctx context.Context, id int64, command *string, int
 	}
 	if (command == nil || strings.TrimSpace(*command) == "") && cur.ScriptID != nil {
 		// A scripted note has no command to clear: its runner and interval are what is edited here.
+		oldRO, newRO := "", ""
+		if nr := NormalizeRunOn(cur.RunOn); nr != nil {
+			oldRO = *nr
+		}
+		if runOn != nil {
+			newRO = *runOn
+		}
+		if oldRO != newRO {
+			if err := (kernel.Commands{Roles: &identity.Store{DB: s.DB}}).AuthorScript(ctx); err != nil {
+				return NoteCheck{}, err
+			}
+		}
 		iv := DefaultNoteCheckInterval
 		if interval != nil {
 			iv = max(*interval, MinCheckInterval)
@@ -144,7 +158,7 @@ func (s *Store) SetNoteCheck(ctx context.Context, id int64, command *string, int
 	if len(cmd) > 8000 {
 		return NoteCheck{}, errBad("команда длиннее 8000 символов")
 	}
-	if err := s.guardCommand(ctx, &cmd, cur.Command, runOn); err != nil {
+	if err := s.guardCommandUpdate(ctx, &cmd, cur.Command, runOn, cur.RunOn); err != nil {
 		return NoteCheck{}, err
 	}
 	iv := DefaultNoteCheckInterval

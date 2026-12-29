@@ -330,7 +330,7 @@ pg-test:
     echo 'export QUESTS_TEST_PG_URL="postgresql://quests:test@127.0.0.1:55432/quests?sslmode=disable"'
 
 test-py:
-    uv run --all-extras --group dev pytest
+    uv run --all-extras --group dev pytest tests
 
 test-frontend:
     cd frontend && bun install --frozen-lockfile && bun run verify

@@ -12,8 +12,16 @@ import (
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 )
 
+type stepQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func (s *Store) loadSteps(ctx context.Context, questID int64) ([]Step, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+	return loadStepsQ(s.DB, ctx, questID)
+}
+
+func loadStepsQ(q stepQuerier, ctx context.Context, questID int64) ([]Step, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, quest_id, title, description, progress_current, progress_total, sort_order,
 			check_command, check_interval_seconds, check_last_run_at,
 			wait_previous, run_mode, run_status, run_on,
@@ -132,16 +140,44 @@ func (s *Store) UpdateStep(ctx context.Context, st Step, q Quest, kind, detail s
 		return Quest{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Lock the parent quest row so concurrent step completions recompute quest
+	// status from the authoritative set of steps (R25).
+	var lockedStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM quest WHERE id = ? FOR UPDATE`, st.QuestID).Scan(&lockedStatus); err != nil {
+		if err == sql.ErrNoRows {
+			return Quest{}, ErrNotFound
+		}
+		return Quest{}, err
+	}
+	q.Status = QuestStatus(lockedStatus)
 	NormalizeStepCheck(&st)
 	ClampStep(&st)
-	var oldCmd sql.NullString
-	_ = tx.QueryRowContext(ctx, `SELECT check_command FROM queststep WHERE id = ? AND quest_id = ?`, st.ID, st.QuestID).Scan(&oldCmd)
-	var oldPtr *string
+	var oldCmd, oldRunOn sql.NullString
+	var oldScriptID sql.NullInt64
+	_ = tx.QueryRowContext(ctx, `SELECT check_command, run_on, (SELECT script_id FROM script_binding WHERE subject_type = 'step' AND subject_id = queststep.id LIMIT 1) FROM queststep WHERE id = ? AND quest_id = ?`, st.ID, st.QuestID).Scan(&oldCmd, &oldRunOn, &oldScriptID)
+	var oldPtr, oldRunOnPtr *string
 	if oldCmd.Valid {
 		oldPtr = &oldCmd.String
 	}
-	if err := s.guardCommand(ctx, st.CheckCommand, oldPtr, st.RunOn); err != nil {
+	if oldRunOn.Valid {
+		oldRunOnPtr = &oldRunOn.String
+	}
+	if err := s.guardCommandUpdate(ctx, st.CheckCommand, oldPtr, st.RunOn, oldRunOnPtr); err != nil {
 		return Quest{}, err
+	}
+	if oldScriptID.Valid && (st.CheckCommand == nil || strings.TrimSpace(*st.CheckCommand) == "") {
+		oldRO, newRO := "", ""
+		if nr := NormalizeRunOn(oldRunOnPtr); nr != nil {
+			oldRO = *nr
+		}
+		if nr := NormalizeRunOn(st.RunOn); nr != nil {
+			newRO = *nr
+		}
+		if oldRO != newRO {
+			if err := (kernel.Commands{Roles: &identity.Store{DB: s.DB}}).AuthorScript(ctx); err != nil {
+				return Quest{}, err
+			}
+		}
 	}
 	if st.CheckCommand != nil && strings.TrimSpace(*st.CheckCommand) != "" {
 		// A step runs a command or a script, not both: a command written on top of a script replaces it.
@@ -162,6 +198,13 @@ func (s *Store) UpdateStep(ctx context.Context, st Step, q Quest, kind, detail s
 	if err != nil {
 		return Quest{}, err
 	}
+	// Re-read all steps under the quest row lock and recompute status.
+	steps, err := loadStepsQ(tx, ctx, q.ID)
+	if err != nil {
+		return Quest{}, err
+	}
+	q.Steps = steps
+	SyncStatusFromSteps(&q, timeutil.NowUTC())
 	if err := persistQuestRow(tx, ctx, q); err != nil {
 		return Quest{}, err
 	}
@@ -186,6 +229,22 @@ func (s *Store) DeleteStep(ctx context.Context, questID, stepID int64, q Quest) 
 		return Quest{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Lock the parent quest row so concurrent deletions cannot remove the last step (R24).
+	var lockedStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM quest WHERE id = ? FOR UPDATE`, questID).Scan(&lockedStatus); err != nil {
+		if err == sql.ErrNoRows {
+			return Quest{}, ErrNotFound
+		}
+		return Quest{}, err
+	}
+	q.Status = QuestStatus(lockedStatus)
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM queststep WHERE quest_id = ?`, questID).Scan(&count); err != nil {
+		return Quest{}, err
+	}
+	if count <= 1 {
+		return Quest{}, ErrConflict
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM queststep WHERE id=? AND quest_id=?`, stepID, questID)
 	if err != nil {
 		return Quest{}, err
@@ -194,6 +253,12 @@ func (s *Store) DeleteStep(ctx context.Context, questID, stepID int64, q Quest) 
 	if n == 0 {
 		return Quest{}, ErrNotFound
 	}
+	steps, err := loadStepsQ(tx, ctx, questID)
+	if err != nil {
+		return Quest{}, err
+	}
+	q.Steps = steps
+	SyncStatusFromSteps(&q, timeutil.NowUTC())
 	if err := persistQuestRow(tx, ctx, q); err != nil {
 		return Quest{}, err
 	}

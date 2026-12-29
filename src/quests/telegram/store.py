@@ -48,10 +48,11 @@ class ChatRegistry(JsonStore):
             out: list[int] = []
             for uid in allowed:
                 raw = chats.get(str(uid))
-                if raw is not None:
+                if raw is not None and int(raw) > 0:
                     out.append(int(raw))
                 else:
                     # Private chats: chat_id == user_id until /start stored.
+                    # Never route private notifications to group/channel IDs (< 0).
                     out.append(int(uid))
             return sorted(set(out))
 

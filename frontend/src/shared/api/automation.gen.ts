@@ -115,3 +115,7 @@ export interface TemplateStepRead {
    */
   script_id?: number /* int64 */;
 }
+
+//////////
+// source: templates.go
+

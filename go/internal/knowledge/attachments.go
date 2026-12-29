@@ -391,6 +391,15 @@ func (s *Store) AddAttachmentRevision(ctx context.Context, attachmentID int64, r
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Lock the card row so concurrent uploads cannot pick the same MAX(revision)+1.
+	var lockedID int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM attachment WHERE id = ? FOR UPDATE`, attachmentID).Scan(&lockedID); err != nil {
+		if err == sql.ErrNoRows {
+			return Attachment{}, nil, ErrNotFound
+		}
+		return Attachment{}, nil, err
+	}
+
 	var maxRev int
 	err = tx.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(revision), 0) FROM attachment_revision WHERE attachment_id = ?`,
@@ -467,7 +476,27 @@ func (s *Store) AddAttachmentRevision(ctx context.Context, attachmentID int64, r
 
 // SetCurrentAttachmentRevision copies an existing revision onto the card.
 func (s *Store) SetCurrentAttachmentRevision(ctx context.Context, attachmentID int64, revision int) (Attachment, error) {
-	rev, err := s.GetAttachmentRevision(ctx, attachmentID, revision)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Attachment{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Lock the card row so revision switches serialize against deletion/pruning.
+	var lockedID int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM attachment WHERE id = ? FOR UPDATE`, attachmentID).Scan(&lockedID); err != nil {
+		if err == sql.ErrNoRows {
+			return Attachment{}, ErrNotFound
+		}
+		return Attachment{}, err
+	}
+
+	rev, err := scanRevision(tx.QueryRowContext(ctx, `
+		SELECT `+revisionCols+`
+		FROM attachment_revision WHERE attachment_id = ? AND revision = ?`, attachmentID, revision))
+	if err == sql.ErrNoRows {
+		return Attachment{}, ErrNotFound
+	}
 	if err != nil {
 		return Attachment{}, err
 	}
@@ -475,10 +504,10 @@ func (s *Store) SetCurrentAttachmentRevision(ctx context.Context, attachmentID i
 	if rev.ScannedAt != nil {
 		scanned = timeutil.ToDBUTC(*rev.ScannedAt)
 	}
-	res, err := s.DB.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		UPDATE attachment SET filename=?, webdav_path=?, size_bytes=?,
 			content_type_declared=?, content_type_detected=?, comment=?,
-			uploaded_at=?, scan_status=?, scanned_at=?, current_revision=?
+			uploaded_at=?, scan_status=?, scanned_at=?, current_revision=?, transcript=NULL
 		WHERE id=?`,
 		rev.Filename, rev.WebDAVPath, rev.SizeBytes,
 		rev.ContentTypeDeclared, rev.ContentTypeDetected, rev.Comment,
@@ -488,6 +517,9 @@ func (s *Store) SetCurrentAttachmentRevision(ctx context.Context, attachmentID i
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Attachment{}, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return Attachment{}, err
 	}
 	return s.GetAttachment(ctx, attachmentID)
 }

@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/google/uuid"
@@ -26,6 +27,31 @@ import (
 // SafeFilename keeps the original name for humans but strips anything that
 // could escape the storage directory. The stored name is uuid-prefixed anyway;
 // this is belt and braces.
+// truncateUTF8 shortens s to at most maxBytes without splitting a UTF-8 rune.
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	// Preserve a reasonable extension when truncating.
+	ext := path.Ext(s)
+	if ext != "" && len(ext) < maxBytes/2 && len(ext) <= 32 {
+		stem := strings.TrimSuffix(s, ext)
+		budget := maxBytes - len(ext)
+		for len(stem) > budget {
+			_, size := utf8.DecodeLastRuneInString(stem)
+			stem = stem[:len(stem)-size]
+		}
+		if stem != "" {
+			return stem + ext
+		}
+	}
+	for len(s) > maxBytes {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
+}
+
 func SafeFilename(name string) string {
 	name = path.Base(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
 	name = strings.TrimLeft(name, ".")
@@ -39,9 +65,7 @@ func SafeFilename(name string) string {
 	if name == "" {
 		name = "file"
 	}
-	if len(name) > 200 {
-		name = name[:200]
-	}
+	name = truncateUTF8(name, 200)
 	return name
 }
 
@@ -82,9 +106,11 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 		return
 	}
 	defer uf.close()
-	if !h.CheckQuota(w, r.Context(), uf.size) {
+	releaseQuota, ok := h.ReserveQuota(w, r.Context(), uf.size)
+	if !ok {
 		return
 	}
+	defer releaseQuota()
 
 	declared := strings.TrimSpace(uf.hdr.Header.Get("Content-Type"))
 	detected := uf.detected
@@ -122,6 +148,8 @@ func (h *Handler) PostAttachment(w http.ResponseWriter, r *http.Request, ownerTy
 	putErr := h.WebDAV.Put(r.Context(), webdavPath, ctype, putFile, uf.size)
 	_ = putFile.Close()
 	if putErr != nil {
+		// Compensate in case WebDAV stored the object before the reply was lost.
+		_ = h.WebDAV.Delete(context.WithoutCancel(r.Context()), webdavPath)
 		writeErr(w, 502, "upload to file server failed: "+putErr.Error())
 		return
 	}

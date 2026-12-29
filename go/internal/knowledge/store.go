@@ -38,7 +38,7 @@ var (
 
 type rowScanner = dbx.Scanner
 
-// guardCommand applies the shared policy for user code (kernel.Commands): owner-only authoring, and a runner is required.
-func (s *Store) guardCommand(ctx context.Context, command, old, runOn *string) error {
-	return kernel.Commands{Roles: &identity.Store{DB: s.DB}}.Check(ctx, command, old, runOn)
+// guardCommandUpdate applies the shared policy for user code (kernel.Commands): owner-only authoring, runner required, and owner-only run_on changes.
+func (s *Store) guardCommandUpdate(ctx context.Context, command, old, runOn, oldRunOn *string) error {
+	return kernel.Commands{Roles: &identity.Store{DB: s.DB}}.CheckUpdate(ctx, command, old, runOn, oldRunOn)
 }

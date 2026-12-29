@@ -23,7 +23,10 @@ type Client struct {
 	Workspace int64
 	// User is who this socket belongs to (0 = a server with sign-in off, one shared owner).
 	User int64
-	mu   sync.Mutex
+	// Authorize re-checks whether this peer's credentials and workspace membership
+	// are still valid right before delivering an event. Nil means always allowed.
+	Authorize func() bool
+	mu        sync.Mutex
 }
 
 // systemWide marks an event meant for every peer (server start). An event with no workspace
@@ -88,7 +91,11 @@ func New() *Hub {
 }
 
 func (h *Hub) AddClient(conn *websocket.Conn, ws, user int64) (*Client, Payload) {
-	c := &Client{Conn: conn, Workspace: ws, User: user}
+	return h.AddClientWithAuth(conn, ws, user, nil)
+}
+
+func (h *Hub) AddClientWithAuth(conn *websocket.Conn, ws, user int64, authorize func() bool) (*Client, Payload) {
+	c := &Client{Conn: conn, Workspace: ws, User: user, Authorize: authorize}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.clients[c] = struct{}{}
@@ -200,6 +207,10 @@ func (h *Hub) send(raw []byte, ws, user int64) int {
 	delivered := 0
 	for _, c := range clients {
 		if !c.visible(ws, user) {
+			continue
+		}
+		if c.Authorize != nil && !c.Authorize() {
+			h.RemoveClient(c)
 			continue
 		}
 		if err := c.WriteRaw(websocket.TextMessage, raw); err != nil {

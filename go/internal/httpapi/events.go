@@ -9,6 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/quests-inc/quests/go/internal/identity"
 	"github.com/quests-inc/quests/go/internal/platform/events"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
 )
@@ -57,12 +58,29 @@ func (s *Server) postFocusQuest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) wsEvents(w http.ResponseWriter, r *http.Request) {
+	ws := wsctx.From(r.Context())
+	user := wsctx.UserFrom(r.Context())
+	var authorize func() bool
+	if s.AuthRequired && s.Auth != nil {
+		p, _ := identity.PrincipalFrom(r.Context())
+		if p.TokenName != "internal" {
+			if tok := bearerToken(r); tok != "" {
+				authorize = func() bool { return s.Auth.APITokenValid(tok, ws) }
+			} else if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+				secret := c.Value
+				authorize = func() bool { return s.Auth.SessionValid(secret, ws) }
+			} else {
+				authorize = func() bool { return false }
+			}
+		}
+	}
+
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("ws upgrade: %v", err)
 		return
 	}
-	client, hello := s.Hub.AddClient(conn, wsctx.From(r.Context()), wsctx.UserFrom(r.Context()))
+	client, hello := s.Hub.AddClientWithAuth(conn, ws, user, authorize)
 	if err := client.WriteJSON(hello); err != nil {
 		s.Hub.RemoveClient(client)
 		return
@@ -85,6 +103,10 @@ func (s *Server) wsEvents(w http.ResponseWriter, r *http.Request) {
 			case <-done:
 				return
 			case <-t.C:
+				if authorize != nil && !authorize() {
+					_ = client.Conn.Close()
+					return
+				}
 				if err := client.WriteJSON(map[string]string{"type": "ping"}); err != nil {
 					_ = client.Conn.Close()
 					return

@@ -82,13 +82,16 @@ test('обрыв на середине: повторяет попытку и с�
 test('обрыв после полной отправки: не плодит дубль, если сервер уже сохранил файл', async () => {
   useXHR([{ sentAll: true, networkError: true }])
   let posts = 0
+  let listCalls = 0
   globalThis.fetch = (async (input: any) => {
     const url = String(input)
     if (url.includes('/api/quests/1/attachments')) {
-      return new Response(
-        JSON.stringify([{ id: 12, filename: 'a.txt', size_bytes: 5, uploaded_at: new Date().toISOString() }]),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+      listCalls++
+      const body =
+        listCalls === 1
+          ? []
+          : [{ id: 12, filename: 'a.txt', size_bytes: 5, uploaded_at: new Date().toISOString() }]
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     posts++
     return new Response('{}', { status: 500 })

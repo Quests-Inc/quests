@@ -21,15 +21,16 @@ type RoleLookup interface {
 	MemberRole(ctx context.Context, workspaceID, userID int64) (string, error)
 }
 
-// commandAuthor refuses a command written by someone who is not an owner of the workspace. A command runs with the
-// authority of the machine that executes it (a runner the owner registered), so authoring one is an owner's right.
-// old is the command already stored (nil for a new one): leaving it unchanged is fine, so a member can still edit
-// the rest of a step, a template or a note.
-func commandAuthor(ctx context.Context, roles RoleLookup, command, old *string) error {
+// commandAuthor refuses a command (or changing the runner it executes on) written by someone who is not an owner of
+// the workspace. A command runs with the authority of the machine that executes it (a runner the owner registered), so
+// authoring one or retargeting it to another runner is an owner's right.
+// old / oldRunOn are the values already stored (nil for a new one): leaving both unchanged is fine, so a member can
+// still edit the rest of a step, a template or a note.
+func commandAuthor(ctx context.Context, roles RoleLookup, command, old, runOn, oldRunOn *string) error {
 	if command == nil || strings.TrimSpace(*command) == "" {
 		return nil
 	}
-	if old != nil && strings.TrimSpace(*old) == strings.TrimSpace(*command) {
+	if old != nil && strings.TrimSpace(*old) == strings.TrimSpace(*command) && sameRunOn(oldRunOn, runOn) {
 		return nil
 	}
 	uid := wsctx.UserFrom(ctx)
@@ -47,6 +48,19 @@ func commandAuthor(ctx context.Context, roles RoleLookup, command, old *string) 
 		return ErrCommandOwner
 	}
 	return nil
+}
+
+func sameRunOn(a, b *string) bool {
+	na := NormalizeRunOn(a)
+	nb := NormalizeRunOn(b)
+	sa, sb := "", ""
+	if na != nil {
+		sa = *na
+	}
+	if nb != nil {
+		sb = *nb
+	}
+	return sa == sb
 }
 
 // commandExec refuses a command that has no runner (non-empty command, run_on empty).
@@ -68,16 +82,22 @@ type Commands struct {
 
 // Check refuses a command that its author may not write (not an owner of the workspace) or that has no runner to
 // execute on. old is the command already stored (nil for a new one), runOn the runner label it is bound to.
+// Callers updating an existing command should use CheckUpdate so run_on changes are also restricted to owners.
 func (c Commands) Check(ctx context.Context, command, old, runOn *string) error {
-	if err := commandAuthor(ctx, c.Roles, command, old); err != nil {
+	return c.CheckUpdate(ctx, command, old, runOn, runOn)
+}
+
+// CheckUpdate is like Check, also refusing a non-owner who changes run_on on an existing command.
+func (c Commands) CheckUpdate(ctx context.Context, command, old, runOn, oldRunOn *string) error {
+	if err := commandAuthor(ctx, c.Roles, command, old, runOn, oldRunOn); err != nil {
 		return err
 	}
 	return commandExec(command, runOn)
 }
 
-// AuthorScript refuses choosing a script for a check or an emit to someone who is not an owner: a script runs code like a
-// command does, so attaching one is the same right.
+// AuthorScript refuses choosing a script for a check or an emit (or retargeting its runner) to someone who is not an
+// owner: a script runs code like a command does, so attaching or retargeting one is the same right.
 func (c Commands) AuthorScript(ctx context.Context) error {
 	marker := "script"
-	return commandAuthor(ctx, c.Roles, &marker, nil)
+	return commandAuthor(ctx, c.Roles, &marker, nil, nil, nil)
 }

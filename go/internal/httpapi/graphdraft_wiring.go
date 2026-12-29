@@ -20,6 +20,7 @@ func (s *Server) graphdraftHandler() *graphdraft.Handler {
 			WebDAVOK:       kh.WebDAVOK,
 			ClamAVOK:       kh.ClamAVOK,
 			CheckQuota:     kh.CheckQuota,
+			ReserveQuota:   kh.ReserveQuota,
 		}
 	})
 	return s.gdh

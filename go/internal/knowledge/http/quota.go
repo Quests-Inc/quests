@@ -36,3 +36,23 @@ func (h *Handler) CheckQuota(w http.ResponseWriter, ctx context.Context, incomin
 	}
 	return true
 }
+
+// ReserveQuota atomically reserves incoming bytes against the workspace quota.
+// On success it returns a release func that the caller must defer. On quota
+// failure it writes the HTTP error response and returns (nil, false).
+func (h *Handler) ReserveQuota(w http.ResponseWriter, ctx context.Context, incoming int64) (func(), bool) {
+	quota := h.Quota()
+	if quota <= 0 {
+		return func() {}, true
+	}
+	token, used, over, err := h.Store.ReserveAttachmentQuota(ctx, incoming, quota)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return nil, false
+	}
+	if over {
+		writeErr(w, http.StatusRequestEntityTooLarge, QuotaMessage(used, quota))
+		return nil, false
+	}
+	return func() { h.Store.ReleaseAttachmentQuota(ctx, token) }, true
+}
