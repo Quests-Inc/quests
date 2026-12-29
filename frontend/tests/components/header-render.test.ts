@@ -16,7 +16,7 @@ beforeAll(() => {
 })
 afterAll(() => {})
 
-const health = { api: 'ok', overlay: 'offline', telegram: 'ok', webdav: 'unknown', db: 'ok' }
+const health = { api: 'ok', uploads: 'degraded', status: 'degraded' }
 
 function mountHeader(view: string, over: Record<string, unknown> = {}) {
   const target = document.createElement('div')
@@ -93,15 +93,15 @@ test('шапка: одинаковые действия справа на люб
   expect(sets[0].meter).toBe(true)
 })
 
-test('здоровье: шесть палочек, офлайн — короткая, не настроено — серое; клик открывает подробности', () => {
+test('здоровье: только пользовательские индикаторы (Live, API, при деградации — Файлы); клик открывает подробности', () => {
   const h = mountHeader('journal')
   const bars = [...h.target.querySelectorAll<HTMLElement>('.hm__btn .hm__bar')].map((b) => b.dataset.level)
-  expect(bars).toEqual(['ok', 'ok', 'ok', 'offline', 'ok', 'unknown'])
+  expect(bars).toEqual(['ok', 'ok', 'warn'])
   const btn = h.target.querySelector<HTMLElement>('.hm__btn')!
-  expect(btn.getAttribute('aria-label')).toBe('Сервисы: проблемы — HUD')
+  expect(btn.getAttribute('aria-label')).toBe('Связь: вложения временно недоступны')
   btn.click()
   flushSync()
-  expect(h.target.querySelectorAll('.hm__row')).toHaveLength(6)
+  expect(h.target.querySelectorAll('.hm__row')).toHaveLength(3)
   h.stop()
 })
 
