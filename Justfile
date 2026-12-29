@@ -273,6 +273,18 @@ release version:
     [ "$conclusion" = success ] || { echo "CI on main ($tip) is '$conclusion', not success" >&2; exit 1; }
     pre=(); [[ "$v" == *-* ]] && pre=(--prerelease)
     gh release create "v$v" --target main --title "v$v" --generate-notes "${pre[@]}"
+    just sync-deploy || true
+
+# Sync the sibling deploy repository (Quests-Inc/quests-deploy) with origin/main.
+sync-deploy:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="${QUESTS_DEPLOY_DIR:-../deploy}"
+    if [ -d "$dir/.git" ]; then
+        git -C "$dir" pull --rebase --autostash origin main
+    else
+        echo "deploy repo not found at $dir (skipping)" >&2
+    fi
 
 # --- quality ---------------------------------------------------------------
 
