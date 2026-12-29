@@ -135,9 +135,7 @@ export interface Health {
 
 /** What the header chips show, from the server's user-facing /api/health answer. */
 type ProbeStatus = { status?: string }
-export function healthFrom(
-  data: { api?: ProbeStatus; uploads?: string; status?: string } | null | undefined
-): Health {
+export function healthFrom(data: { api?: ProbeStatus; uploads?: string; status?: string } | null | undefined): Health {
   return {
     api: data?.api?.status === 'ok' ? 'ok' : 'offline',
     uploads: data?.uploads || 'unknown',

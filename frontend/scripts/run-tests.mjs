@@ -65,9 +65,7 @@ function runOne(label, bunArgs) {
   if (p.exitCode !== 0) {
     failed++
     const hung = p.exitCode === null || p.signalCode === 'SIGKILL'
-    console.error(
-      `\n✗ ${label}${hung ? ' — ЗАВИС (больше 120 с: похоже на зацикленный эффект)' : ''}\n${out}`
-    )
+    console.error(`\n✗ ${label}${hung ? ' — ЗАВИС (больше 120 с: похоже на зацикленный эффект)' : ''}\n${out}`)
   } else {
     const m = /(\d+) pass/.exec(out)
     console.log(`✓ ${label} — ${m ? m[1] : '?'} pass`)

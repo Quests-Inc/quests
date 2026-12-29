@@ -24,8 +24,8 @@ type Config struct {
 	AdminAddr  string
 	AdminToken string
 	Host       string
-	Port         int
-	CORS         []string
+	Port       int
+	CORS       []string
 	// AuthMode is "auto" (enforce as soon as an account exists), "on" or "off".
 	AuthMode string
 	// SecureCookies marks the session cookie Secure. Enable behind HTTPS.

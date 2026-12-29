@@ -39,7 +39,9 @@ mock.module('@/shared/api/client.ts', () => ({
     r.updated_at = '2026-01-02T00:00:00Z'
     server[id] = r
     if (delaySaves.has(id)) {
-      return new Promise((resolve, reject) => pendingSaves.set(id, { resolve: () => resolve(structuredClone(r)), reject }))
+      return new Promise((resolve, reject) =>
+        pendingSaves.set(id, { resolve: () => resolve(structuredClone(r)), reject })
+      )
     }
     return structuredClone(r)
   },

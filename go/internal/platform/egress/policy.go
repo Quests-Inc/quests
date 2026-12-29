@@ -40,10 +40,10 @@ type Policy struct {
 	Proxy *url.URL
 	// NoProxy lists hosts, *.domain/.domain suffixes, or IP/CIDR prefixes that connect directly even when Proxy is set
 	// (ADR-0007). Direct connections still pass Allow, Ports, and AllowNets checks.
-	NoProxy      []string
-	NoProxyHosts []string
-	NoProxyNets  []netip.Prefix
-	Ports        map[int]bool
+	NoProxy               []string
+	NoProxyHosts          []string
+	NoProxyNets           []netip.Prefix
+	Ports                 map[int]bool
 	MaxBody               int64
 	Timeout               time.Duration
 	RatePerHour           int
