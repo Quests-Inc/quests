@@ -376,6 +376,9 @@ func (s *Store) DeletedWorkspaces(ctx context.Context) ([]DeletedWorkspace, erro
 	return out, rows.Err()
 }
 
+// PurgeAfter returns the grace period before a deleted workspace is purged.
+func (s *Store) PurgeAfter() time.Duration { return WorkspacePurgeAfter }
+
 // DueForPurge returns deleted workspaces whose grace period is over.
 func (s *Store) DueForPurge(ctx context.Context) ([]int64, error) {
 	cutoff := timeutil.NowUTC().Add(-WorkspacePurgeAfter)

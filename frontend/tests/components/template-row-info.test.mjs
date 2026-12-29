@@ -22,8 +22,8 @@ test('rowMeta: расписание, режим, флаги и число шаг
     },
     { closed: 1, close_rate: 1, current_streak: 1, longest_streak: 1 }
   )
-  expect(s).toBe('каждый день · случайно · команда · обычное · закреплён · серия 1 · лучшая 1 · 100% · 2 шага')
-  expect(rowMeta({ freq: 'daily', steps: [] })).toContain('по расписанию')
+  expect(s).toBe('каждый день · команда · обычное · закреплён · серия 1 · лучшая 1 · 100% · 2 шага')
+  expect(rowMeta({ freq: 'daily', steps: [] })).toBe('каждый день · обычное · 0 шагов')
 })
 
 test('templateMenuItems: пусто без шаблона; подпись включения зависит от enabled', () => {

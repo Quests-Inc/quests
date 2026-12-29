@@ -56,10 +56,6 @@ func STTFilePath(dataDir string) string {
 	return filepath.Join(dataDir, "stt.json")
 }
 
-func (s *Server) sttPath() string {
-	return STTFilePath(s.DataDir)
-}
-
 // ReadSTTFile loads only the persisted stt.json copy (without env overrides).
 func ReadSTTFile(dataDir string) (STTConfig, bool, error) {
 	if dataDir == "" {

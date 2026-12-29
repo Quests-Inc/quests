@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/quests-inc/quests/go/internal/identity"
 	"github.com/quests-inc/quests/go/internal/platform/timeutil"
 	"github.com/quests-inc/quests/go/internal/platform/webdav"
 	"github.com/quests-inc/quests/go/internal/platform/wsctx"
@@ -56,7 +55,7 @@ func purgeOneWorkspace(ctx context.Context, st *store.Store, wd *webdav.Client, 
 	if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(75703, ?)`, id).Scan(&locked); err != nil || !locked {
 		return
 	}
-	cutoff := timeutil.ToDBUTC(timeutil.NowUTC().Add(-identity.WorkspacePurgeAfter))
+	cutoff := timeutil.ToDBUTC(timeutil.NowUTC().Add(-st.Identity.PurgeAfter()))
 	var due int
 	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM workspace WHERE id = ? AND deleted_at IS NOT NULL AND deleted_at < ?`, id, cutoff).Scan(&due); err != nil {
 		return // restored or already removed before we took the purge lock
