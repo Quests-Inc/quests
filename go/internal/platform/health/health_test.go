@@ -54,3 +54,19 @@ func TestHeartbeatGoesStale(t *testing.T) {
 		t.Fatalf("stale telegram = %v, want offline", tg["status"])
 	}
 }
+
+func TestNilSetProbeAndHeartbeatViewEdgeCases(t *testing.T) {
+	var nilReg *Registry
+	nilReg.SetProbe("webdav", "ok", "noop")
+
+	now := time.Now().UTC()
+	zero := heartbeatView(heartbeat{}, now, true)
+	if zero["status"] != "offline" {
+		t.Fatalf("zero heartbeat status = %v, want offline", zero["status"])
+	}
+
+	probeOnly := heartbeatView(heartbeat{probeStatus: "warn", detail: "no ts"}, now, false)
+	if probeOnly["status"] != "warn" || probeOnly["detail"] != "no ts" {
+		t.Fatalf("probe-only heartbeat = %v", probeOnly)
+	}
+}

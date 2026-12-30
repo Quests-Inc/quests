@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,68 @@ func TestMiddlewareLabelsByRoutePatternNotPath(t *testing.T) {
 	_, body := get(m.Handler("t"), "t")
 	if !strings.Contains(body, `quests_http_requests_total{code="404",method="GET",route="GET /api/quests/{id}"} 3`) {
 		t.Fatalf("expected one series for the route pattern, got:\n%s", grep(body, "quests_http_requests_total"))
+	}
+}
+
+type stubStats struct {
+	stats Stats
+	err   error
+}
+
+func (s *stubStats) AggregateStats(context.Context) (Stats, error) {
+	return s.stats, s.err
+}
+
+func TestMetricsHealthProbesAndStatsError(t *testing.T) {
+	hr := health.New()
+	hr.Record("telegram", "bot")
+	hr.SetProbe("webdav", "ok", "")
+	hr.SetProbe("clamav", "offline", "down")
+
+	st := &stubStats{
+		stats: Stats{
+			Workspaces:      2,
+			QuestsByStatus:  map[string]int{"open": 3},
+			RunnerJobsState: map[string]int{"done": 1},
+			Notes:           5,
+		},
+	}
+	m := New(nil, st, events.New(), hr)
+
+	wrapped := m.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		if h, ok := w.(http.Hijacker); ok {
+			_, _, _ = h.Hijack()
+		}
+	}))
+	rec := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/unknown", nil))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("middleware status = %d, want 201", rec.Code)
+	}
+
+	code, body := get(m.Handler("secret"), "secret")
+	if code != http.StatusOK {
+		t.Fatalf("valid token status = %d, want 200", code)
+	}
+	for _, want := range []string{
+		`quests_stats_collect_ok 1`,
+		`quests_component_up{component="webdav"} 1`,
+		`quests_component_up{component="clamav"} 0`,
+		`quests_http_requests_total{code="201",method="POST",route="unmatched"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scrape missing %q", want)
+		}
+	}
+
+	mErr := New(nil, &stubStats{err: errors.New("db down")}, nil, nil)
+	code, body = get(mErr.Handler("secret"), "secret")
+	if code != http.StatusOK || !strings.Contains(body, "quests_stats_collect_ok 0") {
+		t.Fatalf("expected quests_stats_collect_ok 0 on stats error, got code=%d", code)
 	}
 }
 
