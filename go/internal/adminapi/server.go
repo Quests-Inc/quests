@@ -511,6 +511,19 @@ func (s *Server) getUsers(w http.ResponseWriter, _ *http.Request) {
 		TOTPEnabled bool   `json:"totp_enabled"`
 		LastLoginAt string `json:"last_login_at,omitempty"`
 	}
+	lastLogins := map[int64]string{}
+	if s.DB != nil {
+		if lrows, lerr := s.DB.Query(`SELECT id, last_login_at FROM appuser WHERE last_login_at IS NOT NULL`); lerr == nil {
+			defer lrows.Close()
+			for lrows.Next() {
+				var id int64
+				var at sql.NullString
+				if lrows.Scan(&id, &at) == nil && at.Valid {
+					lastLogins[id] = at.String
+				}
+			}
+		}
+	}
 	out := make([]userRow, 0, len(users))
 	for _, u := range users {
 		totp, _ := s.Auth.HasMFA(u.ID)
@@ -519,6 +532,7 @@ func (s *Server) getUsers(w http.ResponseWriter, _ *http.Request) {
 			Username:    u.Username,
 			Active:      u.IsActive,
 			TOTPEnabled: totp,
+			LastLoginAt: lastLogins[u.ID],
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": out})
@@ -530,7 +544,7 @@ func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.DB.QueryContext(r.Context(), `
-		SELECT w.id, w.name, COALESCE(w.deleted_at, ''), COALESCE(g.enabled, 0),
+		SELECT w.id, w.name, w.deleted_at, COALESCE(g.enabled, 0),
 		       (SELECT COUNT(*) FROM workspace_member m WHERE m.workspace_id = w.id)
 		FROM workspace w
 		LEFT JOIN egress_grant g ON g.workspace_id = w.id
@@ -550,10 +564,14 @@ func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) {
 	out := []wsRow{}
 	for rows.Next() {
 		var row wsRow
+		var delAt sql.NullString
 		var eg int
-		if err := rows.Scan(&row.ID, &row.Name, &row.DeletedAt, &eg, &row.Members); err != nil {
+		if err := rows.Scan(&row.ID, &row.Name, &delAt, &eg, &row.Members); err != nil {
 			httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if delAt.Valid {
+			row.DeletedAt = delAt.String
 		}
 		row.EgressEnabled = eg != 0
 		out = append(out, row)
@@ -571,5 +589,26 @@ func (s *Server) getBackups(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backups": rows})
+	type backupItem struct {
+		ID             int64  `json:"id"`
+		CreatedAt      string `json:"created_at"`
+		Filename       string `json:"filename"`
+		SizeBytes      int64  `json:"size_bytes"`
+		WebdavUploaded bool   `json:"webdav_uploaded"`
+		RemoteUploaded bool   `json:"remote_uploaded"`
+		Error          string `json:"error,omitempty"`
+	}
+	out := make([]backupItem, 0, len(rows))
+	for _, b := range rows {
+		out = append(out, backupItem{
+			ID:             b.ID,
+			CreatedAt:      b.CreatedAt,
+			Filename:       b.Filename,
+			SizeBytes:      b.SizeBytes,
+			WebdavUploaded: b.WebdavUploaded,
+			RemoteUploaded: b.RemoteUploaded,
+			Error:          b.Error,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backups": out})
 }

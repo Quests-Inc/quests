@@ -8,23 +8,23 @@ import (
 func TestSnapshotHeartbeatAndProbe(t *testing.T) {
 	r := New()
 	snap := r.Snapshot()
-	overlay, _ := snap["overlay"].(map[string]any)
-	if overlay["status"] != "offline" {
-		t.Fatalf("overlay before heartbeat = %v", overlay["status"])
+	tg, _ := snap["telegram"].(map[string]any)
+	if tg["status"] != "disabled" {
+		t.Fatalf("telegram before heartbeat = %v, want disabled", tg["status"])
 	}
 	dav, _ := snap["webdav"].(map[string]any)
 	if dav["status"] != "disabled" {
 		t.Fatalf("webdav before probe = %v, want disabled", dav["status"])
 	}
 
-	r.Record("overlay", "tab")
+	r.Record("telegram", "bot")
 	r.SetProbe("webdav", "ok", "")
 	r.SetProbe("clamav", "offline", "connection refused")
 	r.SetProbe("db", "warn", "БД alembic=ffff новее API")
 	snap = r.Snapshot()
-	overlay, _ = snap["overlay"].(map[string]any)
-	if overlay["status"] != "ok" {
-		t.Fatalf("overlay after heartbeat = %v", overlay["status"])
+	tg, _ = snap["telegram"].(map[string]any)
+	if tg["status"] != "ok" {
+		t.Fatalf("telegram after heartbeat = %v", tg["status"])
 	}
 	dav, _ = snap["webdav"].(map[string]any)
 	if dav["status"] != "ok" {

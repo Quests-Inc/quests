@@ -44,8 +44,18 @@ func (r *Registry) Snapshot() map[string]any {
 	defer r.mu.Unlock()
 	now := time.Now().UTC()
 	out := map[string]any{}
-	for _, name := range []string{"overlay", "telegram"} {
-		out[name] = heartbeatView(r.seen[name], now, true)
+	for _, name := range []string{"telegram"} {
+		hb, ok := r.seen[name]
+		if !ok {
+			out[name] = map[string]any{
+				"status":       "disabled",
+				"age_seconds":  nil,
+				"last_seen_at": nil,
+				"detail":       "",
+			}
+			continue
+		}
+		out[name] = heartbeatView(hb, now, true)
 	}
 	for _, name := range []string{"webdav", "clamav", "backup", "db", "storage"} {
 		hb, ok := r.seen[name]
