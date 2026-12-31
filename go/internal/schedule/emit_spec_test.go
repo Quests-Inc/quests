@@ -158,8 +158,8 @@ func materialize(t *testing.T, st *store.Store) ([]int64, error) {
 func TestMaterializeDueCreatesTheQuestTheCommandPrinted(t *testing.T) {
 	st := openEmitSpecDB(t)
 	cmd := `echo '{"title":"Счёт МТС","significance":"uncommon","questline":"Сайт Рефкул","tags":["infra"],"deadline_at":"2030-01-02T10:00:00Z","duration_seconds":600,"ref":"ignored","steps":[{"title":"Оплатить"},{"title":"Квитанция","progress_total":2}]}'`
-	insertTemplate(t, st, 7, `title, description, pinned, emit_pool_command, automated`,
-		`'Шаблон', 'описание шаблона', 1, '`+strings.ReplaceAll(cmd, "'", "''")+`', 1`)
+	insertTemplate(t, st, 7, `title, description, pinned, emit_pool_command, failure_policy`,
+		`'Шаблон', 'описание шаблона', 1, '`+strings.ReplaceAll(cmd, "'", "''")+`', 'continue'`)
 	if _, err := st.DB.Exec(`INSERT INTO template_tag (template_id, tag_id) VALUES (7, 2)`); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestMaterializeDueCreatesTheQuestTheCommandPrinted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q.Title != "Счёт МТС" || q.Significance != journal.SigUncommon || !q.Pinned || !q.Automated {
+	if q.Title != "Счёт МТС" || q.Significance != journal.SigUncommon || !q.Pinned || q.FailurePolicy != journal.FailurePolicyContinue || q.Automated {
 		t.Fatalf("title/significance/template defaults wrong: %+v", q)
 	}
 	if q.Description != "описание шаблона" {

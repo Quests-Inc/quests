@@ -193,7 +193,10 @@ func (h *Handler) patchStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	original := *st
-	original.DependsOnIDs = append([]int64(nil), st.DependsOnIDs...)
+	if st.DependsOnIDs != nil {
+		original.DependsOnIDs = make([]int64, len(st.DependsOnIDs))
+		copy(original.DependsOnIDs, st.DependsOnIDs)
+	}
 	wasDone := st.Done
 	if body.Title != nil {
 		st.Title = *body.Title
