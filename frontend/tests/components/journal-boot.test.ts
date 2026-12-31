@@ -28,7 +28,7 @@ test('старт журнала берёт открытые квесты и чи
   resetQuestCache()
   questCalls.length = 0
   await refreshQuests(null)
-  expect(questCalls.map((c) => c.status).sort()).toEqual(['active,expired', 'failed'])
+  expect(questCalls.map((c) => c.status).sort()).toEqual(['active,in_progress,expired', 'failed'])
   expect(questHold.frozenCount).toBe(4)
   expect(questHold.frozenLoaded).toBe(false)
 })

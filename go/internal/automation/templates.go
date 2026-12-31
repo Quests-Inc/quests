@@ -19,7 +19,7 @@ func (s *Store) ListTemplates(ctx context.Context, enabled *bool) ([]TemplateRea
 			t.enabled, t.timezone, t.deadline_time, t.significance, t.emit_mode, t.emit_chance,
 			t.emit_window_start, t.emit_window_end, t.emit_pool_command, t.emit_limits, t.emit_run_on,
 			t.category_id, t.questline_id,
-			t.created_at, t.updated_at, t.automated,
+			t.created_at, t.updated_at, t.automated, t.failure_policy,
 			c.slug, c.label, c.color, l.title, l.color, l.icon, l.custom_icon, l.updated_at, l.id
 		FROM questtemplate t
 		LEFT JOIN questcategory c ON c.id = t.category_id
@@ -115,7 +115,7 @@ func (s *Store) GetTemplate(ctx context.Context, id int64) (TemplateRead, error)
 			t.enabled, t.timezone, t.deadline_time, t.significance, t.emit_mode, t.emit_chance,
 			t.emit_window_start, t.emit_window_end, t.emit_pool_command, t.emit_limits, t.emit_run_on,
 			t.category_id, t.questline_id,
-			t.created_at, t.updated_at, t.automated,
+			t.created_at, t.updated_at, t.automated, t.failure_policy,
 			c.slug, c.label, c.color, l.title, l.color, l.icon, l.custom_icon, l.updated_at, l.id
 		FROM questtemplate t
 		LEFT JOIN questcategory c ON c.id = t.category_id
@@ -211,14 +211,14 @@ func (s *Store) CreateTemplate(ctx context.Context, body map[string]any) (Templa
 			title, description, pinned, sort_order, duration_seconds, expire_on_deadline, deadline_action, freq, weekdays, monthdays, cycle_length, cycle_start, cycle_days, recurrence, recurrence_start, enabled, timezone,
 			deadline_time, significance, emit_mode, emit_chance, emit_window_start, emit_window_end,
 			emit_pool_command, emit_limits, emit_run_on,
-			category_id, questline_id, created_at, updated_at, automated
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			category_id, questline_id, created_at, updated_at, automated, failure_policy
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		title, desc, pinned, sortOrder, nullInt(asIntPtr(body["duration_seconds"])), boolInt(deadlineAction != journal.DeadlineNone), deadlineAction, freq, weekdays, asStringDef(body["monthdays"], "1"), asInt(body["cycle_length"], 4), asStringDef(body["cycle_start"], ""), asStringDef(body["cycle_days"], "1,2"), rec, recStart, boolInt(enabled), tz,
 		nullStr(asStringPtr(body["deadline_time"])), sig, emitMode, emitChance,
 		nullStr(asStringPtr(body["emit_window_start"])), nullStr(asStringPtr(body["emit_window_end"])),
 		nullStr(asStringPtr(body["emit_pool_command"])), emitLimits, nullStr(emitRunOn),
 		colorCat, lineID,
-		timeutil.ToDBUTC(now), timeutil.ToDBUTC(now), boolInt(asBool(body["automated"], false)),
+		timeutil.ToDBUTC(now), timeutil.ToDBUTC(now), boolInt(asBool(body["automated"], false)), string(journal.NormalizeFailurePolicy(asStringDef(body["failure_policy"], ""))),
 	)
 	if err != nil {
 		return TemplateRead{}, err
@@ -300,7 +300,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, body map[string]an
 			enabled=?, timezone=?, deadline_time=?, significance=?, emit_mode=?, emit_chance=?,
 			emit_window_start=?, emit_window_end=?, emit_pool_command=?, emit_limits=?, emit_run_on=?,
 			category_id=?, questline_id=?,
-			updated_at=?, automated=?
+			updated_at=?, automated=?, failure_policy=?
 		WHERE id=?`,
 		asStringDef(merged["title"], ""), asStringDef(merged["description"], ""),
 		journal.PinState(asBool(merged["pinned"], false), asBool(merged["overlay_hidden"], false)), asInt(merged["sort_order"], 0),
@@ -311,7 +311,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, body map[string]an
 		asFloat(merged["emit_chance"], 1.0), nullStr(asStringPtr(merged["emit_window_start"])),
 		nullStr(asStringPtr(merged["emit_window_end"])), nullStr(asStringPtr(merged["emit_pool_command"])), emitLimits, nullStr(emitRunOn),
 		nullI64(asI64Ptr(merged["category_id"])), nullI64(asI64Ptr(merged["questline_id"])),
-		timeutil.ToDBUTC(now), boolInt(asBool(merged["automated"], false)), id,
+		timeutil.ToDBUTC(now), boolInt(asBool(merged["automated"], false)), string(journal.NormalizeFailurePolicy(asStringDef(merged["failure_policy"], ""))), id,
 	)
 	if err != nil {
 		return TemplateRead{}, err

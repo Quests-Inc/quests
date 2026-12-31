@@ -76,7 +76,7 @@ func SplitQuests(items []api.Quest, categorySlug string, now time.Time) (favorit
 
 	if slug != "" {
 		for _, q := range visible {
-			if q.Status != "active" && q.Status != "expired" {
+			if q.Status != "active" && q.Status != "in_progress" && q.Status != "expired" {
 				continue
 			}
 			if _, ok := taken[q.ID]; ok {

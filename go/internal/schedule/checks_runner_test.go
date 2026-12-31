@@ -93,7 +93,7 @@ func TestRemoteOnceWaitsThenReleasesWithoutFailingTheQuest(t *testing.T) {
 	}
 	r.ExpireRunnerJobs(ctx)
 	got, _ = st.Journal.GetQuest(ctx, q.ID)
-	if got.Status != journal.StatusActive {
+	if !got.Status.IsOpen() {
 		t.Fatalf("quest status=%s: an unreachable device must not fail it", got.Status)
 	}
 	if rs := got.Steps[0].RunStatus; rs != nil && *rs != journal.RunIdle {
@@ -122,7 +122,7 @@ func TestRemoteOnceLostMidRunFailsClearly(t *testing.T) {
 	}
 	r.ExpireRunnerJobs(ctx)
 	got, _ := st.Journal.GetQuest(ctx, q.ID)
-	if got.Status != journal.StatusActive {
+	if !got.Status.IsOpen() {
 		t.Fatalf("lost lease alone must not fail the quest, status=%s", got.Status)
 	}
 	if _, err := st.DB.Exec(`UPDATE runner_job SET valid_until = '2000-01-01 00:00:00.000000'`); err != nil {

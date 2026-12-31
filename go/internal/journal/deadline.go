@@ -37,7 +37,7 @@ type DeadlineDue struct {
 func (s *Store) ActiveQuestsPastDeadline(ctx context.Context, now time.Time) ([]DeadlineDue, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, deadline_action FROM quest
-		WHERE status = 'active' AND deadline_at IS NOT NULL AND deadline_at <= ?
+		WHERE status IN ('active', 'in_progress') AND deadline_at IS NOT NULL AND deadline_at <= ?
 			AND deadline_action IN ('expire', 'fail')
 		ORDER BY id`, timeutil.ToDBUTC(now))
 	if err != nil {

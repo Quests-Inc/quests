@@ -40,7 +40,7 @@ type templateFields struct {
 	Pinned           *bool          `json:"pinned,omitempty"`
 	OverlayHidden    *bool          `json:"overlay_hidden,omitempty"`
 	Enabled          *bool          `json:"enabled,omitempty"`
-	Automated        *bool          `json:"automated,omitempty"`
+	FailurePolicy    *string        `json:"failure_policy,omitempty" enum:"fail_fast,continue"`
 }
 
 // templateBody is the request body of templateFields plus the resolved category/questline and steps.
@@ -357,7 +357,7 @@ func runEmitPool(ctx context.Context, command string, env map[string]string) map
 		}
 		known := map[string]bool{"title": true, "description": true, "significance": true, "pinned": true, "deadline_at": true,
 			"duration_seconds": true, "expire_on_deadline": true, "deadline_action": true, "questline": true, "questline_id": true, "category": true, "category_id": true,
-			"tags": true, "tag_ids": true, "automated": true, "steps": true}
+			"tags": true, "tag_ids": true, "automated": true, "failure_policy": true, "pipeline_repo_id": true, "pipeline_ref": true, "pipeline_tip": true, "steps": true}
 		var ignored []string
 		for k := range v {
 			if !known[k] {

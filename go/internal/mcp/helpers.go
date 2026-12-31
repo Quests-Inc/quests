@@ -247,10 +247,14 @@ func slimQuest(q map[string]any) map[string]any {
 			out["next_step"] = map[string]any{"id": ns["id"], "title": nt}
 		}
 	}
+	if fp := str(q["failure_policy"]); fp != "" && fp != "fail_fast" {
+		out["failure_policy"] = fp
+	}
 	if flags := activeFlags(q,
 		"pinned", "pinned",
 		"overlay_hidden", "overlay_hidden",
 		"automated", "automated",
+		"in_auto_progress", "in_auto_progress",
 		"failure_inbox", "failure_inbox",
 	); len(flags) > 0 {
 		out["flags"] = flags

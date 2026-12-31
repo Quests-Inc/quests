@@ -5,14 +5,13 @@
   import Icon from '@/shared/ui/Icon.svelte'
   import EntityIcon from '@/shared/ui/EntityIcon.svelte'
   import RefText from '@/shared/ui/RefText.svelte'
-  import { InlineProse, commitQuestDescription, commitQuestlineDescription, commitStepDescription } from '@/features/inline-prose'
+  import { InlineProse, commitQuestDescription, commitQuestlineDescription } from '@/features/inline-prose'
   import { AttachmentsBlock } from '@/entities/attachment'
   import { EntityHistory } from '@/entities/history'
   import { TemplateStreak } from '@/entities/template'
   import { ValueTable } from '@/entities/value'
-  import StepValues from './StepValues.svelte'
   import { statusWord } from '@/shared/lib/questStatus.ts'
-  import StepAutoChip from './StepAutoChip.svelte'
+  import QuestStepsSection from './QuestStepsSection.svelte'
   import ContextMenu from '@/shared/ui/ContextMenu.svelte'
   import { ago, formatLocal, localTimeZone } from '@/shared/lib/time.ts'
   import QuestEmpty from './QuestEmpty.svelte'
@@ -426,100 +425,27 @@
 
 {#snippet stepList(q: any)}
   {#if q.steps?.length}
-    <!-- A pipeline is steps chained with wait_previous; auto-checks alone (poll/once/watch) are not one. -->
-    {@const pipe = q.steps.some((s: any) => s.wait_previous)}
-    {@const currentId = pipe ? q.steps.find((s: any) => !s.done)?.id : null}
-    <ol class="step-list" class:step-list--pipe={pipe}>
-      {#each q.steps as step, i (step.id)}
-        {@const waiting =
-          Boolean(step.wait_previous) && i > 0 && !q.steps[i - 1].done && !step.done}
-        {@const stepDesc = stepDisplayDesc.get(step.id) ?? step.description}
-        <li
-          class="step"
-          class:step--done={step.done}
-          class:step--current={pipe && step.id === currentId}
-          class:step--kb={step.id === kbStepId}
-          class:step--current-run={pipe && step.id === currentId && step.run_status === 'running'}
-          oncontextmenu={(e) => onStepContextMenu?.(e, step)}
-        >
-          <span class="step__mark">{step.done ? '✓' : step.run_status === 'running' ? '▶' : '○'}</span>
-          <span class="step__main">
-            <span class="step__title"><span class="strike" class:strike--done={step.done}><RefText source={step.title} {labels} {onRef} /></span></span>
-            {#if step.check_command || step.script_id}
-              <StepAutoChip {step} {waiting} last={stepRuns[String(step.id)]} />
-            {/if}
-          </span>
-          <div class="step__controls">
-            {#if step.progress_current > 0}
-              <button
-                type="button"
-                class="step__btn"
-                aria-label="Уменьшить прогресс"
-                disabled={stepBusyId != null}
-                onclick={() => onBumpStep(step, -1, q.id)}
-              >
-                <Icon name="subtract" size={14} />
-              </button>
-            {:else}
-              <span class="step__btn-slot" aria-hidden="true"></span>
-            {/if}
-            {#if stepEditId === step.id}
-              <input
-                class="step__progress-input"
-                type="number"
-                min="0"
-                max={step.progress_total}
-                step="1"
-                value={stepEditValue}
-                disabled={stepBusyId != null}
-                aria-label="Прогресс шага"
-                autofocus
-                oninput={(e) => onStepEditInput(e.currentTarget.value)}
-                onkeydown={(e) => onStepEditKeydown(e, step)}
-                onblur={() => onStepEditBlur(step)}
-                onfocus={(e) => e.currentTarget.select()}
-              />
-              <span class="step__progress-total">/{step.progress_total}</span>
-            {:else}
-              <button
-                type="button"
-                class="step__progress"
-                title="Двойной клик — задать значение"
-                disabled={stepBusyId != null}
-                ondblclick={() => onBeginEditStep(step, q.id)}
-              >
-                {step.progress_current}/{step.progress_total}
-              </button>
-            {/if}
-            {#if step.progress_current < step.progress_total}
-              <button
-                type="button"
-                class="step__btn"
-                aria-label="Увеличить прогресс"
-                disabled={stepBusyId != null}
-                onclick={() => onBumpStep(step, 1, q.id)}
-              >
-                <Icon name="add" size={14} />
-              </button>
-            {:else}
-              <span class="step__btn-slot" aria-hidden="true"></span>
-            {/if}
-          </div>
-          <StepValues
-            stepId={step.id}
-            source={stepDesc}
-            saved={step.description || ''}
-            class="step__desc"
-            {labels}
-            {questlines}
-            {onRef}
-            typing={typingSteps.has(step.id)}
-            onCommit={(text) => commitStepDescription(q.id, step.id, text, q.steps || [])}
-          />
-        </li>
-      {/each}
-    </ol>
+    <QuestStepsSection
+      quest={q}
+      {labels}
+      {questlines}
+      {kbStepId}
+      {stepBusyId}
+      {stepEditId}
+      {stepEditValue}
+      {stepRuns}
+      {stepDisplayDesc}
+      {typingSteps}
+      {onRef}
+      {onStepContextMenu}
+      {onBumpStep}
+      {onBeginEditStep}
+      {onStepEditInput}
+      {onStepEditKeydown}
+      {onStepEditBlur}
+    />
   {:else}
+    <h3 class="block__label">Шаги</h3>
     <p class="block__body block__body--muted">Шагов нет</p>
   {/if}
 {/snippet}
@@ -542,7 +468,6 @@
   </div>
 
   <div class="block">
-    <h3 class="block__label">Шаги</h3>
     {@render stepList(q)}
   </div>
 

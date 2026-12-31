@@ -98,7 +98,22 @@ test('time: даты API без зоны — UTC, формат поля ввод
   expect(remainingFromDeadline('2026-03-01T10:00:10Z', Date.parse('2026-03-01T10:00:00Z'))).toBe(10)
 })
 
-import { suggestions } from '../../src/shared/lib/searchFlags.ts'
+import { completeKey, suggestions } from '../../src/shared/lib/searchFlags.ts'
+
+test('suggestions: @ предлагает ключи фильтров по id и русской подписи и дополняет до двоеточия', () => {
+  const spec = {
+    status: { label: 'статус', values: [{ id: 'active', label: 'активен' }] },
+    cat: { label: 'раздел', values: [{ id: 'work', label: 'Работа' }] },
+  }
+  const all = suggestions('@', spec)
+  expect(all.mode).toBe('key')
+  expect(all.items.map((i) => i.id)).toEqual(['status', 'cat'])
+  expect(suggestions('@st', spec).items.map((i) => i.id)).toEqual(['status'])
+  expect(suggestions('задача @разд', spec).items.map((i) => i.id)).toEqual(['cat'])
+  expect(suggestions('-@ca', spec)).toMatchObject({ mode: 'key', neg: true })
+  expect(completeKey('@st', 'status')).toBe('status:')
+  expect(completeKey('задача -@ca', 'cat', true)).toBe('задача -cat:')
+})
 
 test('suggestions: пока токен не дописан — подсказки; готовый единственный вариант подсказки не просит', () => {
   const spec = {

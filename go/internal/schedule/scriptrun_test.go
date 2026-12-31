@@ -218,7 +218,7 @@ func TestOnceStepCancelStopsItWithoutFailingTheQuest(t *testing.T) {
 	done, _ := r.Store.Execution.GetRunnerJob(ctx, jobs[0].ID)
 	r.JobFinished(ctx, done)
 	got, _ := r.Store.Journal.GetQuest(ctx, q.ID)
-	if got.Status != journal.StatusActive || got.Steps[0].RunStatus == nil || *got.Steps[0].RunStatus != journal.RunFail {
+	if !got.Status.IsOpen() || got.Steps[0].RunStatus == nil || *got.Steps[0].RunStatus != journal.RunFail {
 		t.Fatalf("stopped, not failed: status %s run %v", got.Status, got.Steps[0].RunStatus)
 	}
 	r.Tick(ctx)

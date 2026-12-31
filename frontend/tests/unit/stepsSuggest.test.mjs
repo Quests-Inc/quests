@@ -29,7 +29,7 @@ test('checkPayload: без команды проверка выключена ц
     check_command: null,
     script_id: null,
     check_interval_seconds: null,
-    wait_previous: false,
+    wait_previous: true,
     run_mode: 'poll',
     run_on: '',
   })

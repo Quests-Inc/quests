@@ -1,7 +1,7 @@
 import { QUEST_SIGNIFICANCES } from '@/shared/api/questConsts.ts'
 import { formatRemaining, remainingFromDeadline, timerTone } from '@/shared/lib/time.ts'
 
-export const OPEN_STATUSES = new Set(['active', 'expired'])
+export const OPEN_STATUSES = new Set(['active', 'in_progress', 'expired'])
 
 export function isQuestInactive(q: { status: string }) {
   return !OPEN_STATUSES.has(q?.status)

@@ -43,6 +43,7 @@ function checkDraft(s: {
 export function questStepDraft(s: any = null) {
   const description = s?.description ?? ''
   const check = checkDraft(s)
+  const depends_on: string[] = Array.isArray(s?.depends_on_ids) ? s.depends_on_ids.map(String) : []
   return {
     key: s?.id != null ? String(s.id) : newStepKey(),
     id: s?.id ?? null,
@@ -50,8 +51,9 @@ export function questStepDraft(s: any = null) {
     description,
     progress_current: s?.progress_current ?? 0,
     progress_total: s?.progress_total ?? 1,
+    depends_on,
     ...check,
-    open: Boolean(description.trim() || check.check_command.trim() || check.script_id),
+    open: Boolean(description.trim() || check.check_command.trim() || check.script_id || depends_on.length > 0),
   }
 }
 
@@ -96,7 +98,7 @@ export function checkPayload(s: {
     // bound through its own call (the quest and step forms take this field out before they update it).
     script_id: scriptId > 0 ? scriptId : null,
     check_interval_seconds: checked ? interval : null,
-    wait_previous: checked ? Boolean(s.wait_previous) : false,
+    wait_previous: Boolean(s.wait_previous),
     run_mode: checked ? normalizeRunMode(s.run_mode) : 'poll',
     // '' tells the server to clear it; no command or script, no device.
     run_on: checked
@@ -109,19 +111,34 @@ export function checkPayload(s: {
 
 /** Untitled steps are dropped. */
 export function questStepsPayload(
-  steps: { id: null; title: string; description: any; progress_current: any; progress_total: any }[]
+  steps: {
+    key?: string
+    id: null
+    title: string
+    description: any
+    progress_current: any
+    progress_total: any
+    depends_on?: string[]
+  }[]
 ) {
   return steps
-    .map((s: { id: null; title: string; description: any; progress_current: any; progress_total: any }, i: any) => ({
-      id: s.id != null ? Number(s.id) : null,
-      title: s.title.trim(),
-      description: String(s.description || '').trim(),
-      progress_current: Math.max(0, Number(s.progress_current) || 0),
-      progress_total: Math.max(1, Number(s.progress_total) || 1),
-      sort_order: i,
-      ...checkPayload(s),
-    }))
-    .filter((s: { title: any }) => s.title)
+    .map((s: any, i: any) => {
+      const deps: string[] = Array.isArray(s.depends_on) ? s.depends_on.filter(Boolean) : []
+      const depIds = deps.map((d) => Number(d)).filter((n) => Number.isFinite(n) && n > 0)
+      return {
+        key: s.key ? String(s.key) : undefined,
+        id: s.id != null ? Number(s.id) : null,
+        title: s.title.trim(),
+        description: String(s.description || '').trim(),
+        progress_current: Math.max(0, Number(s.progress_current) || 0),
+        progress_total: Math.max(1, Number(s.progress_total) || 1),
+        sort_order: i,
+        depends_on: deps,
+        depends_on_ids: depIds,
+        ...checkPayload(s),
+      }
+    })
+    .filter((s) => s.title)
 }
 
 /** Untitled steps are dropped. */

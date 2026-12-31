@@ -83,11 +83,20 @@ export const MaxDedupeKeyLen = 200;
 
 export type QuestStatus = string;
 export const StatusActive: QuestStatus = "active";
+export const StatusInProgress: QuestStatus = "in_progress";
 export const StatusExpired: QuestStatus = "expired";
 export const StatusFrozen: QuestStatus = "frozen"; // manual "заморожено" — parked by the user, not the auto-overdue StatusExpired
 export const StatusCompleted: QuestStatus = "completed";
 export const StatusFailed: QuestStatus = "failed";
 export const StatusArchived: QuestStatus = "archived";
+export type StepStatus = string;
+export const StepPending: StepStatus = "pending";
+export const StepDone: StepStatus = "done";
+export const StepFailed: StepStatus = "failed";
+export const StepSkipped: StepStatus = "skipped";
+export type FailurePolicy = string;
+export const FailurePolicyFailFast: FailurePolicy = "fail_fast";
+export const FailurePolicyContinue: FailurePolicy = "continue";
 export type Significance = string;
 export const SigInsignificant: Significance = "insignificant";
 export const SigCommon: Significance = "common";
@@ -126,12 +135,15 @@ export interface Step {
   quest_id: number /* int64 */;
   title: string;
   description: string;
+  status: StepStatus;
+  fail_reason: string;
   progress_current: number /* int */;
   progress_total: number /* int */;
   sort_order: number /* int */;
   check_command?: string;
   check_interval_seconds?: number /* int */;
   wait_previous: boolean;
+  depends_on_ids: number /* int64 */[];
   run_mode: string;
   run_status?: string;
   /**
@@ -180,6 +192,7 @@ export interface Quest {
   DedupeKey?: string;
   Source?: string; // 'template:<id>' or the creating client; nil = unknown
   Automated: boolean;
+  FailurePolicy: FailurePolicy;
   /**
    * FailureInbox: undismissed row in quest_failure_inbox (journal «Провалено»).
    */
@@ -202,6 +215,7 @@ export interface Quest {
   Tags: Tag[];
 }
 export interface StepCreate {
+  key?: string;
   title: string;
   description: string;
   progress_current: number /* int */;
@@ -210,6 +224,8 @@ export interface StepCreate {
   check_command?: string;
   check_interval_seconds?: number /* int */;
   wait_previous?: boolean;
+  depends_on?: string[];
+  depends_on_ids?: number /* int64 */[];
   run_mode?: string;
   run_on?: string;
   /**
@@ -220,12 +236,15 @@ export interface StepCreate {
 export interface StepUpdate {
   title?: string;
   description?: string;
+  status?: StepStatus;
+  fail_reason?: string;
   progress_current?: number /* int */;
   progress_total?: number /* int */;
   sort_order?: number /* int */;
   check_command?: string;
   check_interval_seconds?: number /* int */;
   wait_previous?: boolean;
+  depends_on_ids?: number /* int64 */[];
   run_mode?: string;
   run_on?: string;
 }
@@ -248,6 +267,7 @@ export interface QuestCreate {
   category_id?: number /* int64 */;
   questline_id?: number /* int64 */;
   automated: boolean;
+  failure_policy: FailurePolicy;
   pipeline_repo_id?: number /* int64 */;
   pipeline_ref: string;
   pipeline_tip: string;
@@ -457,7 +477,9 @@ export interface QuestRead {
   dedupe_key?: string;
   source?: string;
   automated: boolean;
+  failure_policy: FailurePolicy;
   failure_inbox: boolean;
+  in_auto_progress: boolean;
   steps: StepRead[];
   steps_done: number /* int */;
   steps_total: number /* int */;
@@ -478,6 +500,8 @@ export interface StepRead {
   quest_id: number /* int64 */;
   title: string;
   description: string;
+  status: StepStatus;
+  fail_reason: string;
   progress_current: number /* int */;
   progress_total: number /* int */;
   sort_order: number /* int */;
@@ -485,6 +509,10 @@ export interface StepRead {
   check_interval_seconds?: number /* int */;
   check_last_run_at?: string;
   wait_previous: boolean;
+  depends_on_ids: number /* int64 */[];
+  blocked: boolean;
+  blocked_by: number /* int64 */[];
+  blocked_by_failed: boolean;
   run_mode: string;
   run_status?: string;
   run_on?: string;
@@ -537,6 +565,8 @@ export interface QuestSummary {
   overlay_hidden: boolean;
   failure_inbox: boolean;
   automated: boolean;
+  failure_policy: FailurePolicy;
+  in_auto_progress: boolean;
   deadline_at?: string;
   category_id?: number /* int64 */;
   category_slug?: string;

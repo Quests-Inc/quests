@@ -6,10 +6,11 @@ import (
 )
 
 func (s *Store) SearchEntities(ctx context.Context, r search.Request) ([]search.Hit, error) {
+	autoExpr := `(EXISTS (SELECT 1 FROM queststep st WHERE st.quest_id=q.id) AND NOT EXISTS (SELECT 1 FROM queststep st WHERE st.quest_id=q.id AND COALESCE(TRIM(st.check_command),'')='' AND NOT EXISTS (SELECT 1 FROM script_binding b WHERE b.subject_type='step' AND b.subject_id=st.id)))`
 	questTests := map[string]map[string]string{
 		"status": {"done": "q.status='completed'", "all": "TRUE"},
 		"flag":   {"pinned": "q.pinned=1", "hidden": "q.overlay_hidden=1"},
-		"type":   {"automated": "q.automated=1", "manual": "q.automated=0"},
+		"type":   {"automated": autoExpr, "manual": "NOT " + autoExpr},
 	}
 	sources := []search.Source{
 		{Kind: "quest", From: "quest q LEFT JOIN questcategory c ON c.id=q.category_id LEFT JOIN questline l ON l.id=q.questline_id", ID: "q.id", Title: "q.title", Body: "q.description || ' ' || COALESCE(l.title,'') || ' ' || COALESCE(c.label,'') || ' ' || COALESCE(c.slug,'') || ' ' || q.status || ' ' || COALESCE((SELECT string_agg(st.title || ' ' || st.description,' ') FROM queststep st WHERE st.quest_id=q.id),'')", Where: "TRUE", Fields: map[string]string{"status": "q.status", "sig": "q.significance", "line": "q.questline_id", "cat": "c.slug"}, Tests: questTests},

@@ -32,12 +32,45 @@ test('контекстное меню квеста: текущий статус 
   expect(frozen.find((i) => i.id === 'delay').children.map((c) => c.id)).toContain('status:active')
 })
 
-test('контекстное меню шага: прогресс — только у многошаговых', () => {
+test('контекстное меню шага: прогресс — только у многошаговых, статусы DAG учитываются', () => {
   const single = contextMenuItems({ kind: 'step', lineId: null, questId: null, stepId: 9, step: { progress_total: 1 } })
   expect(ids(single)).not.toContain('progress')
   expect(ids(single)).toContain('complete')
+  expect(ids(single)).toContain('skip')
   const multi = contextMenuItems({ kind: 'step', lineId: null, questId: null, stepId: 9, step: { progress_total: 5 } })
   expect(ids(multi)).toContain('progress')
+  expect(ids(multi)).toContain('skip')
+  const blocked = contextMenuItems({
+    kind: 'step',
+    lineId: null,
+    questId: null,
+    stepId: 9,
+    step: { progress_total: 1, blocked: true },
+  })
+  expect(blocked.find((i) => i.id === 'complete')?.disabled).toBe(true)
+  const failed = contextMenuItems({
+    kind: 'step',
+    lineId: null,
+    questId: null,
+    stepId: 9,
+    step: { progress_total: 1, status: 'failed' },
+  })
+  expect(ids(failed)).toContain('retry')
+  expect(ids(failed)).toContain('skip')
+  const skippedLocked = contextMenuItems({
+    kind: 'step',
+    lineId: null,
+    questId: 1,
+    stepId: 2,
+    quest: {
+      steps: [
+        { id: 2, status: 'skipped' },
+        { id: 3, status: 'done', depends_on_ids: [2] },
+      ],
+    },
+    step: { id: 2, status: 'skipped', progress_total: 1 },
+  })
+  expect(skippedLocked.find((i) => i.id === 'retry')?.disabled).toBe(true)
   expect(contextMenuItems({ kind: 'none', lineId: null, questId: null, stepId: null })).toEqual([])
 })
 

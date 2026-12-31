@@ -167,6 +167,7 @@ func materializeDue(ctx context.Context, st *store.Store, hub *events.Hub, now t
 			CreatedAt:        now,
 			UpdatedAt:        now,
 			Automated:        tmpl.Automated,
+			FailurePolicy:    journal.NormalizeFailurePolicy(tmpl.FailurePolicy),
 			Steps:            steps,
 		}
 		if poolFailed {
@@ -288,12 +289,12 @@ func loadTemplateSteps(ctx context.Context, st *store.Store, tmpl templateRow, r
 			id := s.ScriptID.Int64
 			st.ScriptID = &id // the script takes the command's place; the mode, interval and device below stay the step's
 		}
+		st.WaitPrevious = s.WaitPrevious
 		if hasCommand || st.ScriptID != nil {
 			if hasCommand {
 				c := s.CheckCommand.String
 				st.CheckCommand = &c
 			}
-			st.WaitPrevious = s.WaitPrevious
 			st.RunMode = s.RunMode
 			if s.RunOn.Valid {
 				st.RunOn = store.NormalizeRunOn(&s.RunOn.String)
@@ -444,6 +445,7 @@ func createQuestFromTemplate(ctx context.Context, st *store.Store, hub *events.H
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		Automated:        tmpl.Automated,
+		FailurePolicy:    journal.NormalizeFailurePolicy(tmpl.FailurePolicy),
 		Steps:            steps,
 	}
 	if tmpl.Significance == "" {

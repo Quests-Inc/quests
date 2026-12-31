@@ -5,8 +5,19 @@ import { contextMenuItems } from './contextMenu.ts'
 
 type Kind = 'line' | 'quest' | 'quests' | 'step'
 type Pt = { preventDefault: () => void; stopPropagation: () => void; clientX: number; clientY: number }
-type Quest = { id: number; status?: string; failure_inbox?: boolean; pinned?: boolean }
-type Step = { id: number; title?: string; progress_total?: number }
+type Quest = { id: number; status?: string; failure_inbox?: boolean; pinned?: boolean; steps?: Step[] }
+type Step = {
+  id: number
+  title?: string
+  status?: string
+  done?: boolean
+  blocked?: boolean
+  progress_current?: number
+  progress_total?: number
+  depends_on_ids?: number[]
+  wait_previous?: boolean
+  run_status?: string | null
+}
 type Line = { id: number; title?: string; category_id?: number | null }
 
 export function createJournalMenu(deps: {
@@ -50,6 +61,8 @@ export function createJournalMenu(deps: {
   step: {
     bump: (s: Step, delta: number, questId: number) => unknown
     set: (s: Step, value: number, questId: number) => unknown
+    retry?: (s: Step, questId: number) => unknown
+    skip?: (s: Step, questId: number) => unknown
   }
 }) {
   let open = $state(false)
@@ -177,6 +190,8 @@ export function createJournalMenu(deps: {
     else if (action === 'dec') await deps.step.bump(step, -1, qid)
     else if (action === 'complete') await deps.step.set(step, step.progress_total ?? 0, qid)
     else if (action === 'reset') await deps.step.set(step, 0, qid)
+    else if (action === 'retry') await deps.step.retry?.(step, qid)
+    else if (action === 'skip') await deps.step.skip?.(step, qid)
     else if (action === 'edit') deps.editStep(qid, step)
     else if (action === 'delete')
       deps.askDeleteStep({ questId: qid, stepId: step.id, title: step.title || `step=${step.id}` })

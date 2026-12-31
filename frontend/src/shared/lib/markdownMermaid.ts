@@ -137,6 +137,29 @@ export async function renderDiagramPng(
   }
 }
 
+/** Render a single Mermaid definition string into sanitized SVG markup (or null on syntax/runtime error). */
+export async function renderMermaidSource(code: string): Promise<string | null> {
+  const src = code.trim()
+  if (!src || typeof document === 'undefined') return null
+  const id = `md-mermaid-${++counter}`
+  try {
+    const theme = siteScheme()
+    const m = await mermaid(theme)
+    const key = `${theme}\u0000${src}`
+    const cached = svgCache.get(key)
+    const svg = cached ?? (await m.render(id, src)).svg
+    if (!cached) {
+      if (svgCache.size >= SVG_CACHE_MAX) svgCache.delete(svgCache.keys().next().value as string)
+      svgCache.set(key, svg)
+    }
+    return sanitizeSvg(svg)
+  } catch {
+    document.getElementById(`d${id}`)?.remove()
+    document.getElementById(id)?.remove()
+    return null
+  }
+}
+
 async function svgToPng(svg: string, scale: number, background?: string): Promise<Uint8Array | null> {
   const vb = /viewBox="([\d.\s]+)"/.exec(svg)
   let w = 0

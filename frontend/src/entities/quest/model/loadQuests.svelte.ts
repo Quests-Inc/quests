@@ -19,7 +19,7 @@ export const REST_QUEST_SLICES: QuestSlice[] = [
 ]
 
 const BOOT: QuestSlice[] = [
-  { key: 'open', status: 'active,expired' },
+  { key: 'open', status: 'active,in_progress,expired' },
   { key: 'failed-inbox', status: 'failed', failureInbox: true },
 ]
 

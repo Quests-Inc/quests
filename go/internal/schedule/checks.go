@@ -68,8 +68,9 @@ func (r *CheckRunner) Wait() {
 
 // FailStaleRunning marks in-progress one-shots as failed after a server restart.
 func (r *CheckRunner) FailStaleRunning(ctx context.Context) {
-	active := journal.StatusActive
-	quests, err := r.Store.Journal.ListQuests(ctx, journal.ListFilter{Status: &active})
+	quests, err := r.Store.Journal.ListQuests(ctx, journal.ListFilter{
+		Statuses: []journal.QuestStatus{journal.StatusActive, journal.StatusInProgress, journal.StatusFailed},
+	})
 	if err != nil {
 		log.Printf("checks: list stale: %v", err)
 		return
@@ -87,6 +88,8 @@ func (r *CheckRunner) FailStaleRunning(ctx context.Context) {
 			}
 			fail := journal.RunFail
 			st.RunStatus = &fail
+			st.Status = journal.StepFailed
+			st.FailReason = "прервано перезапуском сервера"
 			st.CheckLastRunAt = &now
 			qq := q
 			qq.Status = journal.StatusFailed
@@ -116,8 +119,9 @@ const watchDoneInterval = 60
 
 func (r *CheckRunner) Tick(ctx context.Context) {
 	defer r.TickNotes(ctx) // note checks follow the step checks
-	active := journal.StatusActive
-	quests, err := r.Store.Journal.ListQuests(ctx, journal.ListFilter{Status: &active})
+	quests, err := r.Store.Journal.ListQuests(ctx, journal.ListFilter{
+		Statuses: []journal.QuestStatus{journal.StatusActive, journal.StatusInProgress, journal.StatusFailed},
+	})
 	if err != nil {
 		log.Printf("checks: list: %v", err)
 		return
@@ -128,6 +132,10 @@ func (r *CheckRunner) Tick(ctx context.Context) {
 		log.Printf("checks: script bindings: %v", err)
 	}
 	for _, q := range quests {
+		// Failed quests only keep scheduling independent DAG branches when failure_policy == continue.
+		if q.Status == journal.StatusFailed && q.FailurePolicy != journal.FailurePolicyContinue {
+			continue
+		}
 		for i := range q.Steps {
 			st := q.Steps[i]
 			var script *execution.Binding
@@ -142,13 +150,15 @@ func (r *CheckRunner) Tick(ctx context.Context) {
 				mode = journal.RunModePoll
 			}
 			watch := mode == journal.RunModeWatch
+			if st.Status == journal.StepFailed || st.Status == journal.StepSkipped {
+				continue
+			}
 			// A closed step is final — except a watch step, which keeps following
-			// whatever it mirrors (only while its quest is active: Tick lists
-			// active quests only, on purpose, to bound the polling).
+			// whatever it mirrors (only while its quest is open).
 			if st.Done && !watch {
 				continue
 			}
-			if st.WaitPrevious && i > 0 && !q.Steps[i-1].Done {
+			if journal.IsStepBlocked(q.Steps, st.ID) {
 				continue
 			}
 			if mode == journal.RunModeOnce {

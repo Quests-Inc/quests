@@ -59,6 +59,18 @@ export function updateQuestStep(questId: number, stepId: number, payload: object
   })
 }
 
+export function retryQuestStep(questId: number, stepId: number, { quiet = true } = {}) {
+  return request(`/api/quests/${questId}/steps/${stepId}/retry${quietQs(quiet)}`, {
+    method: 'POST',
+  })
+}
+
+export function skipQuestStep(questId: number, stepId: number, { quiet = true } = {}) {
+  return request(`/api/quests/${questId}/steps/${stepId}/skip${quietQs(quiet)}`, {
+    method: 'POST',
+  })
+}
+
 export function deleteQuestStep(questId: number, stepId: number, { quiet = true } = {}) {
   return request(`/api/quests/${questId}/steps/${stepId}${quietQs(quiet)}`, {
     method: 'DELETE',

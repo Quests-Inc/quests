@@ -217,6 +217,30 @@ func (s *Store) CancelOrphanJobs(ctx context.Context) (int64, error) {
 	return n + m, nil
 }
 
+// CancelQuestJobs drops queued jobs and asks running jobs of other steps in questID to stop
+// (used when a quest with failure_policy='fail_fast' encounters a failing step).
+func (s *Store) CancelQuestJobs(ctx context.Context, questID, exceptStepID int64) (int64, error) {
+	now := timeutil.ToDBUTC(timeutil.NowUTC())
+	cond := `quest_id = ? AND (step_id IS NULL OR step_id <> ?)`
+	res, err := s.DB.ExecContext(ctx,
+		`UPDATE runner_job SET state = 'canceled', finished_at = ?, reason = 'остановлено после провала шага (fail_fast)' WHERE state = 'queued' AND `+cond,
+		now, questID, exceptStepID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	res, err = s.DB.ExecContext(ctx,
+		`UPDATE runner_job SET cancel = 1 WHERE state IN ('assigned','running') AND cancel = 0 AND `+cond,
+		questID, exceptStepID,
+	)
+	if err != nil {
+		return n, err
+	}
+	m, _ := res.RowsAffected()
+	return n + m, nil
+}
+
 // PurgeRunnerJobs forgets finished jobs older than the cutoff.
 func (s *Store) PurgeRunnerJobs(ctx context.Context, before time.Time) (int64, error) {
 	res, err := s.DB.ExecContext(ctx, `DELETE FROM runner_job WHERE state NOT IN ('queued','assigned','running') AND finished_at < ? AND NOT EXISTS (SELECT 1 FROM script_run r WHERE r.id = runner_job.run_id AND r.state = 'waiting')`, timeutil.ToDBUTC(before))

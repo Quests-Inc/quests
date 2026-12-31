@@ -9,6 +9,8 @@ import {
   deleteQuestline,
   deleteQuestStep,
   questToEvent,
+  retryQuestStep,
+  skipQuestStep,
   updateQuest,
   updateQuestStep,
 } from '@/shared/api/client.ts'
@@ -284,7 +286,26 @@ export function createJournalDesk(deps: {
     },
     askDeleteStep: (d) => del.askStep(d),
     quest: questActions,
-    step: { bump: (s, d, q) => steps.bump(s, d, q), set: (s, v, q) => steps.set(s, v, q) },
+    step: {
+      bump: (s, d, q) => steps.bump(s, d, q),
+      set: (s, v, q) => steps.set(s, v, q),
+      retry: async (s, q) => {
+        try {
+          const saved = await retryQuestStep(q, s.id)
+          applyQuest(saved, { select: false })
+        } catch (e) {
+          deps.setError(e instanceof Error ? e.message : 'Не удалось вернуть шаг')
+        }
+      },
+      skip: async (s, q) => {
+        try {
+          const saved = await skipQuestStep(q, s.id)
+          applyQuest(saved, { select: false })
+        } catch (e) {
+          deps.setError(e instanceof Error ? e.message : 'Не удалось пропустить шаг')
+        }
+      },
+    },
   })
 
   async function togglePin(quest: QuestRow, event?: { stopPropagation?: () => void; preventDefault?: () => void }) {

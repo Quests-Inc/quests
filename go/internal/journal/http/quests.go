@@ -276,15 +276,25 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:        now,
 		UpdatedAt:        now,
 		Automated:        body.Automated,
+		FailurePolicy:    journal.NormalizeFailurePolicy(string(body.FailurePolicy)),
 		PipelineRepoID:   body.PipelineRepoID,
 		PipelineRef:      strings.TrimSpace(body.PipelineRef),
 		PipelineTip:      strings.TrimSpace(body.PipelineTip),
 		DedupeKey:        dedupeKey,
 		Source:           httpx.RequestSource(r),
 	}
+	if body.FailurePolicy != "" && !body.FailurePolicy.Valid() {
+		writeErr(w, http.StatusUnprocessableEntity, "invalid failure_policy (expected fail_fast or continue)")
+		return
+	}
 	if len(body.Steps) == 0 {
 		q.Steps = []journal.Step{{Title: body.Title, ProgressTotal: 1, SortOrder: 0}}
 	} else {
+		resolvedDeps, err := journal.ResolveCreateStepDeps(body.Steps)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 		for i, sc := range body.Steps {
 			ord := i
 			if sc.SortOrder != nil {
@@ -302,6 +312,7 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 				ProgressCurrent: sc.ProgressCurrent, ProgressTotal: sc.ProgressTotal,
 				SortOrder: ord, CheckCommand: cmd, CheckIntervalSeconds: iv,
 				RunOn: kernel.NormalizeRunOn(sc.RunOn), ScriptID: sc.ScriptID,
+				CreateDeps: resolvedDeps[i],
 			}
 			if !kernel.ValidRunOn(st.RunOn) {
 				writeErr(w, http.StatusUnprocessableEntity, "run_on: "+kernel.ErrBadRunOn.Error())
@@ -319,6 +330,9 @@ func (h *Handler) createQuest(w http.ResponseWriter, r *http.Request) {
 			}
 			q.Steps = append(q.Steps, st)
 		}
+	}
+	if q.Status == journal.StatusActive {
+		journal.SyncStatusFromSteps(&q, now)
 	}
 	created, isNew, err := h.Store.CreateOrGetQuest(r.Context(), q)
 	if errors.Is(err, journal.ErrConflict) {
@@ -447,6 +461,17 @@ func (h *Handler) patchQuest(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := raw["automated"]; ok {
 		_ = json.Unmarshal(v, &q.Automated)
+	}
+	if v, ok := raw["failure_policy"]; ok {
+		var s string
+		if err := json.Unmarshal(v, &s); err == nil {
+			fp := journal.FailurePolicy(strings.ToLower(strings.TrimSpace(s)))
+			if !fp.Valid() {
+				writeErr(w, http.StatusUnprocessableEntity, "invalid failure_policy (expected fail_fast or continue)")
+				return
+			}
+			q.FailurePolicy = fp
+		}
 	}
 	if !h.applyQuestDates(w, r, raw, &q) {
 		return

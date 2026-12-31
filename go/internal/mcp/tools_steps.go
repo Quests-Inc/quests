@@ -9,6 +9,8 @@ import (
 type stepPatch struct {
 	Title           *string `json:"title,omitempty"`
 	Description     *string `json:"description,omitempty" desc:"markdown"`
+	Status          *string `json:"status,omitempty" enum:"pending,done,failed,skipped" desc:"explicit step status"`
+	FailReason      *string `json:"fail_reason,omitempty" desc:"reason stored with status=failed"`
 	ProgressCurrent *int    `json:"progress_current,omitempty"`
 	ProgressTotal   *int    `json:"progress_total,omitempty"`
 	stepOpts
@@ -20,6 +22,7 @@ type stepOpts struct {
 	CheckCommand         *string `json:"check_command,omitempty" desc:"shell or #!script run on a runner; needs run_on"`
 	CheckIntervalSeconds *int    `json:"check_interval_seconds,omitempty"`
 	WaitPrevious         *bool   `json:"wait_previous,omitempty"`
+	DependsOnIDs         []int64 `json:"depends_on_ids,omitempty" desc:"replace step dependencies (intra-quest DAG); empty array clears"`
 	RunMode              *string `json:"run_mode,omitempty" enum:"poll,once,watch"`
 	RunOn                *string `json:"run_on,omitempty" desc:"runner label, or a,b = first online"`
 	ScriptID             *int64  `json:"script_id,omitempty" desc:"on add: library script instead of check_command; on an existing step use script bind"`
@@ -33,6 +36,12 @@ func (p stepPatch) body() map[string]any {
 	if p.Description != nil {
 		b["description"] = *p.Description
 	}
+	if p.Status != nil {
+		b["status"] = *p.Status
+	}
+	if p.FailReason != nil {
+		b["fail_reason"] = *p.FailReason
+	}
 	if p.ProgressCurrent != nil {
 		b["progress_current"] = *p.ProgressCurrent
 	}
@@ -40,7 +49,7 @@ func (p stepPatch) body() map[string]any {
 		b["progress_total"] = max(1, *p.ProgressTotal)
 	}
 	stepIn{SortOrder: p.SortOrder, CheckCommand: p.CheckCommand, CheckIntervalSeconds: p.CheckIntervalSeconds,
-		WaitPrevious: p.WaitPrevious, RunMode: p.RunMode, RunOn: p.RunOn, ScriptID: p.ScriptID}.patchInto(b)
+		WaitPrevious: p.WaitPrevious, DependsOnIDs: p.DependsOnIDs, RunMode: p.RunMode, RunOn: p.RunOn, ScriptID: p.ScriptID}.patchInto(b)
 	return b
 }
 
@@ -116,8 +125,8 @@ func stepTools(c *Client) []Tool {
 		})
 
 	type op struct {
-		Op     string `json:"op" enum:"add,update,delete"`
-		StepID int64  `json:"step_id,omitempty" desc:"required for update and delete"`
+		Op     string `json:"op" enum:"add,update,delete,retry,skip"`
+		StepID int64  `json:"step_id,omitempty" desc:"required for update, delete, retry, skip"`
 		stepPatch
 	}
 	type batchArgs struct {
@@ -125,7 +134,7 @@ func stepTools(c *Client) []Tool {
 		Ops     []op  `json:"ops" desc:"applied in order; a failed op does not stop the rest"`
 		Quiet   *bool `json:"quiet,omitempty"`
 	}
-	batch := Typed("update_steps", "Several step changes on one quest in one call: ops of add (title required) / update / delete. Returns a result per op and the quest's final progress_label. For a step that mirrors another quest via a hook/script, use follow_quest after adding the step.",
+	batch := Typed("update_steps", "Several step changes on one quest in one call: ops of add (title required) / update / delete / retry / skip. Returns a result per op and the quest's final progress_label. For a step that mirrors another quest via a hook/script, use follow_quest after adding the step.",
 		func(ctx context.Context, a batchArgs) (any, error) {
 			if len(a.Ops) == 0 {
 				return nil, &Err{422, "ops is empty"}
@@ -145,7 +154,7 @@ func stepTools(c *Client) []Tool {
 					}
 					in := stepIn{Title: *o.Title, Description: o.Description, ProgressTotal: o.ProgressTotal,
 						ProgressCurrent: o.ProgressCurrent, SortOrder: o.SortOrder, CheckCommand: o.CheckCommand,
-						CheckIntervalSeconds: o.CheckIntervalSeconds, WaitPrevious: o.WaitPrevious, RunMode: o.RunMode, RunOn: o.RunOn}
+						CheckIntervalSeconds: o.CheckIntervalSeconds, WaitPrevious: o.WaitPrevious, DependsOnIDs: o.DependsOnIDs, RunMode: o.RunMode, RunOn: o.RunOn}
 					if err = c.Do(ctx, http.MethodPost, base, mutationQuery(a.Quiet), in.body(), &q); err == nil && len(q.Steps) > 0 {
 						r["step_id"] = q.Steps[len(q.Steps)-1].ID
 					}
@@ -167,6 +176,20 @@ func stepTools(c *Client) []Tool {
 					}
 					err = c.Do(ctx, http.MethodDelete, fmt.Sprintf("%s/%d", base, o.StepID), mutationQuery(a.Quiet), nil, &q)
 					r["step_id"] = o.StepID
+				case "retry":
+					if o.StepID == 0 {
+						err = &Err{422, "retry needs step_id"}
+						break
+					}
+					err = c.Do(ctx, http.MethodPost, fmt.Sprintf("%s/%d/retry", base, o.StepID), mutationQuery(a.Quiet), nil, &q)
+					r["step_id"] = o.StepID
+				case "skip":
+					if o.StepID == 0 {
+						err = &Err{422, "skip needs step_id"}
+						break
+					}
+					err = c.Do(ctx, http.MethodPost, fmt.Sprintf("%s/%d/skip", base, o.StepID), mutationQuery(a.Quiet), nil, &q)
+					r["step_id"] = o.StepID
 				default:
 					err = &Err{422, fmt.Sprintf("unknown op %q", o.Op)}
 				}
@@ -181,5 +204,29 @@ func stepTools(c *Client) []Tool {
 			return ok(ctx, c, a.QuestID, map[string]any{"results": results, "progress_label": label}), nil
 		})
 
-	return []Tool{add, upd, del, batch, follow}
+	type stepActionArgs struct {
+		QuestID int64 `json:"quest_id"`
+		StepID  int64 `json:"step_id"`
+		Quiet   *bool `json:"quiet,omitempty"`
+	}
+	retry := Typed("retry_step", "Reset a failed or skipped step back to pending (and run_status=idle for once steps) so execution resumes from this step. Refuses if downstream dependent steps have already started or completed.",
+		func(ctx context.Context, a stepActionArgs) (any, error) {
+			var q questMutation
+			path := fmt.Sprintf("/api/quests/%d/steps/%d/retry", a.QuestID, a.StepID)
+			if err := c.Do(ctx, http.MethodPost, path, mutationQuery(a.Quiet), nil, &q); err != nil {
+				return nil, err
+			}
+			return q.result(ctx, c, false), nil
+		})
+	skip := Typed("skip_step", "Mark a step as skipped so downstream DAG dependents become unblocked without completing it.",
+		func(ctx context.Context, a stepActionArgs) (any, error) {
+			var q questMutation
+			path := fmt.Sprintf("/api/quests/%d/steps/%d/skip", a.QuestID, a.StepID)
+			if err := c.Do(ctx, http.MethodPost, path, mutationQuery(a.Quiet), nil, &q); err != nil {
+				return nil, err
+			}
+			return q.result(ctx, c, false), nil
+		})
+
+	return []Tool{add, upd, del, retry, skip, batch, follow}
 }

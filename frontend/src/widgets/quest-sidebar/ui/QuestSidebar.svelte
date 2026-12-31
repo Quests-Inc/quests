@@ -32,8 +32,9 @@
     frozenQuests,
     frozenCount = 0,
     frozenOpen,
-    failedInboxQuests = [],
-    failedOpen = true,
+    autoProgressCount = 0,
+    failedInboxCount = 0,
+    autoFilter = null,
     selectedId,
     searchQuery = $bindable(''),
     showAllQuests = false,
@@ -54,7 +55,7 @@
     onToggleCategory,
     onToggleLine,
     onToggleFrozen,
-    onToggleFailed,
+    onToggleAutoFilter,
     categories,
     scopeCategoryId,
     scopeQuestlineId,
@@ -75,8 +76,9 @@
     frozenQuests: any[],
     frozenCount?: number,
     frozenOpen: boolean,
-    failedInboxQuests?: any[],
-    failedOpen?: boolean,
+    autoProgressCount?: number,
+    failedInboxCount?: number,
+    autoFilter?: 'running' | 'failed' | null,
     selectedId: number | null,
     searchQuery: string,
     showAllQuests: boolean,
@@ -99,7 +101,7 @@
     onToggleCategory: (key: string) => void,
     onToggleLine: (catKey: string, lineKey: string) => void,
     onToggleFrozen: () => void,
-    onToggleFailed?: () => void,
+    onToggleAutoFilter?: (kind: 'running' | 'failed') => void,
     categories: any[],
     scopeCategoryId: number | 'none' | null,
     scopeQuestlineId: number | null,
@@ -178,7 +180,7 @@
   <SidebarTools
     bind:value={searchQuery}
     label="Поиск по названию, разделу, квестлайну, описанию, шагам"
-    hint={`Фильтры: ${helpLine(querySpec)}; -key:value — исключить`}
+    hint={`@ — фильтры (${helpLine(querySpec)}); -key:value — исключить`}
   >
     <FlagHints value={searchQuery} spec={querySpec} parsed={parsedSearch} onPick={(v) => (searchQuery = v)} />
     <div class="sidebar__scope">
@@ -204,6 +206,46 @@
       </button>
     </div>
   </SidebarTools>
+  {#if autoProgressCount > 0 || failedInboxCount > 0 || autoFilter != null}
+    <div class="sidebar__autobar" role="toolbar" aria-label="Фильтры автоматики">
+      <button
+        type="button"
+        class="sidebar__autoseg sidebar__autoseg--run"
+        class:sidebar__autoseg--on={autoFilter === 'running'}
+        class:sidebar__autoseg--zero={autoProgressCount === 0 && autoFilter !== 'running'}
+        aria-pressed={autoFilter === 'running'}
+        title={`В процессе: ${autoProgressCount} (auto:running)`}
+        onclick={() => onToggleAutoFilter?.('running')}
+      >
+        <span class="sidebar__autoseg-dot" aria-hidden="true"></span>
+        <span class="sidebar__autoseg-label">
+          <span class="lbl--full">В процессе</span>
+          <span class="lbl--med">Процесс</span>
+          <span class="lbl--short">Проц.</span>
+          <span class="lbl--min">В</span>
+        </span>
+        <span class="sidebar__autoseg-count">{autoProgressCount}</span>
+      </button>
+      <button
+        type="button"
+        class="sidebar__autoseg sidebar__autoseg--fail"
+        class:sidebar__autoseg--on={autoFilter === 'failed'}
+        class:sidebar__autoseg--zero={failedInboxCount === 0 && autoFilter !== 'failed'}
+        aria-pressed={autoFilter === 'failed'}
+        title={`Провалены: ${failedInboxCount} (auto:failed)`}
+        onclick={() => onToggleAutoFilter?.('failed')}
+      >
+        <span class="sidebar__autoseg-dot" aria-hidden="true"></span>
+        <span class="sidebar__autoseg-label">
+          <span class="lbl--full">Провалены</span>
+          <span class="lbl--med">Провалы</span>
+          <span class="lbl--short">Пров.</span>
+          <span class="lbl--min">П</span>
+        </span>
+        <span class="sidebar__autoseg-count">{failedInboxCount}</span>
+      </button>
+    </div>
+  {/if}
   {#snippet questRow(q: any)}
     {@const rowTimer = questTimer(q, nowMs)}
     {@const frac = quantifiedProgress(q)}
@@ -273,31 +315,7 @@
   {/snippet}
 
   <div class="sidebar__list" aria-label="Список квестов">
-    {#if failedInboxQuests.length > 0}
-      <div class="sidebar__failed">
-        <button
-          type="button"
-          data-nav
-          class="sidebar__failed-toggle"
-          aria-expanded={failedOpen}
-          onclick={onToggleFailed}
-        >
-          <span class="sidebar__failed-label">Провалено</span>
-          <span class="sidebar__failed-hint">{failedInboxQuests.length}</span>
-          <span class="sidebar__failed-chevron" aria-hidden="true">
-            <Icon name={failedOpen ? 'chevron-down' : 'chevron-right'} size={12} />
-          </span>
-        </button>
-        {#if failedOpen}
-          <div class="sidebar__failed-body">
-            {#each failedInboxQuests as q (q.id)}
-              {@render questRow(q)}
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
-    {#if frozenCount > 0 || frozenQuests.length > 0}
+    {#if autoFilter == null && (frozenCount > 0 || frozenQuests.length > 0)}
       <div class="sidebar__frozen">
         <button
           type="button"

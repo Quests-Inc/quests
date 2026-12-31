@@ -108,21 +108,52 @@ export function toggleToken(raw: string, parsed: ParsedQuery, key: string, value
   return setToken(raw, key, cur.includes(value) ? cur.filter((v: any) => v !== value) : [...cur, value])
 }
 
-/** Values to offer while the caret sits in an unfinished `key:part` token (null = nothing to offer). */
-export function suggestions(raw: string, spec: FlagSpec) {
-  const m = /(^|\s)(-?)([\p{L}]+):([^\s]*)$/iu.exec(String(raw ?? ''))
-  if (!m) return null
-  const def = spec[m[3].toLowerCase()]
-  if (!def?.values) return null
-  const part = m[4].toLowerCase()
-  const items = def.values.filter(
-    (v) => !part || v.id.toLowerCase().startsWith(part) || v.aliases?.some((a) => a.startsWith(part))
-  )
-  // A finished token (`cat:work` and nothing else would complete it) has nothing left to suggest.
-  const only = items[0]
-  if (items.length === 1 && part && (only.id.toLowerCase() === part || only.aliases?.some((a) => a === part)))
-    return null
-  return items.length ? { key: m[3].toLowerCase(), neg: m[2] === '-', items } : null
+export type FlagSuggestionItem = { id: string; label: string; hint?: string }
+export type FlagSuggestions =
+  | { mode: 'key'; key: ''; neg: boolean; items: FlagSuggestionItem[] }
+  | { mode: 'value'; key: string; neg: boolean; items: FlagSuggestionItem[] }
+
+/** Suggestions while the caret sits in `@prefix` (filter keys) or an unfinished `key:part` token (values). */
+export function suggestions(raw: string, spec: FlagSpec): FlagSuggestions | null {
+  const str = String(raw ?? '')
+  const valMatch = /(^|\s)(-?)([\p{L}]+):([^\s]*)$/iu.exec(str)
+  if (valMatch) {
+    const def = spec[valMatch[3].toLowerCase()]
+    if (!def?.values) return null
+    const part = valMatch[4].toLowerCase()
+    const items = def.values.filter(
+      (v) =>
+        !part ||
+        v.id.toLowerCase().startsWith(part) ||
+        v.label.toLowerCase().includes(part) ||
+        v.aliases?.some((a) => a.startsWith(part))
+    )
+    // A finished token (`cat:work` and nothing else would complete it) has nothing left to suggest.
+    const only = items[0]
+    if (items.length === 1 && part && (only.id.toLowerCase() === part || only.aliases?.some((a) => a === part)))
+      return null
+    return items.length ? { mode: 'value', key: valMatch[3].toLowerCase(), neg: valMatch[2] === '-', items } : null
+  }
+
+  const keyMatch = /(^|\s)(-?)@([\p{L}_-]*)$/iu.exec(str)
+  if (!keyMatch) return null
+  const part = keyMatch[3].toLowerCase()
+  const items: FlagSuggestionItem[] = Object.entries(spec)
+    .filter(
+      ([k, def]) =>
+        !part ||
+        k.toLowerCase().startsWith(part) ||
+        String(def.label ?? '')
+          .toLowerCase()
+          .includes(part)
+    )
+    .map(([k, def]) => ({ id: k, label: def.label ?? k, hint: def.hint }))
+  return items.length ? { mode: 'key', key: '', neg: keyMatch[2] === '-', items } : null
+}
+
+/** The query with its unfinished `@prefix` completed to `key:` (no trailing space so value hints open at once). */
+export function completeKey(raw: string, key: string, neg?: boolean) {
+  return String(raw ?? '').replace(/(^|\s)(-?)@([\p{L}_-]*)$/iu, `$1${neg ? '-' : ''}${key}:`)
 }
 
 /** The query with its unfinished token completed to `value`. */

@@ -43,6 +43,7 @@ type TemplateRow struct {
 	CategoryID       sql.NullInt64
 	QuestlineID      sql.NullInt64
 	Automated        bool
+	FailurePolicy    string
 }
 
 // TemplateStepRow is one step of a template.
@@ -63,7 +64,7 @@ type TemplateStepRow struct {
 const templateRowColumns = `id, title, description, pinned, sort_order, duration_seconds, expire_on_deadline, deadline_action, freq, weekdays, monthdays, cycle_length, cycle_start, cycle_days, recurrence, recurrence_start,
 			enabled, timezone, deadline_time, significance, emit_mode, emit_chance,
 			emit_window_start, emit_window_end, emit_pool_command, emit_limits, emit_run_on,
-			category_id, questline_id, automated`
+			category_id, questline_id, automated, failure_policy`
 
 type rowScan interface{ Scan(dest ...any) error }
 
@@ -74,7 +75,7 @@ func scanTemplateRow(r rowScan) (TemplateRow, error) {
 		&t.ID, &t.Title, &t.Description, &pinned, &t.SortOrder, &t.DurationSeconds, &t.ExpireOnDeadline, &t.DeadlineAction, &t.Freq, &t.Weekdays, &t.Monthdays, &t.CycleLength, &t.CycleStart, &t.CycleDays, &t.Recurrence, &t.RecurrenceStart,
 		&enabled, &t.Timezone, &t.DeadlineTime, &t.Significance, &t.EmitMode, &t.EmitChance,
 		&t.EmitWindowStart, &t.EmitWindowEnd, &t.EmitPoolCommand, &t.EmitLimits, &t.EmitRunOn,
-		&t.CategoryID, &t.QuestlineID, &automated,
+		&t.CategoryID, &t.QuestlineID, &automated, &t.FailurePolicy,
 	); err != nil {
 		return TemplateRow{}, err
 	}

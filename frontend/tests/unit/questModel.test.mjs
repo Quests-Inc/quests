@@ -10,9 +10,10 @@ import {
 } from '../../src/entities/quest/model/questFormat.ts'
 
 test('статусы: открытые и неактивные', () => {
-  expect([...OPEN_STATUSES]).toEqual(['active', 'expired'])
+  expect([...OPEN_STATUSES]).toEqual(['active', 'in_progress', 'expired'])
   expect(isQuestInactive({ status: 'completed' })).toBe(true)
   expect(isQuestInactive({ status: 'active' })).toBe(false)
+  expect(isQuestInactive({ status: 'in_progress' })).toBe(false)
 })
 
 test('подписи: период шаблона, значимость, прогресс только у многошаговых', () => {

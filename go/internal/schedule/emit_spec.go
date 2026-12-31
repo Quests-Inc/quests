@@ -25,6 +25,7 @@ import (
 // into one quest whose steps are the items (weights, picks and refs are gone).
 
 type emitStepSpec struct {
+	Key                  string
 	Title                string
 	Description          string
 	ProgressTotal        *int
@@ -33,6 +34,7 @@ type emitStepSpec struct {
 	CheckIntervalSeconds *int
 	RunMode              string
 	WaitPrevious         *bool
+	DependsOn            []string
 	RunOn                *string
 }
 
@@ -47,6 +49,7 @@ type emitSpec struct {
 	Category        json.RawMessage // id, slug or label
 	Tags            json.RawMessage // [slug|id, …]
 	Automated       *bool
+	FailurePolicy   *string
 	PipelineRepoID  *int64
 	PipelineRef     *string
 	PipelineTip     *string
@@ -64,12 +67,12 @@ var specKeys = map[string]bool{
 	"title": true, "description": true, "significance": true, "pinned": true,
 	"deadline_at": true, "duration_seconds": true, "questline": true, "questline_id": true,
 	"category": true, "category_id": true, "tags": true, "tag_ids": true,
-	"automated": true, "pipeline_repo_id": true, "pipeline_ref": true, "pipeline_tip": true, "steps": true,
+	"automated": true, "failure_policy": true, "pipeline_repo_id": true, "pipeline_ref": true, "pipeline_tip": true, "steps": true,
 }
 
 var stepSpecKeys = map[string]bool{
-	"title": true, "description": true, "progress_total": true, "progress_current": true,
-	"check_command": true, "check_interval_seconds": true, "run_mode": true, "wait_previous": true,
+	"key": true, "title": true, "description": true, "progress_total": true, "progress_current": true,
+	"check_command": true, "check_interval_seconds": true, "run_mode": true, "wait_previous": true, "depends_on": true,
 	"run_on": true,
 }
 
@@ -119,7 +122,7 @@ func decodeEmitSpec(raw map[string]json.RawMessage) (*emitSpec, error) {
 	}{
 		{"title", &spec.Title}, {"description", &spec.Description}, {"significance", &spec.Significance},
 		{"pinned", &spec.Pinned}, {"deadline_at", &spec.DeadlineAt},
-		{"duration_seconds", &spec.DurationSeconds}, {"automated", &spec.Automated},
+		{"duration_seconds", &spec.DurationSeconds}, {"automated", &spec.Automated}, {"failure_policy", &spec.FailurePolicy},
 		{"pipeline_repo_id", &spec.PipelineRepoID}, {"pipeline_ref", &spec.PipelineRef}, {"pipeline_tip", &spec.PipelineTip},
 	} {
 		if err := field(f.key, f.into); err != nil {
@@ -167,10 +170,10 @@ func decodeEmitSpec(raw map[string]json.RawMessage) (*emitSpec, error) {
 				key  string
 				into any
 			}{
-				{"title", &st.Title}, {"description", &st.Description},
+				{"key", &st.Key}, {"title", &st.Title}, {"description", &st.Description},
 				{"progress_total", &st.ProgressTotal}, {"progress_current", &st.ProgressCurrent},
 				{"check_command", &st.CheckCommand}, {"check_interval_seconds", &st.CheckIntervalSeconds},
-				{"run_mode", &st.RunMode}, {"wait_previous", &st.WaitPrevious}, {"run_on", &st.RunOn},
+				{"run_mode", &st.RunMode}, {"wait_previous", &st.WaitPrevious}, {"depends_on", &st.DependsOn}, {"run_on", &st.RunOn},
 			} {
 				if err := get(f.key, f.into); err != nil {
 					return nil, err
@@ -197,6 +200,7 @@ type resolvedSpec struct {
 	TagIDs          []int64
 	TagsSet         bool
 	Automated       *bool
+	FailurePolicy   *journal.FailurePolicy
 	PipelineRepoID  *int64
 	PipelineRef     string
 	PipelineTip     string
@@ -245,6 +249,13 @@ func resolveEmitSpec(ctx context.Context, st *store.Store, spec *emitSpec, lim a
 		d := *spec.DurationSeconds
 		rs.DurationSeconds = &d
 	}
+	if spec.FailurePolicy != nil && strings.TrimSpace(*spec.FailurePolicy) != "" {
+		fp := journal.FailurePolicy(strings.ToLower(strings.TrimSpace(*spec.FailurePolicy)))
+		if !fp.Valid() {
+			return nil, fmt.Errorf("invalid failure_policy %q (expected fail_fast or continue)", *spec.FailurePolicy)
+		}
+		rs.FailurePolicy = &fp
+	}
 	if len(spec.Steps) > lim.MaxSteps {
 		return nil, fmt.Errorf("%d steps, limit %d", len(spec.Steps), lim.MaxSteps)
 	}
@@ -266,6 +277,9 @@ func resolveEmitSpec(ctx context.Context, st *store.Store, spec *emitSpec, lim a
 		if ss.ProgressCurrent != nil {
 			step.ProgressCurrent = *ss.ProgressCurrent
 		}
+		if ss.WaitPrevious != nil {
+			step.WaitPrevious = *ss.WaitPrevious
+		}
 		if ss.CheckCommand != nil && strings.TrimSpace(*ss.CheckCommand) != "" {
 			if runeLen(*ss.CheckCommand) > lim.MaxCommand {
 				return nil, fmt.Errorf("steps[%d]: check_command is %d characters, limit %d", i, runeLen(*ss.CheckCommand), lim.MaxCommand)
@@ -278,9 +292,6 @@ func resolveEmitSpec(ctx context.Context, st *store.Store, spec *emitSpec, lim a
 				step.CheckIntervalSeconds = &v
 			}
 			step.RunMode = journal.NormalizeRunMode(ss.RunMode)
-			if ss.WaitPrevious != nil {
-				step.WaitPrevious = *ss.WaitPrevious
-			}
 			step.RunOn = store.NormalizeRunOn(ss.RunOn)
 			if !store.ValidRunOn(step.RunOn) {
 				return nil, fmt.Errorf("steps[%d]: run_on: %v", i, store.ErrBadRunOn)
@@ -289,6 +300,24 @@ func resolveEmitSpec(ctx context.Context, st *store.Store, spec *emitSpec, lim a
 		journal.NormalizeStepCheck(&step)
 		journal.ClampStep(&step)
 		rs.Steps = append(rs.Steps, step)
+	}
+	if len(spec.Steps) > 0 {
+		creates := make([]journal.StepCreate, len(spec.Steps))
+		for i, ss := range spec.Steps {
+			creates[i] = journal.StepCreate{
+				Key:          ss.Key,
+				Title:        ss.Title,
+				WaitPrevious: ss.WaitPrevious,
+				DependsOn:    ss.DependsOn,
+			}
+		}
+		resolvedDeps, err := journal.ResolveCreateStepDeps(creates)
+		if err != nil {
+			return nil, err
+		}
+		for i := range rs.Steps {
+			rs.Steps[i].CreateDeps = resolvedDeps[i]
+		}
 	}
 
 	var err error
@@ -378,6 +407,9 @@ func applyResolvedSpec(ctx context.Context, st *store.Store, q *journal.Quest, t
 	}
 	if rs.Automated != nil {
 		q.Automated = *rs.Automated
+	}
+	if rs.FailurePolicy != nil {
+		q.FailurePolicy = *rs.FailurePolicy
 	}
 	if rs.DeadlineAt != nil {
 		q.DeadlineAt = rs.DeadlineAt

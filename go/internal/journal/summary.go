@@ -35,6 +35,8 @@ type QuestSummary struct {
 	OverlayHidden  bool          `json:"overlay_hidden"`
 	FailureInbox   bool          `json:"failure_inbox"`
 	Automated      bool          `json:"automated"`
+	FailurePolicy  FailurePolicy `json:"failure_policy"`
+	InAutoProgress bool          `json:"in_auto_progress"`
 	DeadlineAt     *string       `json:"deadline_at"`
 	CategoryID     *int64        `json:"category_id"`
 	CategorySlug   *string       `json:"category_slug"`
@@ -150,7 +152,9 @@ func toSummary(q Quest) QuestSummary {
 		Pinned:         q.Pinned,
 		OverlayHidden:  q.OverlayHidden,
 		FailureInbox:   q.FailureInbox,
-		Automated:      q.Automated,
+		Automated:      IsQuestAutomated(q),
+		FailurePolicy:  NormalizeFailurePolicy(string(q.FailurePolicy)),
+		InAutoProgress: IsQuestInAutoProgress(q),
 		DeadlineAt:     toISO(q.DeadlineAt),
 		CategoryID:     q.CategoryID,
 		CategorySlug:   q.CategorySlug,
@@ -162,11 +166,8 @@ func toSummary(q Quest) QuestSummary {
 		ProgressLabel:  label,
 		DescriptionLen: utf8.RuneCountInString(q.Description),
 	}
-	for _, st := range q.Steps {
-		if st.ProgressCurrent < st.ProgressTotal {
-			s.NextStep = &NextStepRead{ID: st.ID, Title: st.Title}
-			break
-		}
+	if next := FirstReadyStep(q.Steps); next != nil {
+		s.NextStep = &NextStepRead{ID: next.ID, Title: next.Title}
 	}
 	return s
 }

@@ -10,49 +10,51 @@ import (
 
 // QuestRead is the wire JSON shape matching Python serializers.quest_to_read.
 type QuestRead struct {
-	ID                 int64        `json:"id"`
-	Title              string       `json:"title"`
-	Description        string       `json:"description"`
-	Status             QuestStatus  `json:"status"`
-	Significance       Significance `json:"significance"`
-	Pinned             bool         `json:"pinned"`
-	OverlayHidden      bool         `json:"overlay_hidden"`
-	SortOrder          int          `json:"sort_order"`
-	DeadlineAt         *string      `json:"deadline_at"`
-	DurationSeconds    *int         `json:"duration_seconds"`
-	ExpireOnDeadline   bool         `json:"expire_on_deadline"`
-	DeadlineAction     string       `json:"deadline_action"`
-	EventID            *int64       `json:"event_id"`
-	EventEdge          string       `json:"event_edge"`
-	EventDir           string       `json:"event_dir"`
-	EventOffsetSeconds *int         `json:"event_offset_seconds"`
-	EventTitle         *string      `json:"event_title"`
-	CategoryID         *int64       `json:"category_id"`
-	CategorySlug       *string      `json:"category_slug"`
-	CategoryLabel      *string      `json:"category_label"`
-	CategoryColor      *string      `json:"category_color"`
-	QuestlineID        *int64       `json:"questline_id"`
-	QuestlineTitle     *string      `json:"questline_title"`
-	QuestlineColor     *string      `json:"questline_color"`
-	QuestlineIcon      *string      `json:"questline_icon"`
-	QuestlineIconURL   *string      `json:"questline_icon_url"`
-	CreatedAt          string       `json:"created_at"`
-	UpdatedAt          string       `json:"updated_at"`
-	CompletedAt        *string      `json:"completed_at"`
-	TemplateID         *int64       `json:"template_id"`
-	PeriodKey          *string      `json:"period_key"`
-	DedupeKey          *string      `json:"dedupe_key,omitempty"`
-	Source             *string      `json:"source"`
-	Automated          bool         `json:"automated"`
-	FailureInbox       bool         `json:"failure_inbox"`
-	Steps              []StepRead   `json:"steps"`
-	StepsDone          int          `json:"steps_done"`
-	StepsTotal         int          `json:"steps_total"`
-	ProgressLabel      string       `json:"progress_label"`
-	RemainingSeconds   *int         `json:"remaining_seconds"`
-	TimerTone          *string      `json:"timer_tone"`
-	Urgent             bool         `json:"urgent"`
-	Tags               []Tag        `json:"tags"`
+	ID                 int64         `json:"id"`
+	Title              string        `json:"title"`
+	Description        string        `json:"description"`
+	Status             QuestStatus   `json:"status"`
+	Significance       Significance  `json:"significance"`
+	Pinned             bool          `json:"pinned"`
+	OverlayHidden      bool          `json:"overlay_hidden"`
+	SortOrder          int           `json:"sort_order"`
+	DeadlineAt         *string       `json:"deadline_at"`
+	DurationSeconds    *int          `json:"duration_seconds"`
+	ExpireOnDeadline   bool          `json:"expire_on_deadline"`
+	DeadlineAction     string        `json:"deadline_action"`
+	EventID            *int64        `json:"event_id"`
+	EventEdge          string        `json:"event_edge"`
+	EventDir           string        `json:"event_dir"`
+	EventOffsetSeconds *int          `json:"event_offset_seconds"`
+	EventTitle         *string       `json:"event_title"`
+	CategoryID         *int64        `json:"category_id"`
+	CategorySlug       *string       `json:"category_slug"`
+	CategoryLabel      *string       `json:"category_label"`
+	CategoryColor      *string       `json:"category_color"`
+	QuestlineID        *int64        `json:"questline_id"`
+	QuestlineTitle     *string       `json:"questline_title"`
+	QuestlineColor     *string       `json:"questline_color"`
+	QuestlineIcon      *string       `json:"questline_icon"`
+	QuestlineIconURL   *string       `json:"questline_icon_url"`
+	CreatedAt          string        `json:"created_at"`
+	UpdatedAt          string        `json:"updated_at"`
+	CompletedAt        *string       `json:"completed_at"`
+	TemplateID         *int64        `json:"template_id"`
+	PeriodKey          *string       `json:"period_key"`
+	DedupeKey          *string       `json:"dedupe_key,omitempty"`
+	Source             *string       `json:"source"`
+	Automated          bool          `json:"automated"`
+	FailurePolicy      FailurePolicy `json:"failure_policy"`
+	FailureInbox       bool          `json:"failure_inbox"`
+	InAutoProgress     bool          `json:"in_auto_progress"`
+	Steps              []StepRead    `json:"steps"`
+	StepsDone          int           `json:"steps_done"`
+	StepsTotal         int           `json:"steps_total"`
+	ProgressLabel      string        `json:"progress_label"`
+	RemainingSeconds   *int          `json:"remaining_seconds"`
+	TimerTone          *string       `json:"timer_tone"`
+	Urgent             bool          `json:"urgent"`
+	Tags               []Tag         `json:"tags"`
 	// Refs is populated only for a single-quest fetch (see Server.getQuest) —
 	// resolving note=N/attachment=N/... mentions for every row in a list
 	// response would be an N+1 query fan-out nobody needs there.
@@ -60,22 +62,28 @@ type QuestRead struct {
 }
 
 type StepRead struct {
-	ID                   int64   `json:"id"`
-	QuestID              int64   `json:"quest_id"`
-	Title                string  `json:"title"`
-	Description          string  `json:"description"`
-	ProgressCurrent      int     `json:"progress_current"`
-	ProgressTotal        int     `json:"progress_total"`
-	SortOrder            int     `json:"sort_order"`
-	CheckCommand         *string `json:"check_command"`
-	CheckIntervalSeconds *int    `json:"check_interval_seconds"`
-	CheckLastRunAt       *string `json:"check_last_run_at"`
-	WaitPrevious         bool    `json:"wait_previous"`
-	RunMode              string  `json:"run_mode"`
-	RunStatus            *string `json:"run_status"`
-	RunOn                *string `json:"run_on"`
-	Done                 bool    `json:"done"`
-	ScriptID             *int64  `json:"script_id"`
+	ID                   int64      `json:"id"`
+	QuestID              int64      `json:"quest_id"`
+	Title                string     `json:"title"`
+	Description          string     `json:"description"`
+	Status               StepStatus `json:"status"`
+	FailReason           string     `json:"fail_reason"`
+	ProgressCurrent      int        `json:"progress_current"`
+	ProgressTotal        int        `json:"progress_total"`
+	SortOrder            int        `json:"sort_order"`
+	CheckCommand         *string    `json:"check_command"`
+	CheckIntervalSeconds *int       `json:"check_interval_seconds"`
+	CheckLastRunAt       *string    `json:"check_last_run_at"`
+	WaitPrevious         bool       `json:"wait_previous"`
+	DependsOnIDs         []int64    `json:"depends_on_ids"`
+	Blocked              bool       `json:"blocked"`
+	BlockedBy            []int64    `json:"blocked_by"`
+	BlockedByFailed      bool       `json:"blocked_by_failed"`
+	RunMode              string     `json:"run_mode"`
+	RunStatus            *string    `json:"run_status"`
+	RunOn                *string    `json:"run_on"`
+	Done                 bool       `json:"done"`
+	ScriptID             *int64     `json:"script_id"`
 }
 
 func ToQuestRead(q Quest, now time.Time) QuestRead {
@@ -134,8 +142,10 @@ func ToQuestRead(q Quest, now time.Time) QuestRead {
 		PeriodKey:          q.PeriodKey,
 		DedupeKey:          q.DedupeKey,
 		Source:             q.Source,
-		Automated:          q.Automated,
+		Automated:          IsQuestAutomated(q),
+		FailurePolicy:      NormalizeFailurePolicy(string(q.FailurePolicy)),
 		FailureInbox:       q.FailureInbox,
+		InAutoProgress:     IsQuestInAutoProgress(q),
 		StepsDone:          done,
 		StepsTotal:         total,
 		ProgressLabel:      label,
@@ -153,11 +163,22 @@ func ToQuestRead(q Quest, now time.Time) QuestRead {
 		if mode == "" {
 			mode = RunModePoll
 		}
+		deps := s.DependsOnIDs
+		if deps == nil {
+			deps = []int64{}
+		}
+		blockedBy, blockedByFailed := StepBlockedBy(q.Steps, s.ID)
+		if blockedBy == nil {
+			blockedBy = []int64{}
+		}
+		stStatus := effectiveStepStatus(s)
 		out.Steps = append(out.Steps, StepRead{
 			ID:                   s.ID,
 			QuestID:              s.QuestID,
 			Title:                s.Title,
 			Description:          s.Description,
+			Status:               stStatus,
+			FailReason:           s.FailReason,
 			ProgressCurrent:      s.ProgressCurrent,
 			ProgressTotal:        s.ProgressTotal,
 			SortOrder:            s.SortOrder,
@@ -165,6 +186,10 @@ func ToQuestRead(q Quest, now time.Time) QuestRead {
 			CheckIntervalSeconds: s.CheckIntervalSeconds,
 			CheckLastRunAt:       toISO(s.CheckLastRunAt),
 			WaitPrevious:         s.WaitPrevious,
+			DependsOnIDs:         deps,
+			Blocked:              stStatus == StepPending && len(blockedBy) > 0,
+			BlockedBy:            blockedBy,
+			BlockedByFailed:      stStatus == StepPending && blockedByFailed,
 			RunMode:              mode,
 			RunStatus:            s.RunStatus,
 			RunOn:                s.RunOn,

@@ -47,7 +47,7 @@ func ExpireOverdue(ctx context.Context, st *store.Store, hub *events.Hub) ([]int
 		if err != nil {
 			continue
 		}
-		if q.Status != journal.StatusActive {
+		if !q.Status.IsOpen() {
 			continue
 		}
 		nextStatus := journal.StatusExpired
@@ -113,7 +113,7 @@ func (w *WindowNotifier) Notify(ctx context.Context, st *store.Store, hub *event
 	inWindow := make([]journal.Quest, 0)
 	live := map[int64]struct{}{}
 	for _, q := range quests {
-		if q.Status != journal.StatusActive || q.DeadlineAt == nil || q.DurationSeconds == nil {
+		if !q.Status.IsOpen() || q.DeadlineAt == nil || q.DurationSeconds == nil {
 			continue
 		}
 		rem := timeutil.RemainingSeconds(q.DeadlineAt, now)

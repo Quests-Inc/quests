@@ -217,7 +217,7 @@ func TestListQuestsAndWorkspaceHeader(t *testing.T) {
 	if f.hdrs[first].Get("Authorization") != "Bearer tok" || f.hdrs[first].Get("X-Quests-Source") != "mcp" {
 		t.Fatalf("auth headers: %v", f.hdrs[first])
 	}
-	if !strings.Contains(f.seen[first], "status=active%2Cexpired") || !strings.Contains(f.seen[first], "limit=20") || !strings.Contains(f.seen[first], "summary=1") {
+	if !strings.Contains(f.seen[first], "status=active%2Cin_progress%2Cexpired") || !strings.Contains(f.seen[first], "limit=20") || !strings.Contains(f.seen[first], "summary=1") {
 		t.Fatalf("defaults not applied: %s", f.seen[first])
 	}
 	if !strings.Contains(f.seen[second], "limit=100") || !strings.Contains(f.seen[second], "status=completed") {

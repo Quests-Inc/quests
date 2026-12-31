@@ -46,6 +46,9 @@ func (r *CheckRunner) applyProgress(ctx context.Context, q journal.Quest, st *jo
 		return
 	}
 	st.ProgressCurrent = n
+	if n < st.ProgressTotal && st.Status == journal.StepDone {
+		st.Status = journal.StepPending
+	}
 	journal.ClampStep(st)
 	journal.SyncStatusFromSteps(&q, now)
 	q.UpdatedAt = now
@@ -100,6 +103,8 @@ func (r *CheckRunner) onceSucceeded(ctx context.Context, q journal.Quest, st *jo
 	now := timeutil.NowUTC()
 	ok := journal.RunSuccess
 	st.RunStatus = &ok
+	st.Status = journal.StepDone
+	st.FailReason = ""
 	st.ProgressCurrent = st.ProgressTotal
 	journal.ClampStep(st)
 	journal.SyncStatusFromSteps(&q, now)
@@ -131,6 +136,8 @@ func (r *CheckRunner) onceFailed(ctx context.Context, q journal.Quest, st *journ
 	now := timeutil.NowUTC()
 	fail := journal.RunFail
 	st.RunStatus = &fail
+	st.Status = journal.StepFailed
+	st.FailReason = comment
 	q.Status = journal.StatusFailed
 	q.UpdatedAt = now
 	q.CompletedAt = nil
@@ -138,6 +145,11 @@ func (r *CheckRunner) onceFailed(ctx context.Context, q journal.Quest, st *journ
 	if err != nil {
 		log.Printf("checks: once fail step %d: %v", st.ID, err)
 		return
+	}
+	if updated.FailurePolicy != journal.FailurePolicyContinue {
+		if _, err := r.Store.Execution.CancelQuestJobs(ctx, updated.ID, st.ID); err != nil {
+			log.Printf("checks: fail_fast cancel jobs quest %d: %v", updated.ID, err)
+		}
 	}
 	qid := updated.ID
 	r.Hub.Publish("quest_failed", events.PublishOpts{

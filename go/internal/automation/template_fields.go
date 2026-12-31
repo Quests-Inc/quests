@@ -42,17 +42,18 @@ type TemplateRead struct {
 	EmitPoolCmd      *string        `json:"emit_pool_command"`
 	EmitRunOn        *string        `json:"emit_run_on"`
 	// ScriptID is the script that makes the quest instead of emit_pool_command (ADR-0003), read from its binding.
-	ScriptID         *int64  `json:"script_id"`
-	CategoryID       *int64  `json:"category_id"`
-	QuestlineID      *int64  `json:"questline_id"`
-	CategorySlug     *string `json:"category_slug"`
-	CategoryLabel    *string `json:"category_label"`
-	CategoryColor    *string `json:"category_color"`
-	QuestlineTitle   *string `json:"questline_title"`
-	QuestlineColor   *string `json:"questline_color"`
-	QuestlineIcon    *string `json:"questline_icon"`
-	QuestlineIconURL *string `json:"questline_icon_url"`
-	Automated        bool    `json:"automated"`
+	ScriptID         *int64                `json:"script_id"`
+	CategoryID       *int64                `json:"category_id"`
+	QuestlineID      *int64                `json:"questline_id"`
+	CategorySlug     *string               `json:"category_slug"`
+	CategoryLabel    *string               `json:"category_label"`
+	CategoryColor    *string               `json:"category_color"`
+	QuestlineTitle   *string               `json:"questline_title"`
+	QuestlineColor   *string               `json:"questline_color"`
+	QuestlineIcon    *string               `json:"questline_icon"`
+	QuestlineIconURL *string               `json:"questline_icon_url"`
+	Automated        bool                  `json:"automated"`
+	FailurePolicy    journal.FailurePolicy `json:"failure_policy"`
 	// EmitPoolLastOutcome is the outcome of the latest emit_pool roll, once there was one.
 	EmitPoolLastOutcome *string            `json:"emit_pool_last_outcome"`
 	CreatedAt           *string            `json:"created_at"`
@@ -149,7 +150,7 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 	var trMonthdays, trCycleStart, trCycleDays, trRecurrence, trRecurrenceStart string
 	var trCycleLength int
 	var id int64
-	var title, desc, freq, weekdays, tz, sig, emitMode, deadlineAction string
+	var title, desc, freq, weekdays, tz, sig, emitMode, deadlineAction, failurePolicy string
 	var pinned, enabled, sortOrder, automated, expireOnDeadline int
 	var dur sql.NullInt64
 	var deadline, ewStart, ewEnd, emitPoolCommand, emitLimits, emitRunOn sql.NullString
@@ -164,7 +165,7 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 		&enabled, &tz, &deadline, &sig, &emitMode, &emitChance,
 		&ewStart, &ewEnd, &emitPoolCommand, &emitLimits, &emitRunOn,
 		&catID, &lineID,
-		&created, &updated, &automated,
+		&created, &updated, &automated, &failurePolicy,
 		&cSlug, &cLabel, &cColor, &lTitle, &lColor, &lIcon, &lCustom, &lUpdated, &lID,
 	)
 	if err != nil {
@@ -177,7 +178,7 @@ func scanTemplate(row rowScanner) (TemplateRead, error) {
 		Monthdays: trMonthdays, CycleLength: trCycleLength, CycleStart: trCycleStart, CycleDays: trCycleDays,
 		Recurrence: trRecurrence, RecurrenceStart: trRecurrenceStart,
 		Freq: freq, Weekdays: weekdays, Enabled: enabled != 0, Timezone: tz,
-		Significance: sig, EmitMode: emitMode, EmitChance: emitChance, Automated: automated != 0,
+		Significance: sig, EmitMode: emitMode, EmitChance: emitChance, Automated: automated != 0, FailurePolicy: journal.NormalizeFailurePolicy(failurePolicy),
 	}
 	if emitLimits.Valid && strings.TrimSpace(emitLimits.String) != "" {
 		var lim map[string]any

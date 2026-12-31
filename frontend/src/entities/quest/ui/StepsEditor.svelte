@@ -62,8 +62,19 @@
     s.open = true
   }
 
-  function hasDetails(s: { check_command: any; description: any; script_id?: any }) {
-    return Boolean(String(s.check_command || '').trim() || String(s.description || '').trim() || String(s.script_id || ''))
+  function hasDetails(s: { check_command: any; description: any; script_id?: any; depends_on?: string[]; wait_previous?: boolean }) {
+    return Boolean(
+      String(s.check_command || '').trim() ||
+        String(s.description || '').trim() ||
+        String(s.script_id || '') ||
+        (s.depends_on?.length ?? 0) > 0 ||
+        s.wait_previous,
+    )
+  }
+
+  function toggleDep(s: any, depKey: string) {
+    const cur: string[] = Array.isArray(s.depends_on) ? s.depends_on : []
+    s.depends_on = cur.includes(depKey) ? cur.filter((k) => k !== depKey) : [...cur, depKey]
   }
 </script>
 
@@ -137,6 +148,25 @@
               rows={2}
               placeholder="Описание шага — markdown, @упоминания"
             />
+            {#if steps.length > 1}
+              <div class="steps-ed__deps">
+                <span class="steps-ed__deps-label">Зависит от:</span>
+                {#each steps as other, j (other.key)}
+                  {#if other.key !== s.key}
+                    {@const picked = Array.isArray(s.depends_on) && s.depends_on.includes(other.key)}
+                    <button
+                      type="button"
+                      class="steps-ed__dep-chip"
+                      class:steps-ed__dep-chip--on={picked}
+                      aria-pressed={picked}
+                      onclick={() => toggleDep(s, other.key)}
+                    >
+                      {other.title?.trim() || `Шаг ${j + 1}`}
+                    </button>
+                  {/if}
+                {/each}
+              </div>
+            {/if}
           {/if}
           <StepAutoCheck
             text={`${s.title}\n${s.description || ''}`}
@@ -229,6 +259,35 @@
     margin-left: 0.75rem;
     padding-left: 0.75rem;
     border-left: 2px solid var(--color-border, #333);
+  }
+
+  .steps-ed__deps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .steps-ed__deps-label {
+    font-size: var(--text-xs, 0.75rem);
+    color: var(--color-fg-muted, #9a9a9a);
+  }
+
+  .steps-ed__dep-chip {
+    border: 1px solid var(--color-border, #333);
+    background: transparent;
+    color: var(--color-fg-muted, #aaa);
+    border-radius: 999px;
+    padding: 0.14rem 0.5rem;
+    font: inherit;
+    font-size: var(--text-xs, 0.75rem);
+    cursor: pointer;
+  }
+
+  .steps-ed__dep-chip--on {
+    border-color: var(--color-accent, #c9a227);
+    background: color-mix(in srgb, var(--color-accent, #c9a227) 18%, transparent);
+    color: var(--color-fg, #eee);
   }
 
   .steps-ed__add {

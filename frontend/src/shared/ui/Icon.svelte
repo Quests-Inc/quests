@@ -24,6 +24,7 @@
   import fileDownload from '@/assets/icons/file-download.svg?raw'
   import filter from '@/assets/icons/filter.svg?raw'
   import flag from '@/assets/icons/flag.svg?raw'
+  import flowchart from '@/assets/icons/flowchart.svg?raw'
   import folder from '@/assets/icons/folder.svg?raw'
   import gitBranch from '@/assets/icons/git-branch.svg?raw'
   import grid from '@/assets/icons/grid.svg?raw'
@@ -97,6 +98,7 @@
     filter,
     search,
     flag,
+    flowchart,
     folder,
     'git-branch': gitBranch,
     grid,

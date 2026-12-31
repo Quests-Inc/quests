@@ -85,6 +85,7 @@ export interface TemplateRead {
   questline_icon?: string;
   questline_icon_url?: string;
   automated: boolean;
+  failure_policy: any /* journal.FailurePolicy */;
   /**
    * EmitPoolLastOutcome is the outcome of the latest emit_pool roll, once there was one.
    */

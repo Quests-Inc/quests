@@ -37,6 +37,7 @@
 
   /* Status tints (optional overlays) */
   --color-status-active: var(--color-accent);
+  --color-status-in_progress: var(--color-info);
   --color-status-frozen: var(--color-info);
   --color-status-expired: var(--color-warning);
   --color-status-completed: var(--color-success);

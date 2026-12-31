@@ -32,19 +32,21 @@ import (
 
 // noIDTables are insert targets without a serial `id` column.
 var noIDTables = map[string]bool{
-	"repository_link":     true,
-	"repository_token":    true,
-	"quest_tag":           true,
-	"template_tag":        true,
-	"alembic_version":     true,
-	"workspace_member":    true,
-	"user_llm":            true,
-	"user_llm_binding":    true,
-	"user_totp":           true,
-	"note_stat":           true,
-	"script_version":      true,
-	"seed_item":           true,
-	"quest_failure_inbox": true,
+	"repository_link":       true,
+	"repository_token":      true,
+	"quest_tag":             true,
+	"template_tag":          true,
+	"alembic_version":       true,
+	"workspace_member":      true,
+	"user_llm":              true,
+	"user_llm_binding":      true,
+	"user_totp":             true,
+	"note_stat":             true,
+	"script_version":        true,
+	"seed_item":             true,
+	"quest_failure_inbox":   true,
+	"queststep_dep":         true,
+	"questtemplatestep_dep": true,
 }
 
 var insertRe = regexp.MustCompile(`(?is)^\s*INSERT\s+INTO\s+"?([a-z_][a-z0-9_]*)"?`)

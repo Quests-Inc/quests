@@ -12,6 +12,7 @@ export interface MenuItem {
   sep?: boolean
   danger?: boolean
   checked?: boolean
+  disabled?: boolean
   children?: MenuItem[]
   /** Подменю с полем поиска: полный список для запроса. */
   search?: MenuItem[]
@@ -27,6 +28,7 @@ function moveTargets(lines: { id: number; title: string }[]): MenuItem[] {
 
 const STATUS_ICONS: Record<string, { icon: string; color: string }> = {
   active: { icon: 'play', color: 'var(--color-status-active, #7a9e3a)' },
+  in_progress: { icon: 'play', color: 'var(--color-status-in_progress, #5a8a7a)' },
   expired: { icon: 'clock-alert', color: 'var(--color-status-expired, #c47a20)' },
   frozen: { icon: 'pause', color: 'var(--color-status-frozen, #6a7ab8)' },
   completed: { icon: 'check', color: 'var(--color-status-completed, #3a9a7a)' },
@@ -61,6 +63,38 @@ function sigItems(significance?: string): MenuItem[] {
   }))
 }
 
+type StepMenuLike = {
+  id?: number
+  status?: string
+  done?: boolean
+  blocked?: boolean
+  progress_current?: number
+  progress_total?: number
+  depends_on_ids?: number[]
+  wait_previous?: boolean
+  run_status?: string | null
+}
+
+function stepLockedByDependents(steps: StepMenuLike[] | undefined, stepId: number | null): boolean {
+  if (!steps?.length || stepId == null) return false
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i]
+    if (s.id === stepId) continue
+    const deps: number[] =
+      s.depends_on_ids && s.depends_on_ids.length > 0
+        ? s.depends_on_ids
+        : s.wait_previous && i > 0 && steps[i - 1].id != null
+          ? [steps[i - 1].id as number]
+          : []
+    if (!deps.includes(stepId)) continue
+    const st = s.status || (s.done ? 'done' : 'pending')
+    if (st === 'done' || st === 'skipped' || (s.progress_current ?? 0) > 0 || s.run_status === 'running') {
+      return true
+    }
+  }
+  return false
+}
+
 export function contextMenuItems({
   kind,
   lineId,
@@ -76,10 +110,10 @@ export function contextMenuItems({
   kind: string
   exportPresetName?: string
   lineId: number | null
-  quest?: { status?: string; significance?: string; failure_inbox?: boolean; pinned?: boolean }
+  quest?: { status?: string; significance?: string; failure_inbox?: boolean; pinned?: boolean; steps?: StepMenuLike[] }
   questId: number | null
   stepId: number | null
-  step?: { progress_total?: number }
+  step?: StepMenuLike
   /** сколько квестов в группе (kind === 'quests') */
   count?: number
   /** квестлайны для «Переместить» в меню группы */
@@ -197,37 +231,50 @@ export function contextMenuItems({
   }
   if (kind === 'step') {
     const total = Math.max(1, Number(step?.progress_total) || 1)
-    const items: {
-      id: string
-      label?: string
-      icon?: string
-      color?: string
-      sep?: boolean
-      danger?: boolean
-      children?: { id: string; label?: string; icon?: string; color?: string; sep?: boolean }[]
-    }[] = [
+    const stStatus = step?.status || (step?.done ? 'done' : 'pending')
+    const blocked = Boolean(step?.blocked)
+    const lockedByChild = stepLockedByDependents(quest?.steps, step?.id ?? stepId)
+    const items: MenuItem[] = [
       { id: 'copy-id', label: `Копировать step=${stepId}`, icon: 'copy' },
       { id: 'graph', label: 'Открыть на карте', icon: 'map' },
     ]
-    if (total > 1) {
-      items.push({
-        id: 'progress',
-        label: 'Прогресс',
-        icon: 'list',
-        children: [
-          { id: 'inc', label: '+1', icon: 'add' },
-          { id: 'dec', label: '−1', icon: 'subtract' },
-          { id: 'sep-done', sep: true },
-          { id: 'complete', label: 'Выполнить', icon: 'check' },
-          { id: 'reset', label: 'Обнулить', icon: 'clear' },
-        ],
-      })
-    } else {
+    if (stStatus === 'failed') {
       items.push(
         { id: 'sep-done', sep: true },
-        { id: 'complete', label: 'Выполнить', icon: 'check' },
-        { id: 'reset', label: 'Обнулить', icon: 'clear' }
+        { id: 'retry', label: 'Повторить шаг', icon: 'renew', color: 'var(--color-accent, #c9a227)' },
+        { id: 'skip', label: 'Пропустить шаг', icon: 'subtract' }
       )
+    } else if (stStatus === 'skipped') {
+      items.push(
+        { id: 'sep-done', sep: true },
+        { id: 'retry', label: 'Вернуть в ожидание', icon: 'renew', disabled: lockedByChild }
+      )
+    } else if (total > 1) {
+      items.push(
+        {
+          id: 'progress',
+          label: 'Прогресс',
+          icon: 'list',
+          children: [
+            { id: 'inc', label: '+1', icon: 'add', disabled: blocked },
+            { id: 'dec', label: '−1', icon: 'subtract', disabled: stStatus === 'done' && lockedByChild },
+            { id: 'sep-done', sep: true },
+            { id: 'complete', label: 'Выполнить', icon: 'check', disabled: blocked },
+            { id: 'reset', label: 'Обнулить', icon: 'clear', disabled: stStatus === 'done' && lockedByChild },
+          ],
+        },
+        ...(stStatus === 'pending' ? [{ id: 'skip', label: 'Пропустить шаг', icon: 'subtract' }] : [])
+      )
+    } else {
+      items.push({ id: 'sep-done', sep: true })
+      if (stStatus === 'done') {
+        items.push({ id: 'reset', label: 'Обнулить', icon: 'clear', disabled: lockedByChild })
+      } else {
+        items.push(
+          { id: 'complete', label: 'Выполнить', icon: 'check', disabled: blocked },
+          { id: 'skip', label: 'Пропустить шаг', icon: 'subtract' }
+        )
+      }
     }
     items.push(
       { id: 'sep-edit', sep: true },

@@ -7,7 +7,8 @@ export function questSpec({ categories = [] }: { categories?: any[] } = {}) {
     status: {
       label: 'статус',
       values: [
-        { id: 'active', label: 'в работе' },
+        { id: 'active', label: 'активен' },
+        { id: 'in_progress', label: 'в работе' },
         { id: 'done', label: 'выполнен', aliases: ['completed'] },
         { id: 'failed', label: 'провален' },
         { id: 'expired', label: 'просрочен', aliases: ['overdue'] },
@@ -16,6 +17,15 @@ export function questSpec({ categories = [] }: { categories?: any[] } = {}) {
         { id: 'all', label: 'любой, в том числе закрытые' },
       ],
       test: (q: { status: any }, v: string) => v === 'all' || q.status === (STATUS_OF[v] ?? v),
+    },
+    auto: {
+      label: 'автоматика',
+      values: [
+        { id: 'running', label: 'в процессе', aliases: ['progress', 'run'] },
+        { id: 'failed', label: 'провалены', aliases: ['fail'] },
+      ],
+      test: (q: { status?: string; failure_inbox?: boolean; in_auto_progress?: boolean }, v: string) =>
+        v === 'running' ? !!q.in_auto_progress : q.status === 'failed' && !!q.failure_inbox,
     },
     flag: {
       label: 'флаг',

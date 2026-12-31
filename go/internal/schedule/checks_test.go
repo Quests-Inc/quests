@@ -151,7 +151,7 @@ func TestCheckPollJSON(t *testing.T) {
 	if got.Steps[0].Description != "из JSON" {
 		t.Fatalf("description=%q", got.Steps[0].Description)
 	}
-	if got.Status != journal.StatusActive {
+	if got.Status != journal.StatusInProgress {
 		t.Fatalf("status=%s", got.Status)
 	}
 }
@@ -364,8 +364,8 @@ func TestCheckWatchReopensClosedStepWhenTotalGrows(t *testing.T) {
 	if step.ProgressTotal != 5 || step.ProgressCurrent != 3 || step.Done {
 		t.Fatalf("want 3/5 re-opened, got %d/%d done=%v", step.ProgressCurrent, step.ProgressTotal, step.Done)
 	}
-	if got.Status != journal.StatusActive {
-		t.Fatalf("status=%s, want active", got.Status)
+	if got.Status != journal.StatusInProgress {
+		t.Fatalf("status=%s, want in_progress", got.Status)
 	}
 }
 

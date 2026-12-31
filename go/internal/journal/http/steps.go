@@ -117,6 +117,7 @@ func (h *Handler) addStep(w http.ResponseWriter, r *http.Request) {
 		ProgressCurrent: body.ProgressCurrent, ProgressTotal: body.ProgressTotal,
 		SortOrder: ord, CheckCommand: cmd, CheckIntervalSeconds: iv,
 		RunOn: kernel.NormalizeRunOn(body.RunOn), ScriptID: body.ScriptID,
+		DependsOnIDs: body.DependsOnIDs,
 	}
 	if !kernel.ValidRunOn(st.RunOn) {
 		writeErr(w, http.StatusUnprocessableEntity, "run_on: "+kernel.ErrBadRunOn.Error())
@@ -141,6 +142,10 @@ func (h *Handler) addStep(w http.ResponseWriter, r *http.Request) {
 	journal.SyncStatusFromSteps(&q, now)
 	q.UpdatedAt = now
 	updated, err := h.Store.AddStep(r.Context(), qid, st, q)
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -175,9 +180,11 @@ func (h *Handler) patchStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var st *journal.Step
+	stepIdx := -1
 	for i := range q.Steps {
 		if q.Steps[i].ID == sid {
 			st = &q.Steps[i]
+			stepIdx = i
 			break
 		}
 	}
@@ -186,6 +193,7 @@ func (h *Handler) patchStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	original := *st
+	original.DependsOnIDs = append([]int64(nil), st.DependsOnIDs...)
 	wasDone := st.Done
 	if body.Title != nil {
 		st.Title = *body.Title
@@ -195,9 +203,22 @@ func (h *Handler) patchStep(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.ProgressCurrent != nil {
 		st.ProgressCurrent = *body.ProgressCurrent
+		if body.Status == nil && *body.ProgressCurrent < st.ProgressTotal && st.Status == journal.StepDone {
+			st.Status = journal.StepPending
+		}
 	}
 	if body.ProgressTotal != nil {
 		st.ProgressTotal = *body.ProgressTotal
+	}
+	if body.Status != nil {
+		if !body.Status.Valid() {
+			writeErr(w, http.StatusUnprocessableEntity, "invalid step status (expected pending, done, failed, or skipped)")
+			return
+		}
+		st.Status = *body.Status
+	}
+	if body.FailReason != nil {
+		st.FailReason = *body.FailReason
 	}
 	if body.SortOrder != nil {
 		st.SortOrder = *body.SortOrder
@@ -219,8 +240,18 @@ func (h *Handler) patchStep(w http.ResponseWriter, r *http.Request) {
 		}
 		st.CheckCommand, st.CheckIntervalSeconds = journal.NormalizeCheck(cmd, iv)
 	}
-	if body.WaitPrevious != nil {
+	if body.DependsOnIDs != nil {
+		deps := make([]int64, len(*body.DependsOnIDs))
+		copy(deps, *body.DependsOnIDs)
+		st.DependsOnIDs = deps
+		st.WaitPrevious = len(deps) == 1 && stepIdx > 0 && deps[0] == q.Steps[stepIdx-1].ID
+	} else if body.WaitPrevious != nil {
 		st.WaitPrevious = *body.WaitPrevious
+		if *body.WaitPrevious && stepIdx > 0 {
+			st.DependsOnIDs = []int64{q.Steps[stepIdx-1].ID}
+		} else if !*body.WaitPrevious {
+			st.DependsOnIDs = []int64{}
+		}
 	}
 	if body.RunMode != nil {
 		st.RunMode = journal.NormalizeRunMode(*body.RunMode)
@@ -253,6 +284,10 @@ func (h *Handler) patchStep(w http.ResponseWriter, r *http.Request) {
 		detail = st.Title
 	}
 	updated, err := h.Store.UpdateStep(r.Context(), *st, q, kind, detail)
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -321,6 +356,64 @@ func (h *Handler) deleteStep(w http.ResponseWriter, r *http.Request) {
 	h.Hub.Publish("quest_updated", events.PublishOpts{
 		Workspace: wsctx.From(r.Context()),
 		QuestID:   &id, Title: updated.Title, Detail: "−шаги: 1",
+		Toast: false, Source: source, Significance: string(updated.Significance),
+		Automated: updated.Automated,
+	})
+	writeJSON(w, http.StatusOK, journal.ToQuestRead(updated, timeutil.NowUTC()))
+}
+
+func (h *Handler) postStepRetry(w http.ResponseWriter, r *http.Request) {
+	qid, err1 := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	sid, err2 := strconv.ParseInt(r.PathValue("step_id"), 10, 64)
+	if err1 != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	updated, err := h.Store.RetryStep(r.Context(), qid, sid)
+	if errors.Is(err, journal.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "Step not found")
+		return
+	}
+	if errors.Is(err, journal.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_, source := publishOpts(r)
+	id := updated.ID
+	h.Hub.Publish("quest_updated", events.PublishOpts{
+		Workspace: wsctx.From(r.Context()),
+		QuestID:   &id, Title: updated.Title, Detail: "повтор шага",
+		Toast: false, Source: source, Significance: string(updated.Significance),
+		Automated: updated.Automated,
+	})
+	writeJSON(w, http.StatusOK, journal.ToQuestRead(updated, timeutil.NowUTC()))
+}
+
+func (h *Handler) postStepSkip(w http.ResponseWriter, r *http.Request) {
+	qid, err1 := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	sid, err2 := strconv.ParseInt(r.PathValue("step_id"), 10, 64)
+	if err1 != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	updated, err := h.Store.SkipStep(r.Context(), qid, sid)
+	if errors.Is(err, journal.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "Step not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_, source := publishOpts(r)
+	id := updated.ID
+	h.Hub.Publish("quest_updated", events.PublishOpts{
+		Workspace: wsctx.From(r.Context()),
+		QuestID:   &id, Title: updated.Title, Detail: "шаг пропущен",
 		Toast: false, Source: source, Significance: string(updated.Significance),
 		Automated: updated.Automated,
 	})

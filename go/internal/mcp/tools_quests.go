@@ -8,21 +8,25 @@ import (
 )
 
 var (
-	statusEnum = "active,expired,frozen,completed,failed,archived"
+	statusEnum        = "active,in_progress,expired,frozen,completed,failed,archived"
+	failurePolicyEnum = "fail_fast,continue"
 )
 
 type stepIn struct {
-	Title                string  `json:"title" desc:"plain text"`
-	Description          *string `json:"description,omitempty" desc:"markdown"`
-	ProgressTotal        *int    `json:"progress_total,omitempty" desc:"default 1"`
-	ProgressCurrent      *int    `json:"progress_current,omitempty" desc:"default 0; current>=total means done"`
-	SortOrder            *int    `json:"sort_order,omitempty"`
-	CheckCommand         *string `json:"check_command,omitempty" desc:"shell or #!script run on a runner; needs run_on"`
-	CheckIntervalSeconds *int    `json:"check_interval_seconds,omitempty"`
-	WaitPrevious         *bool   `json:"wait_previous,omitempty"`
-	RunMode              *string `json:"run_mode,omitempty" enum:"poll,once,watch"`
-	RunOn                *string `json:"run_on,omitempty" desc:"runner label, or a,b = first online"`
-	ScriptID             *int64  `json:"script_id,omitempty" desc:"library script instead of check_command (create/add); change an existing step with script bind"`
+	Key                  *string  `json:"key,omitempty" desc:"local key referenced by depends_on within the same create_quest call"`
+	Title                string   `json:"title" desc:"plain text"`
+	Description          *string  `json:"description,omitempty" desc:"markdown"`
+	ProgressTotal        *int     `json:"progress_total,omitempty" desc:"default 1"`
+	ProgressCurrent      *int     `json:"progress_current,omitempty" desc:"default 0; current>=total means done"`
+	SortOrder            *int     `json:"sort_order,omitempty"`
+	CheckCommand         *string  `json:"check_command,omitempty" desc:"shell or #!script run on a runner; needs run_on"`
+	CheckIntervalSeconds *int     `json:"check_interval_seconds,omitempty"`
+	WaitPrevious         *bool    `json:"wait_previous,omitempty" desc:"shorthand for depending on the previous step in the list"`
+	DependsOn            []string `json:"depends_on,omitempty" desc:"local step keys (from step.key) this step waits for (create_quest DAG)"`
+	DependsOnIDs         []int64  `json:"depends_on_ids,omitempty" desc:"existing step IDs this step waits for (add_step / update_step DAG)"`
+	RunMode              *string  `json:"run_mode,omitempty" enum:"poll,once,watch"`
+	RunOn                *string  `json:"run_on,omitempty" desc:"runner label, or a,b = first online"`
+	ScriptID             *int64   `json:"script_id,omitempty" desc:"library script instead of check_command (create/add); change an existing step with script bind"`
 }
 
 func (s stepIn) body() map[string]any {
@@ -47,10 +51,13 @@ func (s stepIn) patchInto(b map[string]any) {
 			b[k] = v
 		}
 	}
+	set("key", deref(s.Key), s.Key != nil && strings.TrimSpace(*s.Key) != "")
 	set("sort_order", deref(s.SortOrder), s.SortOrder != nil)
 	set("check_command", deref(s.CheckCommand), s.CheckCommand != nil)
 	set("check_interval_seconds", deref(s.CheckIntervalSeconds), s.CheckIntervalSeconds != nil)
 	set("wait_previous", deref(s.WaitPrevious), s.WaitPrevious != nil)
+	set("depends_on", s.DependsOn, len(s.DependsOn) > 0)
+	set("depends_on_ids", s.DependsOnIDs, s.DependsOnIDs != nil)
 	set("run_mode", deref(s.RunMode), s.RunMode != nil)
 	set("run_on", deref(s.RunOn), s.RunOn != nil)
 	set("script_id", deref(s.ScriptID), s.ScriptID != nil)
@@ -95,17 +102,17 @@ func (q questMutation) result(ctx context.Context, c *Client, withNewStep bool) 
 
 func questTools(c *Client) []Tool {
 	type listArgs struct {
-		Status    string `json:"status,omitempty" desc:"comma list of statuses; default active,expired (live work). History: completed,failed,archived"`
+		Status    string `json:"status,omitempty" desc:"comma list of statuses; default active,in_progress,expired (live work). History: completed,failed,archived"`
 		Questline string `json:"questline,omitempty" desc:"id or name"`
 		Pinned    *bool  `json:"pinned,omitempty"`
 		Limit     int    `json:"limit,omitempty" desc:"default 20, max 100"`
 		Cursor    string `json:"cursor,omitempty" desc:"next from the previous page"`
 	}
-	list := Typed("list_quests", "Compact page of quests (no descriptions/steps): id, title, status, significance, progress, deadline, next_step{id,title}, description_len. Newest update first. Details: get_quest.",
+	list := Typed("list_quests", "Compact page of quests (no descriptions/steps): id, title, status, significance, progress, deadline, next_step{id,title}, flags (including in_auto_progress, automated, failure_inbox), description_len. Newest update first. Details: get_quest.",
 		func(ctx context.Context, a listArgs) (any, error) {
 			status := a.Status
 			if strings.TrimSpace(status) == "" {
-				status = "active,expired"
+				status = "active,in_progress,expired"
 			}
 			q := values("summary", "1", "status", status, "limit", fmt.Sprint(clampLimit(a.Limit, 20)), "cursor", a.Cursor)
 			if a.Pinned != nil {
@@ -143,7 +150,7 @@ func questTools(c *Client) []Tool {
 			}
 			inc := includeSet(a.Include, "steps")
 			out := map[string]any{}
-			for _, k := range []string{"id", "title", "status", "significance", "pinned", "overlay_hidden", "automated", "failure_inbox",
+			for _, k := range []string{"id", "title", "status", "significance", "pinned", "overlay_hidden", "automated", "failure_policy", "failure_inbox", "in_auto_progress",
 				"deadline_at", "duration_seconds", "expire_on_deadline", "event_id", "event_edge", "event_dir", "event_offset_seconds", "event_title", "category_id", "category_slug", "questline_id", "questline_title",
 				"created_at", "updated_at", "completed_at", "progress_label", "steps_done", "steps_total", "tags"} {
 				if v, ok := q[k]; ok {
@@ -198,18 +205,18 @@ func questTools(c *Client) []Tool {
 	type createArgs struct {
 		Title         string  `json:"title" desc:"plain text"`
 		Description   *string `json:"description,omitempty" desc:"markdown"`
-		Status        string  `json:"status,omitempty" enum:"active,expired,frozen,completed,failed,archived"`
+		Status        string  `json:"status,omitempty" enum:"active,in_progress,expired,frozen,completed,failed,archived"`
 		Significance  string  `json:"significance,omitempty" enum:"insignificant,common,uncommon,epic,legendary"`
 		Pinned        *bool   `json:"pinned,omitempty" desc:"always on the HUD; excludes overlay_hidden"`
 		OverlayHidden *bool   `json:"overlay_hidden,omitempty" desc:"never on the HUD"`
-		Automated     *bool   `json:"automated,omitempty" desc:"fewer overlay toasts"`
+		FailurePolicy string  `json:"failure_policy,omitempty" enum:"fail_fast,continue" desc:"on step failure: fail_fast (default, cancel sibling jobs) or continue (let independent DAG branches finish)"`
 		SortOrder     *int    `json:"sort_order,omitempty"`
 		deadlineFields
 		Category  string    `json:"category,omitempty" desc:"id or name; ignored when questline is given (it inherits)"`
 		Questline string    `json:"questline" desc:"REQUIRED: id or name of the project this quest belongs to (list_questlines), or \"none\" to deliberately leave it standalone"`
-		Steps     []*stepIn `json:"steps,omitempty"`
+		Steps     []*stepIn `json:"steps,omitempty" desc:"optional steps; use step.key + step.depends_on for trees/diamonds"`
 		TagIDs    []int64   `json:"tag_ids,omitempty" desc:"pick from list_tags, max 5; a quest without tags is usually a miss"`
-		DedupeKey *string   `json:"dedupe_key,omitempty" desc:"optional idempotency key: at most one active/frozen quest per workspace; duplicate create returns the existing quest"`
+		DedupeKey *string   `json:"dedupe_key,omitempty" desc:"optional idempotency key: at most one active/in_progress/frozen quest per workspace; duplicate create returns the existing quest"`
 		Quiet     *bool     `json:"quiet,omitempty" desc:"default true: no overlay toast"`
 	}
 	create := Typed("create_quest", "Create a quest (optionally with steps). Returns {id, ok, workspace, status, progress_label}.",
@@ -231,10 +238,17 @@ func questTools(c *Client) []Tool {
 			if a.Significance != "" {
 				body["significance"] = a.Significance
 			}
-			for k, v := range map[string]*bool{"pinned": a.Pinned, "overlay_hidden": a.OverlayHidden, "automated": a.Automated} {
+			for k, v := range map[string]*bool{"pinned": a.Pinned, "overlay_hidden": a.OverlayHidden} {
 				if v != nil {
 					body[k] = *v
 				}
+			}
+			if a.FailurePolicy != "" {
+				fp, err := checkEnum(a.FailurePolicy, failurePolicyEnum, "failure_policy")
+				if err != nil {
+					return nil, err
+				}
+				body["failure_policy"] = fp
 			}
 			if a.SortOrder != nil {
 				body["sort_order"] = *a.SortOrder
@@ -294,11 +308,11 @@ func questTools(c *Client) []Tool {
 		ID            int64   `json:"id"`
 		Title         *string `json:"title,omitempty"`
 		Description   *string `json:"description,omitempty" desc:"markdown; replaces the whole text"`
-		Status        string  `json:"status,omitempty" enum:"active,expired,frozen,completed,failed,archived"`
+		Status        string  `json:"status,omitempty" enum:"active,in_progress,expired,frozen,completed,failed,archived"`
 		Significance  string  `json:"significance,omitempty" enum:"insignificant,common,uncommon,epic,legendary"`
 		Pinned        *bool   `json:"pinned,omitempty"`
 		OverlayHidden *bool   `json:"overlay_hidden,omitempty"`
-		Automated     *bool   `json:"automated,omitempty"`
+		FailurePolicy string  `json:"failure_policy,omitempty" enum:"fail_fast,continue"`
 		SortOrder     *int    `json:"sort_order,omitempty"`
 		deadlineFields
 		Category       string  `json:"category,omitempty" desc:"id, slug, label, or \"none\" to clear; conflicts with category_id"`
@@ -329,10 +343,17 @@ func questTools(c *Client) []Tool {
 			if a.Significance != "" {
 				body["significance"] = a.Significance
 			}
-			for k, v := range map[string]*bool{"pinned": a.Pinned, "overlay_hidden": a.OverlayHidden, "automated": a.Automated} {
+			for k, v := range map[string]*bool{"pinned": a.Pinned, "overlay_hidden": a.OverlayHidden} {
 				if v != nil {
 					body[k] = *v
 				}
+			}
+			if a.FailurePolicy != "" {
+				fp, err := checkEnum(a.FailurePolicy, failurePolicyEnum, "failure_policy")
+				if err != nil {
+					return nil, err
+				}
+				body["failure_policy"] = fp
 			}
 			if a.SortOrder != nil {
 				body["sort_order"] = *a.SortOrder
@@ -464,6 +485,24 @@ func stepSummaries(raw any, withBody bool, maxChars int) []map[string]any {
 			"id": s["id"], "title": s["title"], "done": s["done"],
 			"progress_current": s["progress_current"], "progress_total": s["progress_total"],
 		}
+		if st := str(s["status"]); st != "" && st != "pending" && st != "done" {
+			row["status"] = st
+		}
+		if fr := str(s["fail_reason"]); fr != "" {
+			row["fail_reason"] = fr
+		}
+		if deps, ok := s["depends_on_ids"].([]any); ok && len(deps) > 0 {
+			row["depends_on_ids"] = deps
+		}
+		if blocked, _ := s["blocked"].(bool); blocked {
+			row["blocked"] = true
+			if by, ok := s["blocked_by"].([]any); ok && len(by) > 0 {
+				row["blocked_by"] = by
+			}
+			if bf, _ := s["blocked_by_failed"].(bool); bf {
+				row["blocked_by_failed"] = true
+			}
+		}
 		d := str(s["description"])
 		row["description_len"] = len([]rune(d))
 		if withBody {
@@ -473,6 +512,16 @@ func stepSummaries(raw any, withBody bool, maxChars int) []map[string]any {
 		out = append(out, row)
 	}
 	return out
+}
+
+func checkEnum(s, allowed, field string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(s))
+	for _, opt := range strings.Split(allowed, ",") {
+		if v == opt {
+			return v, nil
+		}
+	}
+	return "", &Err{422, fmt.Sprintf("bad %s %q; expected one of %s", field, s, allowed)}
 }
 
 func attachmentBrief(rows []map[string]any) []map[string]any {

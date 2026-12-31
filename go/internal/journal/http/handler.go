@@ -52,6 +52,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/quests/{id}/to-event", h.questToEvent)
 	mux.HandleFunc("POST /api/quests/{id}/steps", h.addStep)
 	mux.HandleFunc("PATCH /api/quests/{id}/steps/{step_id}", h.patchStep)
+	mux.HandleFunc("POST /api/quests/{id}/steps/{step_id}/retry", h.postStepRetry)
+	mux.HandleFunc("POST /api/quests/{id}/steps/{step_id}/skip", h.postStepSkip)
 	mux.HandleFunc("DELETE /api/quests/{id}/steps/{step_id}", h.deleteStep)
 	mux.HandleFunc("GET /api/steps/{id}", h.getStep)
 

@@ -23,7 +23,8 @@ export const ENTITY_SPEC = {
   status: {
     label: 'статус квеста',
     values: [
-      { id: 'active', label: 'в работе' },
+      { id: 'active', label: 'активен' },
+      { id: 'in_progress', label: 'в работе' },
       { id: 'done', label: 'выполнен', aliases: ['completed'] },
       { id: 'failed', label: 'провален' },
       { id: 'frozen', label: 'заморожен' },

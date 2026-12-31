@@ -2,6 +2,7 @@
 
 const STATUS_WORDS: Record<string, string> = {
   active: 'активен',
+  in_progress: 'в работе',
   expired: 'просрочен',
   frozen: 'заморожен',
   completed: 'выполнен',

@@ -75,7 +75,7 @@
   ]
   let significance = $state('common')
   let enabled = $state(true)
-  let automated = $state(false)
+  let failurePolicy = $state<'fail_fast' | 'continue'>('fail_fast')
   let freq = $state('daily')
   let monthdays = $state(new Set([1]))
   let cycleLength = $state(4)
@@ -154,7 +154,6 @@
       enabled ? 'включён' : 'выключен',
       overlayMode === 'always' && 'закреплён',
       overlayMode === 'never' && 'не в оверлее',
-      automated && 'автоквест',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -182,7 +181,7 @@
     overlayMode = t?.pinned ? 'always' : t?.overlay_hidden ? 'never' : 'default'
     significance = t?.significance ?? 'common'
     enabled = t ? t.enabled !== false : true
-    automated = Boolean(t?.automated)
+    failurePolicy = t?.failure_policy === 'continue' ? 'continue' : 'fail_fast'
     freq = t?.freq ?? 'daily'
     monthdays = parseSelectedDays(t?.monthdays ?? '1',31)
     cycleLength = t?.cycle_length ?? 4
@@ -303,7 +302,7 @@
       pinned: overlayMode === 'always',
       overlay_hidden: overlayMode === 'never',
       enabled,
-      automated,
+      failure_policy: failurePolicy,
       significance,
       freq,
       weekdays: [...weekdays].sort((a, b) => a - b).join(','),
@@ -611,10 +610,18 @@
           <span class="hint">Созданные квесты в оверлее</span>
           <OptionPills options={OVERLAY_OPTIONS} bind:value={overlayMode} label="Показ созданных квестов в оверлее" compact />
         </div>
-        <label class="check">
-          <input type="checkbox" bind:checked={automated} />
-          Автоквест — тихий тост вместо оповещения
-        </label>
+        <div class="check-line">
+          <span class="hint">При провале шага</span>
+          <OptionPills
+            options={[
+              { id: 'fail_fast', label: 'Остановить всё' },
+              { id: 'continue', label: 'Добить ветки' },
+            ]}
+            bind:value={failurePolicy}
+            label="Политика при провале шага"
+            compact
+          />
+        </div>
       </FormSection>
 
       <FormSection title="Контент" summary={poolSummary} bind:open={secPool}>

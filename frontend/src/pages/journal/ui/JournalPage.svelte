@@ -87,10 +87,13 @@
   let categoryOpen = $state({} as Record<string, boolean>)
   let lineOpen = $state({} as Record<string, boolean>)
   let frozenOpen = $state(false)
-  let failedOpen = $state(true)
 
   let questQuerySpec = $derived(questSpec({ categories }))
   let parsedQuestSearch = $derived(parseQuery(searchQuery, questQuerySpec))
+  let autoTokens = $derived(tokenValues(parsedQuestSearch, 'auto'))
+  let activeAuto = $derived<'running' | 'failed' | null>(
+    autoTokens.includes('running') ? 'running' : autoTokens.includes('failed') ? 'failed' : null,
+  )
   let showAllQuests = $derived(tokenValues(parsedQuestSearch, 'status').includes('all'))
   let scopeCategoryId = $derived.by(() => {
     const slug = tokenValues(parsedQuestSearch, 'cat')[0]
@@ -115,9 +118,34 @@
     const ids = new Set(remoteSearch.hits.map((h) => (h.kind === 'step' ? h.parent_id : h.kind === 'quest' ? h.id : null)))
     return local.filter((q) => ids.has(q.id))
   })
+  let parsedWithoutAuto = $derived(
+    autoTokens.length > 0 ? parseQuery(setToken(searchQuery, 'auto', []), questQuerySpec) : parsedQuestSearch,
+  )
+  let baseMatchedForAuto = $derived.by(() => {
+    const local = quests.filter((q) => passes(parsedWithoutAuto, questQuerySpec, q))
+    if (remoteSearch.hits == null) return local
+    const ids = new Set(remoteSearch.hits.map((h) => (h.kind === 'step' ? h.parent_id : h.kind === 'quest' ? h.id : null)))
+    return local.filter((q) => ids.has(q.id))
+  })
+  let autoProgressQuests = $derived(
+    inScope(
+      baseMatchedForAuto.filter((q) => Boolean((q as any).in_auto_progress)),
+      { categoryId: scopeCategoryId, questlineId: scopeQuestlineId },
+    ),
+  )
+  let failedInboxQuests = $derived(
+    inScope(
+      baseMatchedForAuto.filter((q) => q.status === 'failed' && q.failure_inbox),
+      { categoryId: scopeCategoryId, questlineId: scopeQuestlineId },
+    ),
+  )
   let listedQuests = $derived.by(() => {
+    if (autoTokens.length > 0) return matchedQuests
     const statusTokens = tokenValues(parsedQuestSearch, 'status')
-    const list = listOpenOrAll(matchedQuests, { showAll: showAllQuests, statusTokens })
+    let list = listOpenOrAll(matchedQuests, { showAll: showAllQuests, statusTokens })
+    if (!showAllQuests && statusTokens.length === 0) {
+      list = list.filter((q) => !(q as any).in_auto_progress || q.id === selectedId)
+    }
     if (showAllQuests || statusTokens.length > 0 || selectedId == null || list.some((q) => q.id === selectedId)) return list
     const current = matchedQuests.find((q) => q.id === selectedId)
     return current ? [...list, current] : list
@@ -125,12 +153,6 @@
   let scopedQuests = $derived(inScope(listedQuests, { categoryId: scopeCategoryId, questlineId: scopeQuestlineId }))
   let byCategory = $derived(groupQuestsByCategory(scopedQuests, categories, questlines))
   let frozenQuests = $derived(inScope(matchedQuests.filter((q) => q.status === 'frozen'), { categoryId: scopeCategoryId, questlineId: scopeQuestlineId }))
-  let failedInboxQuests = $derived(
-    inScope(
-      matchedQuests.filter((q) => q.status === 'failed' && q.failure_inbox),
-      { categoryId: scopeCategoryId, questlineId: scopeQuestlineId },
-    ),
-  )
   let frozenCount = $derived(
     questHold.frozenLoaded ? frozenQuests.length : Math.max(frozenQuests.length, questHold.frozenCount),
   )
@@ -181,6 +203,9 @@
   function setScopeQuestline(id: number | null) {
     searchQuery = setToken(searchQuery, 'line', id == null ? [] : [String(id)])
   }
+  function toggleAutoFilter(kind: 'running' | 'failed') {
+    searchQuery = setToken(searchQuery, 'auto', activeAuto === kind ? [] : [kind])
+  }
   function isCategoryOpen(key: string | number) {
     return categoryOpen[key] !== false
   }
@@ -211,9 +236,10 @@
     {frozenCount}
     {frozenOpen}
     onToggleFrozen={() => (frozenOpen = !frozenOpen)}
-    {failedInboxQuests}
-    {failedOpen}
-    onToggleFailed={() => (failedOpen = !failedOpen)}
+    autoProgressCount={autoProgressQuests.length}
+    failedInboxCount={failedInboxQuests.length}
+    autoFilter={activeAuto}
+    onToggleAutoFilter={toggleAutoFilter}
     {categories}
     {scopeCategoryId}
     {scopeQuestlineId}

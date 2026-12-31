@@ -74,7 +74,7 @@
     { id: 'always', label: 'Всегда' },
     { id: 'never', label: 'Никогда' },
   ]
-  let automated = $state(false)
+  let failurePolicy = $state<'fail_fast' | 'continue'>('fail_fast')
   let sortOrder = $state(0)
   /** Empty string = no category. */
   let categoryId = $state('')
@@ -143,7 +143,6 @@
       QUEST_SIGNIFICANCES.find((s) => s.id === significance)?.label,
       overlayMode === 'always' && 'закреплён',
       overlayMode === 'never' && 'не в оверлее',
-      automated && 'автоквест',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -202,7 +201,7 @@
     significance: string
     pinned: any
     overlay_hidden: any
-    automated: any
+    failure_policy?: any
     sort_order: number
     category_id: any
     questline_id: any
@@ -222,7 +221,7 @@
     status = q?.status ?? 'active'
     significance = q?.significance ?? 'common'
     overlayMode = q?.pinned ? 'always' : q?.overlay_hidden ? 'never' : 'default'
-    automated = Boolean(q?.automated)
+    failurePolicy = q?.failure_policy === 'continue' ? 'continue' : 'fail_fast'
     sortOrder = q?.sort_order ?? 0
     const cat = q ? q.category_id : defaults?.category_id
     const line = q ? q.questline_id : defaults?.questline_id
@@ -343,7 +342,7 @@
         significance,
         pinned: overlayMode === 'always',
         overlay_hidden: overlayMode === 'never',
-        automated,
+        failure_policy: failurePolicy,
         sort_order: Number(sortOrder) || 0,
         category_id: categoryId === '' ? null : Number(categoryId),
         questline_id: questlineId === '' ? null : Number(questlineId),
@@ -558,12 +557,16 @@
         </HelpTip>
       </div>
       <div class="check-line">
-        <label class="check">
-          <input type="checkbox" bind:checked={automated} />
-          Автоквест
-        </label>
-        <HelpTip label="Что такое автоквест">
-          Появление и старт такого квеста — тихий тост, а не оповещение на весь экран. Для квестов, которые создают скрипты и шаблоны.
+        <OptionPills
+          options={[
+            { id: 'fail_fast', label: 'Остановить всё' },
+            { id: 'continue', label: 'Добить ветки' },
+          ]}
+          bind:value={failurePolicy}
+          label="При провале шага"
+        />
+        <HelpTip label="Политика при провале шага">
+          Остановить всё (fail_fast) — отменяет остальные бегущие шаги квеста. Добить ветки (continue) — независимые ветки графа шагов дорабатывают до конца.
         </HelpTip>
       </div>
     </FormSection>

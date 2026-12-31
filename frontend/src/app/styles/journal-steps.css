@@ -106,6 +106,9 @@
 }
 
 .step__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--color-accent, #c9a227);
   font-family: var(--font-mono, monospace);
 }
@@ -413,4 +416,116 @@
     flex: 0 1 auto;
     text-align: left;
   }
+}
+
+/* ADR-0009: step DAG states, hover sync, and failure/skip actions */
+.step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.step-head .block__label {
+  margin: 0;
+}
+
+.step-dag-toggle {
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-fg-muted, #9a9a9a);
+}
+
+.step-dag-toggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--color-fg, #e8e8e8);
+}
+
+.step-dag-toggle--on {
+  color: var(--color-accent, #c9a227);
+  background: transparent;
+}
+
+.step__unskip {
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-fg-muted, #9a9a9a);
+}
+
+.step__unskip:hover:not(:disabled) {
+  background: transparent;
+  color: var(--color-accent, #c9a227);
+}
+
+.step--blocked {
+  opacity: 0.62;
+}
+
+.step--blocked-fail .step__mark {
+  color: var(--color-danger, #b54a3a);
+}
+
+.step--failed .step__mark {
+  color: var(--color-status-failed, var(--color-danger, #b54a3a));
+  font-weight: 700;
+}
+
+.step--failed {
+  border-left: 2px solid var(--color-status-failed, var(--color-danger, #b54a3a));
+  padding-left: 0.45rem;
+}
+
+.step--skipped {
+  opacity: 0.68;
+}
+
+.step--hovered {
+  background: color-mix(in srgb, var(--color-accent, #c9a227) 10%, transparent);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.step__dep-hint {
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--color-fg-subtle, #888);
+}
+
+.step__fail-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.step__fail-reason {
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--color-status-failed, var(--color-danger, #b54a3a));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.step__fail-actions {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.step__skipped-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.step__skipped-tag {
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--color-fg-subtle, #888);
+  font-style: italic;
 }
